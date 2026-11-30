@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Download a pinned static ffmpeg into this job's directory.
 # The runner has no apt or sudo, so the coverage job cannot install a package.
+#
+# FFmpeg-Builds removes daily autobuild tags after about two weeks and keeps
+# month-end tags. Pin a month-end release, not a daily autobuild.
 set -euo pipefail
 
-tag="autobuild-2026-11-14-12-37"
-archive_name="ffmpeg-n8.1.3-35-gf1acb0a266-linux64-gpl-8.1.tar.xz"
-expected_sha256="b8277443ba6332534c1cdb272f7bfa8322905f22d08208f5db0b56bc17b5fb3e"
+tag="autobuild-2026-10-31-12-59"
+archive_name="ffmpeg-n8.1.3-27-g8dca1586f4-linux64-gpl-8.1.tar.xz"
+expected_sha256="41e9c565594c390622cf968d82fa4135d9e9a11d06c1515644288cbc844e3380"
 url="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/${tag}/${archive_name}"
 
 root="${FFMPEG_INSTALL_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-ffmpeg}"
 mkdir -p "$root"
 archive_path="${root}/${archive_name}"
 
+echo "Downloading ${url}"
 curl --fail --location --retry 3 --retry-delay 2 --output "$archive_path" "$url"
 
 python_bin="$(uv python find 3.14)"
