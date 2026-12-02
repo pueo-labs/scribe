@@ -6,7 +6,7 @@ roadmap records only unfinished work and the evidence required to ship it.
 
 ## Current position
 
-Version 2.13.2 is the current GitHub release. The source repository is public.
+Version 2.13.3 is the current GitHub release. The source repository is public.
 The supported package remains the versioned GitHub wheel and
 source distribution. Scribe is not published on PyPI, and no native executable is
 an official release artifact.
@@ -71,7 +71,7 @@ The detailed version-sync and release workflow is in
 | 2.13.0 | Released | Terminal interface, notes honesty and opt-in source references, current Gemini pins, Python 3.11-3.14, and the aiohttp audit fix | 2.12.0 |
 | 2.13.1 | Released | Close the filelock, virtualenv, and setuptools advisories and require Pillow 13 in package metadata | 2.13.0 |
 | 2.13.2 | Released | Close the msgpack and pyasn1 advisories, move OpenAI defaults off announced shutdowns, and add the optional content-free Omarchy status projection | 2.13.1 |
-| 2.13.3 | Maintenance candidate | Restore audited CI, refresh dependencies and fix provider isolation and diagnostics | 2.13.2 |
+| 2.13.3 | Released | Restore audited CI, refresh dependencies and fix provider isolation and diagnostics | 2.13.2 |
 | 2.13.4 | Next | Produce clean-machine and real OBS evidence; fix every release-blocking finding | 2.13.3 |
 | 2.14.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.13.4 evidence gate |
 | 2.15.0 | Planned | Reduce orchestration complexity and deepen failure-path verification | 2.14.0 behavior contract |
@@ -127,7 +127,7 @@ That claim stays with the 2.14.0 desktop record. The unchanged
 operational-proof scope moved from 2.13.2 to 2.13.3. Desktop validation
 stays 2.14.0 and depends on 2.13.3.
 
-Version numbers after 2.13.2 are planning targets. SemVer impact discovered during
+Version numbers after 2.13.3 are planning targets. SemVer impact discovered during
 implementation can change a target, but the reason and replacement target must be
 recorded here before release preparation.
 
@@ -144,11 +144,17 @@ Prove that a new user can install Scribe, confirm readiness, record through real
 OBS, preserve the media, and complete local or deliberately selected OpenRouter
 transcription within the configured spend policy.
 
+### Candidate evidence record
+
+Use one row per attempt in [issue #80](https://github.com/pueo-labs/scribe/issues/80).
+A skipped check records its blocker. Keep raw recordings and private logs off GitHub.
+
+| Candidate SHA | OS and architecture | Python version and source | Install command or release digest | Backend and control path | Observed exit status | Artifact types, ownership and recovery | Result or blocker |
+|---|---|---|---|---|---|---|---|
+
 ### Order of operations
 
-1. Define a sanitized evidence record for the exact candidate commit, operating
-   system, Python version, install command, detected backend, command exit status,
-   and produced artifact types.
+1. Start the record above for the exact candidate.
 2. Run a clean install on Windows, macOS, and Omarchy, followed by `scribe init`,
    `scribe doctor`, and `scribe rec --check`. On Omarchy, install `uv` first and
    pass `--python 3.14`. Confirm the preinstalled FFmpeg, yt-dlp, and

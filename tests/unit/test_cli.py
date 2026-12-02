@@ -519,6 +519,24 @@ class TestJokeCommand:
         assert "Failed" in result.stdout or "failed" in result.stdout
 
 
+@pytest.mark.parametrize("provider", ["ollama", "openai", "openrouter"])
+def test_notes_validates_only_the_selected_key(cli_runner, tmp_path, monkeypatch, provider):
+    from scribe.utils import ollama_models
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "malformed secret")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-synthetic")
+    monkeypatch.setattr(ollama_models, "select_default_ollama_model", lambda *_args: "synthetic")
+    transcript = tmp_path / "synthetic.txt"
+    transcript.write_text("The synthetic meeting starts at nine.")
+    result = cli_runner.invoke(app, ["notes", str(transcript), "--provider", provider])
+    assert result.exit_code != 0
+    if provider == "openrouter":
+        assert "Invalid OpenRouter API key format" in result.stdout
+    else:
+        assert "too short" in result.stdout.lower()
+    assert "malformed secret" not in result.stdout
+
+
 class TestInfoCommand:
     """Test info command functionality."""
 

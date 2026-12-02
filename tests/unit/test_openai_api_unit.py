@@ -5,6 +5,7 @@ Unit tests for OpenAITranscriber.
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx2
 import pytest
 
 from scribe.core.openai_api import OpenAITranscriber, _bounded_chunk_endpoints
@@ -66,7 +67,9 @@ class TestOpenAITranscriber:
         mock_openai_class.return_value = mock_client
         from openai import APIConnectionError
 
-        mock_client.audio.transcriptions.create.side_effect = APIConnectionError(request=Mock())
+        mock_client.audio.transcriptions.create.side_effect = APIConnectionError(
+            request=httpx2.Request("POST", "https://example.invalid/audio")
+        )
 
         # Mock duration
         mock_duration.return_value = 100.0

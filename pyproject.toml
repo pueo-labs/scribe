@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scribe"
-version = "2.13.2"
+version = "2.13.3"
 description = "Local-first speech transcription, meeting notes, and recording tools"
 readme = "README.md"
 # ONNX Runtime still lacks cp315 wheels required by faster-whisper.
@@ -102,12 +102,9 @@ diarize-nemotron = [
     "librosa>=0.11.0",
 ]
 
-# Apple Silicon Metal speaker diarization with the MLX port of Nemotron-3. The
-# model ships in mlx-audio releases after 0.5.5; until one is published, upgrade
-# with `pip install "mlx-audio @ git+https://github.com/Blaizzy/mlx-audio"`.
-# Scribe detects the missing model and falls back to Nemotron via Transformers.
+# The released mlx-audio wheel includes the Nemotron diarization module.
 diarize-mlx = [
-    "mlx-audio>=0.5.5 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio>=0.6.9 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 # Voice I/O: global-hotkey dictation (speech to type) and read-aloud (local TTS).

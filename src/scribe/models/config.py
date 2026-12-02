@@ -475,7 +475,7 @@ class ScribeConfig(BaseSettings):
     @classmethod
     def normalize_optional_key(cls, value: str | None) -> str | None:
         """Unrelated provider credentials must never prevent loading local settings."""
-        return value.strip() or None if value is not None else None
+        return (value or "").strip() or None
 
     @classmethod
     def validate_api_key(cls, v: str | None) -> str | None:
