@@ -53,6 +53,16 @@ The required fresh-install CI job resolves the package metadata independently
 and decodes synthetic audio through the installed faster-whisper/PyAV stack.
 It does not download a model or call a transcription API.
 
+To upgrade, rerun the versioned tool install with `--force` and the same extras.
+If you need to return to 2.13.2, that tag needs the explicit PyAV bound:
+
+```bash
+uv tool install --force --with "av<19" --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.2
+scribe --version
+```
+
+Tool replacement preserves the separate user configuration and recording folders.
+
 Use a project-local install when developing Scribe:
 
 ```bash

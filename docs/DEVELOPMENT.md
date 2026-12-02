@@ -76,7 +76,7 @@ uv run pre-commit run --all-files
 uv run pip-audit --local --progress-spinner off --desc on
 uv run python scripts/audit_lock.py
 uv build --clear --package scribe --out-dir .agent/build
-uv run python scripts/check_release_artifact.py .agent/build
+uv run python scripts/check_release_artifact.py .agent/build --sdist .agent/build/scribe-*.tar.gz
 ```
 
 The complete command output and the current CI workflow are authoritative. Do not

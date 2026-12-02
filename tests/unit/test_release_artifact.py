@@ -1,7 +1,9 @@
 """Release artifact contract tests."""
 
+import io
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
@@ -268,3 +270,13 @@ def test_release_artifact_check_accepts_aligned_license_evidence(tmp_path, monke
     )
 
     artifact_check.check_wheel(wheel)
+
+
+def test_sdist_rejects_untracked_payload(tmp_path):
+    path = tmp_path / "synthetic.tar.gz"
+    with tarfile.open(path, "w:gz") as archive:
+        member = tarfile.TarInfo(f"scribe-{PROJECT_VERSION}/private-notes.txt")
+        member.size = 3
+        archive.addfile(member, io.BytesIO(b"abc"))
+    with pytest.raises(ValueError, match="Untracked source distribution file"):
+        artifact_check.check_sdist(path)

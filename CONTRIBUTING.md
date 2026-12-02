@@ -57,7 +57,7 @@ uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=81 -m "not
 uv run pip-audit --local --progress-spinner off --desc on
 uv run python scripts/audit_lock.py
 uv build --clear --package scribe --out-dir .agent/build
-uv run python scripts/check_release_artifact.py .agent/build
+uv run python scripts/check_release_artifact.py .agent/build --sdist .agent/build/scribe-*.tar.gz
 ```
 
 Windows changes that affect the native tray source must also run:

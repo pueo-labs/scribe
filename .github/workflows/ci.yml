@@ -368,14 +368,14 @@ jobs:
       - name: Setup Python 3.14
         run: uv python install 3.14
 
-      - name: Build and inspect root wheel
+      - name: Build and inspect source distribution and root wheel
         shell: bash
         run: |
           uv build --clear --package scribe --out-dir .agent/build
           wheel=$(find .agent/build -maxdepth 1 -name 'scribe-*.whl' ! -name 'scribe_audio_core-*' -print -quit)
           test -n "$wheel"
           python_path=$(uv python find 3.14)
-          "$python_path" scripts/check_release_artifact.py "$wheel"
+          "$python_path" scripts/check_release_artifact.py "$wheel" --sdist .agent/build/scribe-*.tar.gz
 
       - name: Install artifact without workspace packages
         shell: bash
