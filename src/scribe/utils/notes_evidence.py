@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from scribe.utils.notes_content import transcript_body_start
+from scribe.utils.safe_write import atomic_write
+from scribe.utils.transcript_loader import load_transcript_text, read_transcript_bytes
+
 EVIDENCE_SCHEMA = "scribe.notes-evidence/v1"
 TRANSCRIPT_SCHEMA = "scribe.transcript/v1"
 PIPELINE = "production notes breakdown with validated next-step references"
@@ -148,10 +152,17 @@ def load_snapshot(path: Path) -> SourceSnapshot:
     by a similar name: the caller passes the exact path, and the hash identifies
     that content.
     """
-    data = path.read_bytes()
+    data = read_transcript_bytes(path)
+    if path.suffix.lower() != ".json":
+        return snapshot_from_text(load_transcript_text(path, data=data), data)
+    return snapshot_from_text(data.decode("utf-8-sig"), data)
+
+
+def snapshot_from_text(text: str, data: bytes) -> SourceSnapshot:
+    """Index the decoded passage text while identifying the original file bytes."""
     digest = hashlib.sha256(data).hexdigest()
     try:
-        parsed = json.loads(data.decode("utf-8"))
+        parsed = json.loads(text) if text.lstrip().startswith("{") else None
     except (UnicodeDecodeError, json.JSONDecodeError):
         parsed = None
     if isinstance(parsed, dict):
@@ -159,9 +170,10 @@ def load_snapshot(path: Path) -> SourceSnapshot:
         if structured is not None:
             return structured
 
-    text = data.decode("utf-8", errors="replace")
     spans: list[SourceSpan] = []
-    for line_number, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    start = transcript_body_start(lines)
+    for line_number, line in enumerate(lines[start:], start=start + 1):
         if not line.strip():
             continue
         spans.append(SourceSpan(source_id=f"l{line_number:04d}", text=line.strip()))
@@ -454,8 +466,6 @@ def sidecar_document(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> dic
 
 def write_sidecar(path: Path, snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> Path:
     """Write the evidence sidecar next to the notes file."""
-    path.write_text(
-        json.dumps(sidecar_document(snapshot, steps), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    return atomic_write(
+        path, json.dumps(sidecar_document(snapshot, steps), indent=2, ensure_ascii=False) + "\n"
     )
-    return path

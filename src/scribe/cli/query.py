@@ -102,7 +102,7 @@ def run_query(
 ) -> int:
     """Print matches; returns the number shown."""
     if not folder.exists():
-        console.print(f"[yellow]Output folder not found: {folder}[/yellow]")
+        console.print(Text(f"Output folder not found: {folder}", style="yellow"))
         return 0
 
     results = search_transcripts(folder, text=text, speaker=speaker, limit=limit)
@@ -111,11 +111,12 @@ def run_query(
         return 0
 
     for path, start, seg_speaker, seg_text in results:
-        line = Text(str(path.relative_to(folder)), style="dim")
+        line = Text()
+        line.append(str(path.relative_to(folder)), style="dim")
         line.append(" " + format_timestamp(start), style="cyan")
         if seg_speaker:
             line.append(" " + seg_speaker, style="magenta")
-        line.append(" " + seg_text, style="default")
+        line.append(" " + seg_text)
         console.print(line)
     if limit > 0 and len(results) >= limit:
         console.print(f"[dim](showing the first {limit} matches)[/dim]")

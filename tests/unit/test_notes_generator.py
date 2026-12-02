@@ -634,3 +634,29 @@ def test_segment_for_full_coverage_chunks_overlap():
     # code (i = max(end - overlap, end)) produced contiguous, non-overlapping chunks
     # summing to exactly len(text).
     assert sum(len(c) for c in chunks) > len(text)
+
+
+def test_chunk_boundaries_keep_full_text_without_replaying_a_short_first_line():
+    gen = NotesGenerator.__new__(NotesGenerator)
+    source = "First paragraph.\n" + "A regular sentence. " * 15
+    chunks = gen._segment_for_full_coverage(source, approx_token_per_chunk=12, overlap_tokens=4)
+    assert chunks and len(chunks) <= 11
+    assert chunks[0] + "".join(chunk[16:] for chunk in chunks[1:]) == source
+    assert all(len(chunk) <= 48 for chunk in chunks)
+
+
+@pytest.mark.parametrize("alias", ["same", "hardlink", "evidence"])
+def test_notes_refuses_overlapping_source_and_outputs(tmp_path, alias):
+    source = tmp_path / "conversation.md"
+    source.write_text("The original transcript.", encoding="utf-8")
+    notes = tmp_path / "notes.md"
+    if alias == "same":
+        notes = source
+    elif alias == "hardlink":
+        notes.hardlink_to(source)
+    else:
+        notes.with_suffix(".evidence.json").hardlink_to(source)
+    generator = NotesGenerator.__new__(NotesGenerator)
+    with pytest.raises(NotesGenerationError, match="distinct file paths"):
+        generator.generate_notes(source, notes, evidence=True)
+    assert source.read_text(encoding="utf-8") == "The original transcript."

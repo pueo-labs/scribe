@@ -379,3 +379,61 @@ def test_notes_help_preserves_example_paragraphs_and_lines():
     assert "Explicit cloud use (paid, sends transcript):" in lines
     assert "scribe notes transcript.txt --provider openai" in lines
     assert "\b" not in result.output
+
+
+@pytest.mark.parametrize("file_type", ["docx", "utf16", "utf8bom", "latin1"])
+def test_notes_evidence_uses_decoded_body_and_original_source_bytes(
+    fake_ollama, tmp_path, file_type
+):
+    import hashlib
+
+    from docx import Document
+
+    base_url, requests, responses = fake_ollama
+    quote = "René will deliver the book on Friday."
+    lines = ["Meeting: Library", "Date: file header only", STORY, quote]
+    if file_type == "docx":
+        path = tmp_path / "library.docx"
+        doc = Document()
+        for line in lines:
+            doc.add_paragraph(line)
+        doc.save(path)
+    else:
+        path = tmp_path / "library.txt"
+        path.write_bytes(
+            "\n".join(lines).encode(
+                {"utf16": "utf-16", "utf8bom": "utf-8-sig", "latin1": "latin-1"}[file_type]
+            )
+        )
+    step = {"text": quote, "source_id": "l0004", "quote": quote}
+    responses[1:] = [json.dumps({**EMPTY_BREAKDOWN, "next_steps": [step]})] * 2
+    provider = OllamaProvider(
+        ProviderConfig("ollama", "local-placeholder", "synthetic", base_url=base_url)
+    )
+    with patch("scribe.providers.get_provider", return_value=provider):
+        output = NotesGenerator(provider_name="ollama").generate_notes(path, evidence=True)
+    sidecar = json.loads(output.with_suffix(".evidence.json").read_text())
+    assert sidecar["source_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert sidecar["steps"][0]["status"] == "referenced"
+    assert quote in output.read_text()
+    for request in requests:
+        prompt = request["messages"][0]["content"]
+        assert quote in prompt
+        assert "file header only" not in prompt
+
+
+def test_markdown_header_is_excluded_from_notes_and_evidence(tmp_path):
+    from scribe.models.transcript import Transcript, TranscriptSegment
+    from scribe.utils.notes_evidence import load_snapshot
+    from scribe.utils.transcript_writers import write_markdown
+
+    path = tmp_path / "synthetic.md"
+    write_markdown(
+        Transcript([TranscriptSegment(0, 2, "Friday is the agreed date.")], model="model-id"), path
+    )
+    assert transcript_body(path.read_text()) == "Friday is the agreed date."
+    assert [(s.source_id, s.text) for s in load_snapshot(path).spans] == [
+        ("l0009", "Friday is the agreed date.")
+    ]
+    prose = "---\nOrdinary discussion\n---\nMore text."
+    assert transcript_body(prose) == prose

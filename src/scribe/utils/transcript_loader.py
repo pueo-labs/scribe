@@ -4,7 +4,9 @@ Transcript loading helpers for text-based downstream commands.
 
 from __future__ import annotations
 
+import codecs
 import zipfile
+from io import BytesIO
 from pathlib import Path
 
 SUPPORTED_TRANSCRIPT_EXTENSIONS = {".txt", ".md", ".docx"}
@@ -21,30 +23,34 @@ def is_supported_transcript_file(path: Path) -> bool:
     return path.suffix.lower() in SUPPORTED_TRANSCRIPT_EXTENSIONS
 
 
-def _read_text_with_fallback(path: Path) -> str:
+def read_transcript_bytes(path: Path) -> bytes:
+    """Read a bounded snapshot for parsing and source identification."""
     if path.stat().st_size > MAX_TRANSCRIPT_BYTES:
-        raise ValueError("Text transcript exceeds the 50 MB input limit")
+        raise ValueError("Transcript exceeds the 50 MB input limit")
     with path.open("rb") as stream:
         data = stream.read(MAX_TRANSCRIPT_BYTES + 1)
     if len(data) > MAX_TRANSCRIPT_BYTES:
-        raise ValueError("Text transcript exceeds the 50 MB input limit")
-    for encoding in ("utf-8", "utf-16", "latin-1"):
+        raise ValueError("Transcript exceeds the 50 MB input limit")
+    return data
+
+
+def _decode_text(data: bytes) -> str:
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        text = data.decode("utf-16")
+    else:
         try:
-            text = data.decode(encoding)
-            if len(text) > MAX_TRANSCRIPT_CHARS:
-                raise ValueError("Decoded transcript exceeds the character limit")
-            return text
-        except UnicodeError:
-            continue
-    raise ValueError(f"Failed to decode text transcript: {path}")
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("latin-1")
+    if len(text) > MAX_TRANSCRIPT_CHARS:
+        raise ValueError("Decoded transcript exceeds the character limit")
+    return text
 
 
-def _validate_docx_archive(path: Path) -> None:
-    """Reject oversized, encrypted, or suspicious DOCX archives before parsing."""
-    if path.stat().st_size > MAX_TRANSCRIPT_BYTES:
-        raise ValueError("DOCX transcript exceeds the 50 MB input limit")
+def _validate_docx_archive(package: BytesIO) -> None:
+    """Check the same ZIP package that the document parser will read."""
     try:
-        with zipfile.ZipFile(path) as archive:
+        with zipfile.ZipFile(package) as archive:
             entries = archive.infolist()
             if len(entries) > MAX_DOCX_ENTRIES:
                 raise ValueError("DOCX transcript contains too many archive entries")
@@ -66,13 +72,15 @@ def _validate_docx_archive(path: Path) -> None:
         raise ValueError("DOCX transcript is not a valid ZIP package") from error
 
 
-def _read_docx(path: Path) -> str:
+def _read_docx(path: Path, data: bytes) -> str:
     # Imported lazily so .txt/.md loading never depends on python-docx being present.
     from docx import Document
 
-    _validate_docx_archive(path)
+    package = BytesIO(data)
+    _validate_docx_archive(package)
+    package.seek(0)
     try:
-        doc = Document(str(path))
+        doc = Document(package)
     except Exception as e:
         raise ValueError(f"Failed to read DOCX transcript: {e}") from e
 
@@ -86,13 +94,14 @@ def _read_docx(path: Path) -> str:
     return "\n".join(paragraphs)
 
 
-def load_transcript_text(path: Path) -> str:
+def load_transcript_text(path: Path, *, data: bytes | None = None) -> str:
     """Load transcript text from .txt, .md, or .docx."""
     suffix = path.suffix.lower()
-    if suffix in {".txt", ".md"}:
-        return _read_text_with_fallback(path)
+    if suffix not in SUPPORTED_TRANSCRIPT_EXTENSIONS:
+        supported = ", ".join(sorted(SUPPORTED_TRANSCRIPT_EXTENSIONS))
+        raise ValueError(f"Unsupported transcript format: {suffix}. Supported: {supported}")
+    if data is None:
+        data = read_transcript_bytes(path)
     if suffix == ".docx":
-        return _read_docx(path)
-
-    supported = ", ".join(sorted(SUPPORTED_TRANSCRIPT_EXTENSIONS))
-    raise ValueError(f"Unsupported transcript format: {suffix}. Supported: {supported}")
+        return _read_docx(path, data)
+    return _decode_text(data)

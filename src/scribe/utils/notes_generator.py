@@ -9,6 +9,7 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import Any, cast
 
@@ -33,12 +34,13 @@ from scribe.utils.notes_evidence import (
     catalog_for_prompt,
     evidence_breakdown_schema,
     evidence_lines,
-    load_snapshot,
     merge_step_objects,
     resolve_next_steps,
+    snapshot_from_text,
     write_sidecar,
 )
-from scribe.utils.transcript_loader import load_transcript_text
+from scribe.utils.safe_write import atomic_write
+from scribe.utils.transcript_loader import load_transcript_text, read_transcript_bytes
 
 logger = get_logger(__name__)
 
@@ -202,10 +204,23 @@ class NotesGenerator:
         """
         logger.info(f"Starting notes generation for: {transcript_path}")
         start_time = time.time()
-        self._evidence_snapshot = load_snapshot(transcript_path) if evidence else None
+        self._evidence_snapshot = None
+
+        if output_path is None:
+            output_path = transcript_path.with_name(f"{transcript_path.stem}_notes.md")
+        paths = [transcript_path, output_path]
+        if evidence:
+            paths.append(output_path.with_suffix(".evidence.json"))
+        for left, right in combinations(paths, 2):
+            if left.resolve() == right.resolve() or (
+                left.exists() and right.exists() and left.samefile(right)
+            ):
+                raise NotesGenerationError(
+                    f"Transcript, notes and evidence need distinct file paths: {left} and {right}"
+                )
 
         # Step 1: Read and validate transcript
-        transcript_data = self._read_transcript(transcript_path)
+        transcript_data = self._read_transcript(transcript_path, evidence=evidence)
         transcript_content = transcript_data["content"]
         self._validate_transcript(transcript_content)
 
@@ -265,10 +280,6 @@ class NotesGenerator:
         markdown_content = self._format_markdown(summary, refined_breakdown, transcript_data)
 
         # Step 7: Write file
-        if output_path is None:
-            base_name = transcript_path.stem
-            output_path = transcript_path.parent / f"{base_name}_notes.md"
-
         final_path = self._write_notes(markdown_content, output_path)
         if self._evidence_snapshot is not None and evidence_steps is not None:
             write_sidecar(
@@ -527,13 +538,16 @@ class NotesGenerator:
 
     # ---------------- Pipeline Steps ----------------
 
-    def _read_transcript(self, path: Path) -> dict[str, str]:
+    def _read_transcript(self, path: Path, *, evidence: bool = False) -> dict[str, str]:
         if not path.exists():
             raise NotesGenerationError(f"Transcript file not found: {path}")
         if not path.is_file():
             raise NotesGenerationError(f"Path is not a file: {path}")
         try:
-            content = load_transcript_text(path)
+            data = read_transcript_bytes(path)
+            content = load_transcript_text(path, data=data)
+            if evidence:
+                self._evidence_snapshot = snapshot_from_text(content, data)
         except Exception as e:
             raise NotesGenerationError(f"Failed to read transcript: {e}")
 
@@ -727,29 +741,27 @@ class NotesGenerator:
         """
         char_per_token = 4
         size = approx_token_per_chunk * char_per_token
-        overlap = overlap_tokens * char_per_token
-
+        if size <= 0 or overlap_tokens < 0:
+            raise ValueError("Chunk size must be positive and overlap nonnegative")
+        overlap = min(overlap_tokens * char_per_token, size // 2)
         if len(text) <= size:
             return None
 
         chunks: list[str] = []
-        i = 0
-        n = len(text)
-        while i < n:
-            end = min(n, i + size)
-            slice_ = text[i:end]
-            if end < n:
-                last_nl = slice_.rfind("\n")
-                if last_nl > 0:
-                    end = i + last_nl
-                    slice_ = text[i:end]
-            chunks.append(slice_)
-            if end == n:
+        start = 0
+        while start < len(text):
+            end = min(start + size, len(text))
+            if end < len(text):
+                # Prefer a complete line only if it adds substantial new text.
+                # A newline in the previous chunk's overlap is not a new boundary.
+                minimum = start + overlap + (size - overlap) // 2
+                newline = text.rfind("\n", minimum, end)
+                if newline >= 0:
+                    end = newline + 1
+            chunks.append(text[start:end])
+            if end == len(text):
                 break
-            # Step back by `overlap` for context continuity, but always move forward
-            # at least one character (max(end - overlap, end) was a no-op: it always
-            # returned end, so chunks never actually overlapped).
-            i = max(end - overlap, i + 1)
+            start = end - overlap
         return chunks
 
     def _merge_breakdowns(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -868,8 +880,7 @@ class NotesGenerator:
 
     def _write_notes(self, content: str, output_path: Path) -> Path:
         try:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(content, encoding="utf-8")
+            atomic_write(output_path, content)
             logger.info(f"Notes written to: {output_path}")
             return output_path
         except Exception as e:
