@@ -5,15 +5,13 @@ from __future__ import annotations
 import json
 from typing import Any, cast
 
-BREAKDOWN_KEYS = (
-    "current_state_business",
-    "current_state_technical",
-    "drivers",
-    "blockers",
-    "future_state_business",
-    "future_state_technical",
-    "next_steps",
-)
+NOTE_SECTIONS = {
+    "key_details": "Key details",
+    "decisions": "Decisions",
+    "next_steps": "Next steps",
+    "open_questions": "Open questions",
+}
+BREAKDOWN_KEYS = tuple(NOTE_SECTIONS)
 BREAKDOWN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {key: {"type": "array", "items": {"type": "string"}} for key in BREAKDOWN_KEYS},
@@ -38,10 +36,9 @@ def summary_prompt(transcript: str) -> str:
 TRANSCRIPT:
 {transcript}
 
-Write a detailed narrative summary in 2-4 paragraphs of plain prose, not JSON.
-Cover the actual subject, arguments or events, and specific details. Include decisions,
-challenges, and follow-up actions only when explicitly discussed. Preserve stated names,
-numbers, and dates accurately; do not turn a character's actions into meeting decisions."""
+Write one short paragraph of plain prose, usually two or three sentences. Lead with the
+subject and the most important outcome or idea. Give a reader who missed the conversation
+enough context to understand the detail bullets. Omit headings and lists."""
 
 
 def breakdown_prompt(transcript: str, summary: str, *, evidence_catalog: str | None = None) -> str:
@@ -65,17 +62,14 @@ DRAFT SUMMARY (verify against the transcript):
 
 Return the required JSON object with single-level arrays of complete-sentence bullets.
 Use these categories only for information actually discussed:
-- current_state_business: stated business context, progress, or operations.
-- current_state_technical: stated systems, architecture, or technical status.
-- drivers: explicit motivations for action.
-- blockers: explicit obstacles to progress.
-- future_state_business: explicitly proposed business outcomes.
-- future_state_technical: explicitly proposed technical changes.
-- next_steps: explicitly agreed or proposed follow-up actions, with owners and deadlines
-  only if stated. Narrative events are not follow-up actions.
-Use an empty array for every irrelevant or undiscussed category. All arrays may be empty
-for a reading or lecture; the narrative summary still captures the content. Never invent
-material to populate a category. Preserve proper nouns and quantitative details exactly.{evidence}"""
+- key_details: select the few facts, explanations, examples or constraints a reader needs
+  beyond the overview. For a lecture, interview or story, capture its ideas or events.
+- decisions: record settled choices and the reason if stated. Keep suggestions tentative.
+- next_steps: capture agreed actions. Include the owner and due date only if stated.
+- open_questions: capture unresolved questions explicitly raised by participants.
+Put each point in its most useful section once. Use an empty array for any section
+without supporting material. Never turn narrative events into assignments.
+Preserve proper nouns and quantities exactly.{evidence}"""
 
 
 def refinement_prompt(
@@ -99,8 +93,8 @@ ORIGINAL TRANSCRIPT:
 CURRENT NOTES (may contain errors):
 {json.dumps(breakdown, indent=2)}
 
-Return the same JSON shape. Remove unsupported claims and irrelevant business or technical
-content. Keep undiscussed categories as empty arrays. Correct errors and add omitted details
+Return the same JSON shape. Remove unsupported claims and repeated points. Preserve the distinction between proposals,
+settled decisions and agreed actions. Keep undiscussed categories as empty arrays. Correct errors and add omitted details
 only when explicit in the transcript. Do not add implicit signals or speculative context.
 Preserve stated names, quantities, dates, owners, and deadlines without inventing any.{evidence}"""
 
@@ -156,28 +150,13 @@ def format_notes(summary: str, breakdown: dict[str, Any], metadata: dict[str, st
     lines = [f"# Transcript Notes: {title}", ""]
     if duration := metadata.get("duration"):
         lines.extend([f"**Transcript duration**: {duration}", ""])
-    lines.extend(["## Detailed Summary", "", summary_prose(summary), ""])
-    for heading, sections in (
-        (
-            "Current State",
-            (("Business", "current_state_business"), ("Technical", "current_state_technical")),
-        ),
-        ("Drivers", (("", "drivers"),)),
-        ("Blockers", (("", "blockers"),)),
-        (
-            "Future State",
-            (("Business", "future_state_business"), ("Technical", "future_state_technical")),
-        ),
-        ("Next Steps", (("", "next_steps"),)),
-    ):
-        if not any(breakdown.get(key) for _, key in sections):
-            continue
-        lines.extend([f"## {heading}", ""])
-        for label, key in sections:
-            if not (bullets := breakdown.get(key)):
-                continue
-            if label:
-                lines.append(f"**{label}:**")
+    paragraph = " ".join(
+        line.strip() for line in summary_prose(summary).splitlines() if line.strip()
+    )
+    lines.extend(["## Summary", "", paragraph, ""])
+    for key, heading in NOTE_SECTIONS.items():
+        if bullets := breakdown.get(key):
+            lines.extend([f"## {heading}", ""])
             lines.extend(f"- {bullet}" for bullet in bullets)
             lines.append("")
     return "\n".join(lines)

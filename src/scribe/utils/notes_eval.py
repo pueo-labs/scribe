@@ -40,7 +40,7 @@ _CLOUD_PREFERENCE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("gemini", ("GEMINI_API_KEY", "SCRIBE_GEMINI_API_KEY")),
 )
 
-# Single-call extraction probe. This is not the seven-section production notes
+# Single-call extraction probe. This is not the production notes
 # contract. Shape compliance here is not factual quality.
 EXTRACTION_PROBE = "single-call extraction probe"
 EVAL_SCHEMA: dict[str, Any] = {

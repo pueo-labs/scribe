@@ -159,18 +159,9 @@ class TestValidateOutput:
         generator = NotesGenerator(api_key="sk-test123")
 
         breakdown = {
-            "current_state_business": [
-                "Business context with specific details about Q4 revenue of $5M"
-            ],
-            "current_state_technical": ["Technical architecture using AWS Lambda and DynamoDB"],
-            "drivers": ["Customer feedback requesting faster API response times under 100ms"],
-            "blockers": ["Database performance bottleneck at 1000 queries per second"],
-            "future_state_business": [
-                "Target revenue of $10M by Q2 2026 with new enterprise clients"
-            ],
-            "future_state_technical": [
-                "Migrate to Kubernetes for better scalability and auto-scaling"
-            ],
+            "key_details": ["Business context with specific details about Q4 revenue of $5M"],
+            "decisions": ["Customer feedback requesting faster API response times under 100ms"],
+            "open_questions": ["Database performance bottleneck at 1000 queries per second"],
             "next_steps": ["Platform owner to implement the caching layer by the due date"],
         }
 
@@ -183,7 +174,7 @@ class TestValidateOutput:
         """Test validation with missing sections."""
         generator = NotesGenerator(api_key="sk-test123")
 
-        breakdown = {"current_state_business": ["Some content"], "drivers": ["Some drivers"]}
+        breakdown = {"key_details": ["Some content"], "decisions": ["Some drivers"]}
 
         confidence = generator._validate_output(breakdown)
 
@@ -195,12 +186,9 @@ class TestValidateOutput:
         generator = NotesGenerator(api_key="sk-test123")
 
         breakdown = {
-            "current_state_business": ["We need to improve performance"],
-            "current_state_technical": ["The system needs optimization"],
-            "drivers": ["Business goals"],
-            "blockers": ["Technical challenges"],
-            "future_state_business": ["Better outcomes"],
-            "future_state_technical": ["Enhanced system"],
+            "key_details": ["We need to improve performance"],
+            "decisions": ["Business goals"],
+            "open_questions": ["Technical challenges"],
             "next_steps": ["Follow up"],
         }
 
@@ -217,15 +205,12 @@ class TestMarkdownFormatting:
         """Test that Markdown has correct structure."""
         generator = NotesGenerator(api_key="sk-test123")
 
-        summary = "This is a test summary of the meeting."
+        summary = "Neighbors agreed to try an evening book exchange."
         breakdown = {
-            "current_state_business": ["Business bullet 1", "Business bullet 2"],
-            "current_state_technical": ["Technical bullet 1"],
-            "drivers": ["Driver 1"],
-            "blockers": ["Blocker 1"],
-            "future_state_business": ["Future business 1"],
-            "future_state_technical": ["Future technical 1"],
-            "next_steps": ["Next step 1"],
+            "key_details": ["Six people can staff the exchange."],
+            "decisions": ["The first exchange will be outdoors."],
+            "next_steps": ["Lee will book the courtyard by Friday."],
+            "open_questions": ["Where can the exchange move if it rains?"],
         }
         metadata = {
             "meeting_name": "Test Meeting",
@@ -239,18 +224,17 @@ class TestMarkdownFormatting:
         assert "# Transcript Notes: Test Meeting" in markdown
         assert "November 11, 2025" not in markdown
         assert "**Transcript duration**: 30 minutes" in markdown
-        assert "## Detailed Summary" in markdown
-        assert "## Current State" in markdown
-        assert "**Business:**" in markdown
-        assert "**Technical:**" in markdown
-        assert "## Drivers" in markdown
-        assert "## Blockers" in markdown
-        assert "## Future State" in markdown
-        assert "## Next Steps" in markdown
-
-        # Check bullets are formatted correctly
-        assert "- Business bullet 1" in markdown
-        assert "- Technical bullet 1" in markdown
+        assert markdown.split("## Summary\n\n")[1].split("\n\n") == [
+            summary,
+            "## Key details",
+            "- Six people can staff the exchange.",
+            "## Decisions",
+            "- The first exchange will be outdoors.",
+            "## Next steps",
+            "- Lee will book the courtyard by Friday.",
+            "## Open questions",
+            "- Where can the exchange move if it rains?\n",
+        ]
 
 
 class TestFileWriting:
@@ -299,16 +283,16 @@ class TestNotesGeneratorPipeline:
             ),
             patch.object(generator, "_validate_transcript"),
             patch.object(generator, "_segment_for_full_coverage", return_value=None),
-            patch.object(generator, "_generate_detailed_summary", return_value="summary"),
+            patch.object(generator, "_generate_summary", return_value="summary"),
             patch.object(
                 generator,
                 "_generate_analytical_breakdown",
-                return_value={"current_state_business": ["A"]},
+                return_value={"key_details": ["A"]},
             ),
             patch.object(
                 generator,
                 "_refine_and_polish",
-                return_value={"current_state_business": ["A"], "next_steps": ["Do thing"]},
+                return_value={"key_details": ["A"], "next_steps": ["Do thing"]},
             ),
             patch.object(generator, "_validate_output", return_value=0.91),
             patch.object(generator, "_format_markdown", return_value="# Notes"),
@@ -340,28 +324,30 @@ class TestNotesGeneratorPipeline:
             patch.object(generator, "_validate_transcript"),
             patch.object(generator, "_segment_for_full_coverage", return_value=["seg1", "seg2"]),
             patch.object(
-                generator, "_generate_detailed_summary", side_effect=["summary1", "summary2"]
+                generator,
+                "_generate_summary",
+                side_effect=["summary1", "summary2", "combined overview"],
             ),
             patch.object(
                 generator,
                 "_generate_analytical_breakdown",
                 side_effect=[
-                    {"current_state_business": ["A"]},
-                    {"current_state_business": ["B"]},
+                    {"key_details": ["A"]},
+                    {"key_details": ["B"]},
                 ],
             ),
             patch.object(
                 generator,
                 "_merge_breakdowns",
-                return_value={"current_state_business": ["A", "B"]},
+                return_value={"key_details": ["A", "B"]},
             ) as mock_merge,
             patch.object(
                 generator,
                 "_refine_and_polish",
-                return_value={"current_state_business": ["A", "B"], "next_steps": ["Ship it"]},
+                return_value={"key_details": ["A", "B"], "next_steps": ["Ship it"]},
             ),
             patch.object(generator, "_validate_output", return_value=0.87),
-            patch.object(generator, "_format_markdown", return_value="# Notes"),
+            patch.object(generator, "_format_markdown", return_value="# Notes") as format_notes,
             patch.object(generator, "_write_notes", return_value=output_path),
         ):
             result = generator.generate_notes(
@@ -370,12 +356,28 @@ class TestNotesGeneratorPipeline:
 
         assert result == output_path
         mock_merge.assert_called_once()
+        assert format_notes.call_args.args[0] == "combined overview"
         assert phases == [
             "Summary 1/3 (chunk 1/2)",
             "Breakdown 2/3 (chunk 1/2)",
+            "Polish 3/3 (chunk 1/2)",
             "Summary 1/3 (chunk 2/2)",
             "Breakdown 2/3 (chunk 2/2)",
-            "Polish 3/3 (merged chunks)",
+            "Polish 3/3 (chunk 2/2)",
+            "Combining chunk summaries",
+        ]
+
+    def test_combine_summaries_keeps_last_chunk_across_multiple_reductions(self):
+        generator = self._make_generator()
+        with patch.object(
+            generator, "_generate_summary", side_effect=["first four", "overview"]
+        ) as summarize:
+            assert (
+                generator._combine_summaries(["one", "two", "three", "four", "five"]) == "overview"
+            )
+        assert [call.args[0] for call in summarize.call_args_list] == [
+            "one\n\ntwo\n\nthree\n\nfour",
+            "first four\n\nfive",
         ]
 
     def test_call_gpt5_api_provider_mode(self):
@@ -486,24 +488,20 @@ class TestNotesGeneratorHelpers:
 
         with patch.object(generator, "_call_gpt5_api", side_effect=RuntimeError("api down")):
             with pytest.raises(NotesGenerationError, match="Failed to generate summary"):
-                generator._generate_detailed_summary("word " * 200)
+                generator._generate_summary("word " * 200)
 
     def test_breakdown_generation_and_refinement_cover_repair_paths(self, tmp_path):
         generator = self._make_generator()
         repaired_breakdown = {
-            "current_state_business": ["Alpha", "Beta"],
-            "current_state_technical": [],
-            "drivers": [],
-            "blockers": [],
-            "future_state_business": [],
-            "future_state_technical": [],
+            "key_details": ["Alpha", "Beta"],
+            "decisions": [],
+            "open_questions": [],
             "next_steps": [],
         }
 
         response_text = (
-            '{"current_state_business": ["Alpha" "Beta"], '
-            '"current_state_technical": [], "drivers": [], "blockers": [], '
-            '"future_state_business": [], "future_state_technical": [], "next_steps": []}'
+            '{"key_details": ["Alpha" "Beta"], '
+            '"decisions": [], "open_questions": [], "next_steps": []}'
         )
         with patch.object(generator, "_call_gpt5_api", return_value=(response_text, {})):
             breakdown = generator._generate_analytical_breakdown("transcript", "summary")
@@ -519,20 +517,17 @@ class TestNotesGeneratorHelpers:
                 generator._generate_analytical_breakdown("transcript", "summary")
 
         original_breakdown = {
-            "current_state_business": ["Business"],
-            "current_state_technical": ["Technical"],
-            "drivers": ["Driver"],
-            "blockers": ["Blocker"],
-            "future_state_business": ["Future business"],
-            "future_state_technical": ["Future technical"],
+            "key_details": ["Business"],
+            "decisions": ["Driver"],
+            "open_questions": ["Blocker"],
             "next_steps": ["Next step"],
         }
-        refined_json = '{"current_state_business": ["Refined business"]}'
+        refined_json = '{"key_details": ["Refined business"]}'
         with patch.object(generator, "_call_gpt5_api", return_value=(refined_json, {})):
             refined = generator._refine_and_polish("transcript", original_breakdown)
 
-        assert refined["current_state_business"] == ["Refined business"]
-        assert refined["blockers"] == ["Blocker"]
+        assert refined["key_details"] == ["Refined business"]
+        assert refined["open_questions"] == ["Blocker"]
 
         with patch.object(generator, "_call_gpt5_api", return_value=("{bad json", {})):
             assert (
@@ -551,37 +546,35 @@ class TestNotesGeneratorHelpers:
 
         merged = generator._merge_breakdowns(
             [
-                {"drivers": ["Alpha"], "next_steps": ["Ship"], "blockers": ["Risk"]},
-                {"drivers": ["Alpha", "Beta"], "next_steps": ["Ship"], "blockers": ["Risk 2"]},
+                {"decisions": ["Alpha"], "next_steps": ["Ship"], "open_questions": ["Risk"]},
+                {
+                    "decisions": ["Alpha", "Beta"],
+                    "next_steps": ["Ship"],
+                    "open_questions": ["Risk 2"],
+                },
             ]
         )
-        assert merged["drivers"] == ["Alpha", "Beta"]
-        assert merged["blockers"] == ["Risk", "Risk 2"]
+        assert merged["decisions"] == ["Alpha", "Beta"]
+        assert merged["open_questions"] == ["Risk", "Risk 2"]
 
         generator._validate_breakdown_keys(
             {
-                "current_state_business": [],
-                "current_state_technical": [],
-                "drivers": [],
-                "blockers": [],
-                "future_state_business": [],
-                "future_state_technical": [],
+                "key_details": [],
+                "decisions": [],
+                "open_questions": [],
                 "next_steps": [],
             }
         )
 
         with pytest.raises(Exception, match="Missing required section"):
-            generator._validate_breakdown_keys({"drivers": []})
+            generator._validate_breakdown_keys({"decisions": []})
 
         with pytest.raises(Exception, match="must be a list of strings"):
             generator._validate_breakdown_keys(
                 {
-                    "current_state_business": "bad",
-                    "current_state_technical": [],
-                    "drivers": [],
-                    "blockers": [],
-                    "future_state_business": [],
-                    "future_state_technical": [],
+                    "key_details": "bad",
+                    "decisions": [],
+                    "open_questions": [],
                     "next_steps": [],
                 }
             )
@@ -622,18 +615,9 @@ class TestNotesGeneratorIntegration:
         assert notes_path.exists()
         content = notes_path.read_text(encoding="utf-8")
 
-        # Check for required sections
-        assert "# Meeting Notes:" in content
-        assert "## Detailed Summary" in content
-        assert "## Current State" in content
-        assert "## Drivers" in content
-        assert "## Blockers" in content
-        assert "## Future State" in content
-        assert "## Next Steps" in content
-
-        # Check for proper formatting
-        assert "**Business:**" in content
-        assert "**Technical:**" in content
+        assert content.startswith("# Transcript Notes:")
+        assert "## Summary\n\n" in content
+        assert "## Key details\n\n- " in content
 
         print(f"\nSuccessfully generated notes: {notes_path}")
         print(f" Content length: {len(content)} characters")

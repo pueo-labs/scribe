@@ -111,8 +111,8 @@ WhisperX installation. No Whisper model or transcription backend was removed.
   best-guess speaker names from a local or chosen cloud model, and vocabulary
   correction.
 - Generates opt-in transcript notes with local Ollama by default and cloud notes
-  only by explicit provider choice. Notes show prose and relevant sections;
-  generated claims still need source review. Jokes and memes use their selected
+  only by explicit provider choice. Notes open with a short summary and key detail bullets.
+  Decisions, next steps and open questions appear when the transcript supports them. Jokes and memes use their selected
   local or cloud provider. See [generated outputs](docs/CLI.md#optional-generated-outputs).
 - Provides optional speech-to-type, read-aloud, and resident voice hotkeys.
 - Searches structured transcript archives.
@@ -147,11 +147,6 @@ transcripts. Logs use a user directory rather than creating `./logs` in the
 current working directory; `SCRIBE_LOG_FOLDER` still overrides the location.
 
 ![Scribe recording settings in a terminal](docs/assets/cli-recording-preview.png)
-
-![Sample transcript notes](docs/assets/cli-notes-preview.png)
-
-The notes image is a synthetic sample in the real notes layout. It is not a
-recording of a person.
 
 Use `scribe --help` or `scribe COMMAND --help` for version-matched options. The
 [CLI guide](docs/CLI.md) covers commands, common flags, exit behavior, and session
