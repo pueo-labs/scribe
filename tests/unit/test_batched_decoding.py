@@ -95,6 +95,27 @@ def test_sequential_when_batch_size_zero(tmp_path: Path) -> None:
     assert kwargs["compression_ratio_threshold"] == 2.4
 
 
+def test_decoder_padding_ends_at_audio_boundary(tmp_path: Path) -> None:
+    transcriber = LocalWhisperTranscriber(gpu_config=_gpu(), batch_size=0)
+    transcriber.model = Mock()
+    word = SimpleNamespace(start=3.0, end=5.0, word=" book", probability=0.8)
+    padding = SimpleNamespace(start=4.7, end=5.0, word=".", probability=0.9)
+    raw = [
+        SimpleNamespace(start=0.0, end=5.0, text=" book.", words=[word, padding]),
+        SimpleNamespace(start=5.0, end=5.2, text=" padding", words=None),
+    ]
+    transcriber.model.transcribe.return_value = (raw, SimpleNamespace(language="en"))
+    transcript = transcriber._execute_transcription(
+        tmp_path / "clip.wav", 4.643, "", word_timestamps=True
+    )
+    assert len(transcript.segments) == 1
+    cue = transcript.segments[0]
+    assert (cue.start, cue.end, cue.text) == (0.0, 4.643, " book.")
+    assert [(w.start, w.end, w.text, w.confidence) for w in cue.words] == [
+        (3.0, 4.643, " book", 0.8)
+    ]
+
+
 def test_4090_tier_uses_beam_5() -> None:
     config = GPUConfig(has_gpu=True, gpu_name="NVIDIA GeForce RTX 4090", gpu_memory_gb=24.0)
     config._configure_for_gpu()

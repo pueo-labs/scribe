@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import deal
@@ -68,6 +68,21 @@ class TranscriptSegment:
     def __post_init__(self) -> None:
         _check_span(self.start, self.end)
         _check_confidence(self.confidence)
+
+    def within_duration(self, duration: float) -> TranscriptSegment | None:
+        """Trim decoder padding at EOF. There is no audio for a cue starting at EOF."""
+        if self.start >= duration:
+            return None
+        words = self.words
+        if words and any(word.end > duration or word.start >= duration for word in words):
+            words = tuple(
+                replace(word, end=min(word.end, duration))
+                for word in words
+                if word.start < duration
+            )
+        if self.end <= duration and words is self.words:
+            return self
+        return replace(self, end=min(self.end, duration), words=words)
 
 
 @dataclass

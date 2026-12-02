@@ -109,7 +109,7 @@ def scan_language(model: WhisperEngine, audio: PreparedAudio) -> list[LanguageWi
 
 
 def _owned_segment(
-    segment: SegmentResult, offset: float, start: float, end: float
+    segment: SegmentResult, offset: float, start: float, end: float, duration: float
 ) -> TranscriptSegment | None:
     words = tuple(
         TranscriptWord(
@@ -126,7 +126,7 @@ def _owned_segment(
             return None
         return TranscriptSegment(
             words[0].start, words[-1].end, "".join(w.text for w in words), words=words
-        )
+        ).within_duration(duration)
     if not start <= (segment.start + segment.end) / 2 + offset < end:
         return None
     return TranscriptSegment(
@@ -241,7 +241,9 @@ def bounded_pass(
                         **options,
                     )
                 for segment in cast(Iterable[SegmentResult], iterator):
-                    owned = _owned_segment(segment, offset, region.start, region.end)
+                    owned = _owned_segment(
+                        segment, offset, region.start, region.end, audio.duration
+                    )
                     if owned is None:
                         continue
                     segments.append(owned)
