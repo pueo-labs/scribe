@@ -247,14 +247,14 @@ class ProviderHealthMonitor:
         """Check that a local Ollama server is reachable and has a model installed."""
         import os
 
-        from scribe.utils.ollama_models import list_installed_models
+        from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL, list_installed_models
 
         base_url = os.getenv("SCRIBE_OLLAMA_BASE_URL")
         models = list_installed_models(base_url)
         if not models:
             raise ValueError(
                 "Ollama server not reachable or no models installed. "
-                "Start Ollama and run e.g. `ollama pull llama3.2`."
+                f"Start Ollama and run e.g. `ollama pull {DEFAULT_OLLAMA_MODEL}`."
             )
 
 

@@ -7,6 +7,7 @@ Utilizes exclusive speaker tracks when available for clean ASR timestamp reconci
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,8 @@ class PyannoteDiarizer:
         if self._pipeline_instance is not None:
             return self._pipeline_instance
 
+        # Keep optional upstream usage metrics off in the local transcription path.
+        os.environ["PYANNOTE_METRICS_ENABLED"] = "0"
         from pyannote.audio import Pipeline
 
         # Attempt preferred pipeline, falling back to 3.1 if unavailable

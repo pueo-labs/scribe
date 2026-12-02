@@ -15,7 +15,7 @@ Supported:
 - Explicit opt-in paid extras for notes, jokes, and memes.
 - Local-only mode with `SCRIBE_LOCAL_ONLY=1`.
 - OBS recording on the local desktop.
-- Local logs under `logs/` and diagnostics through `scribe doctor` and `scribe info`.
+- Local logs in the [user state directory](STORAGE.md) and diagnostics through `scribe doctor` and `scribe info`.
 
 Not supported as product surfaces:
 - Public servers or REST APIs.
@@ -28,7 +28,7 @@ Not supported as product surfaces:
 Use a global uv tool install when you want `scribe` available from any folder:
 
 ```bash
-uv tool install --with "av<19" --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.2
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.3
 uv tool update-shell
 scribe init
 scribe info
@@ -47,12 +47,21 @@ is detected; see [uv's backend selection](https://docs.astral.sh/uv/guides/integ
 Installing a CPU build does not lower the file model: the default remains full
 large-v3. Check `scribe info` before a long first transcription.
 
-The versioned release needs `--with "av<19"`: faster-whisper 1.2.1 calls
-`av.open(metadata_errors=...)`, which PyAV 19 removed. Current source metadata
-enforces `av>=11,<19`, including installations that do not use `uv.lock`.
+Scribe's package metadata requires PyAV below 19 because faster-whisper 1.2.1
+uses a decoder argument removed in PyAV 19. The bound applies to unlocked installs.
 The required fresh-install CI job resolves the package metadata independently
 and decodes synthetic audio through the installed faster-whisper/PyAV stack.
 It does not download a model or call a transcription API.
+
+To upgrade, rerun the versioned tool install with `--force` and the same extras.
+If you need to return to 2.13.2, that tag needs the explicit PyAV bound:
+
+```bash
+uv tool install --force --with "av<19" --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.2
+scribe --version
+```
+
+Tool replacement preserves the separate user configuration and recording folders.
 
 Use a project-local install when developing Scribe:
 
@@ -74,7 +83,7 @@ is 3.14, which is inside Scribe's `>=3.11,<3.15` range.
 
 ```bash
 omarchy pkg add uv
-uv tool install --with "av<19" --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.2
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.3
 uv tool update-shell
 scribe init
 scribe doctor
@@ -113,8 +122,8 @@ transcription is not a `scribe voice` option. Linux voice stays experimental:
 this release was not demonstrated on Omarchy hardware.
 
 ```bash
-uv tool install --with "av<19" --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
+uv tool install --torch-backend auto --force --python 3.14 \
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
 scribe voice check
 scribe voice omarchy-install
 ```
@@ -148,8 +157,8 @@ the [voice guide](VOICE.md#omarchy).
 
 Required:
 - Python 3.11 through 3.14. Python 3.14 is the default. Python 3.15 stays
-  unsupported until CTranslate2 and ONNX Runtime publish cp315 wheels. Torch
-  wheels on the stable PyTorch index do not lift that cap; see
+  unsupported pending ONNX Runtime cp315 wheels and a passing install matrix.
+  Torch and CTranslate2 publish cp315 wheels. See
   [ADR-001](adr/ADR-001-python-312-baseline.md). Arch and Omarchy ship Python
   3.14 as `python`, and that interpreter is supported. Install with uv as in
   [Omarchy](#omarchy).
@@ -174,14 +183,14 @@ Optional:
 Install tool extras from the Git repository, for example:
 
 ```bash
-uv tool install --with "av<19" --torch-backend auto --force --python 3.14 \
-  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
-uv tool install --with "av<19" --torch-backend auto --force --python 3.14 \
-  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
-uv tool install --with "av<19" --force --python 3.14 --torch-backend auto \
-  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
-uv tool install --with "av<19" --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
+uv tool install --torch-backend auto --force --python 3.14 \
+  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
+uv tool install --torch-backend auto --force --python 3.14 \
+  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
+uv tool install --force --python 3.14 --torch-backend auto \
+  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
+uv tool install --torch-backend auto --force --python 3.14 \
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
 ```
 
 The current base install includes the PyTorch and faster-whisper stack, so it is
@@ -196,9 +205,8 @@ to `uv tool install` so uv selects the PyTorch build that matches the installed
 driver, or the CPU build where there is no GPU. Without it, those features still
 work on the CPU, and `scribe info` reports the device in use.
 
-The `diarize-nemotron` extra pins a reviewed Transformers commit because Nemotron
-support is newer than the latest Transformers release. The pin becomes a normal
-version range once that release is published.
+The `diarize-nemotron` extra uses Transformers 5.25 or later, which includes the
+Nemotron diarization model.
 
 The Go tray is also source-only. Scribe ships no native tray executable and never
 selects one implicitly. Developers can run `pwsh -File
@@ -224,7 +232,7 @@ Common environment values:
 ```env
 SCRIBE_OUTPUT_FOLDER=/path/to/scribe/output
 SCRIBE_DEFAULT_MODEL=large-v3
-SCRIBE_DEFAULT_LANGUAGE=en
+SCRIBE_DEFAULT_LANGUAGE=auto
 SCRIBE_LOCAL_ONLY=false
 SCRIBE_ENABLE_NOTES=false
 SCRIBE_ENABLE_JOKE=false

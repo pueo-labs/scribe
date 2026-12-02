@@ -23,7 +23,7 @@ def test_get_provider_uses_health_check_fallback() -> None:
             {
                 "SCRIBE_ENABLE_HEALTH_CHECKS": "true",
                 "XAI_API_KEY": "xai-key",
-                "OPENAI_API_KEY": "openai-key",
+                "OPENAI_API_KEY": "sk-test-openai-key",
             },
             clear=True,
         ),
@@ -74,7 +74,7 @@ def test_get_default_model_rejects_unsupported_feature() -> None:
 def test_get_fallback_provider_returns_next_available() -> None:
     with patch.dict(
         "os.environ",
-        {"GEMINI_API_KEY": "gemini-key", "OPENAI_API_KEY": "openai-key"},
+        {"GEMINI_API_KEY": "gemini-key", "OPENAI_API_KEY": "sk-test-openai-key"},
         clear=True,
     ):
         fallback = _get_fallback_provider("joke", "xai", "original-key")
@@ -94,7 +94,7 @@ def test_config_toml_provider_is_used_when_no_env() -> None:
     # the built-in default (xai) when no SCRIBE_JOKE_PROVIDER env var is set.
     openai_provider = Mock(name="openai-provider")
     with (
-        patch.dict("os.environ", {"OPENAI_API_KEY": "openai-key"}, clear=True),
+        patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test-openai-key"}, clear=True),
         patch("scribe.providers.factory._config_provider", return_value="openai"),
         patch(
             "scribe.providers.factory.OpenAIProvider", return_value=openai_provider
@@ -185,3 +185,19 @@ def test_local_only_off_when_unset() -> None:
         if "SCRIBE_LOCAL_ONLY" in os.environ:
             del os.environ["SCRIBE_LOCAL_ONLY"]
         assert _local_only_enabled() is False
+
+
+def test_notes_health_check_keeps_explicit_provider(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    with (
+        patch("scribe.providers.factory._get_fallback_provider") as fallback,
+        patch("scribe.providers.health.get_health_monitor") as monitor,
+        patch("scribe.providers.factory.OpenAIProvider") as client,
+    ):
+        monitor.return_value.check_provider_health.return_value.is_healthy = False
+        assert (
+            get_provider("notes", provider_name="openai", enable_health_check=True)
+            is client.return_value
+        )
+        fallback.assert_not_called()

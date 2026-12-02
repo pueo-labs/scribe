@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 # Last-resort default when nothing is installed or discovery fails. Real
 # selection always prefers an actually-installed model.
-DEFAULT_OLLAMA_MODEL = "llama3.2"
+DEFAULT_OLLAMA_MODEL = "qwen3.5:2b"
 
 # Memory budget (GB) to assume when the machine's VRAM cannot be determined
 # (e.g. AMD/Intel GPUs, or CPU-only). Keeps the default pick runnable on modest

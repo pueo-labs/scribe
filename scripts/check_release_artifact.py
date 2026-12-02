@@ -1,4 +1,4 @@
-"""Validate the portable root wheel contract using only the standard library."""
+"""Validate the portable root distribution contract using only the standard library."""
 
 from __future__ import annotations
 
@@ -6,7 +6,10 @@ import argparse
 import ast
 import configparser
 import re
+import shutil
+import subprocess
 import sys
+import tarfile
 import tomllib
 import zipfile
 from email.parser import BytesParser
@@ -255,6 +258,71 @@ def check_wheel(wheel_path: Path) -> None:
             raise ValueError("Wheel contains unsafe archive paths")
 
 
+def check_sdist(path: Path) -> None:
+    """Match shipped source files to the checkout without extracting the archive."""
+    version = _declared_project_version()
+    root = PurePosixPath(f"scribe-{version}")
+    git = shutil.which("git")
+    if git is None:
+        raise ValueError("Git is required to compare the source archive to the checkout")
+    tracked = set(
+        subprocess.check_output([git, "ls-files", "-z"], cwd=REPOSITORY_ROOT)  # noqa: S603 - fixed Git arguments
+        .decode("utf-8")
+        .split("\0")
+    )
+    generated = {"PKG-INFO", "setup.cfg"} | {
+        f"src/scribe.egg-info/{name}"
+        for name in (
+            "PKG-INFO",
+            "SOURCES.txt",
+            "dependency_links.txt",
+            "entry_points.txt",
+            "requires.txt",
+            "top_level.txt",
+        )
+    }
+    seen: set[str] = set()
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive:
+            relative = PurePosixPath(member.name).relative_to(root)
+            if ".." in relative.parts or "\\" in member.name:
+                raise ValueError("Unsafe source distribution path")
+            if member.isdir():
+                continue
+            name = relative.as_posix()
+            if (
+                not member.isfile()
+                or name in seen
+                or relative.suffix.lower() in NATIVE_ARTIFACT_SUFFIXES
+            ):
+                raise ValueError(f"Unexpected source distribution member: {name}")
+            seen.add(name)
+            if name in generated:
+                continue
+            if name not in tracked:
+                raise ValueError(f"Untracked source distribution file: {name}")
+            stream = archive.extractfile(member)
+            if stream is None or stream.read() != (REPOSITORY_ROOT / name).read_bytes():
+                raise ValueError(f"Source distribution differs from checkout: {name}")
+        required = {
+            "LICENSE",
+            "NOTICE",
+            "pyproject.toml",
+            "PKG-INFO",
+            "src/scribe/__init__.py",
+            "src/scribe/py.typed",
+        }
+        required.update(name for name in tracked if name.startswith("src/scribe/"))
+        if missing := required - seen:
+            raise ValueError(f"Source distribution is missing: {sorted(missing)}")
+        metadata_file = archive.extractfile(str(root / "PKG-INFO"))
+        if metadata_file is None:
+            raise ValueError("Source distribution has no package metadata")
+        metadata = BytesParser().parse(metadata_file)
+        if metadata.get("Name") != "scribe" or metadata.get("Version") != version:
+            raise ValueError("Source distribution metadata differs from project")
+
+
 def _resolve_wheel_path(path: Path) -> Path:
     if not path.is_dir():
         return path
@@ -273,11 +341,14 @@ def _resolve_wheel_path(path: Path) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wheel", type=Path, help="Root Scribe wheel or build directory")
+    parser.add_argument("--sdist", type=Path, help="Also check the matching source archive")
     args = parser.parse_args()
     try:
         wheel_path = _resolve_wheel_path(args.wheel)
         check_wheel(wheel_path)
-    except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        if args.sdist:
+            check_sdist(args.sdist)
+    except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
         print(f"Artifact contract failed: {exc}", file=sys.stderr)
         return 1
     print(f"Artifact contract passed: {wheel_path.name}")

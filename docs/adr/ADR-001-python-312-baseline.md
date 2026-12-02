@@ -32,9 +32,12 @@ cu128 index has none. Publication of those Torch wheels is not a wheel-only
 install of the Scribe base graph, and it is not a free-threaded support claim.
 The optional ML extras were not probed.
 
+On 2026-12-02, CTranslate2 4.9.1 published cp315 wheels. A wheel-only
+CPython 3.15 Linux x86-64 resolution still failed on ONNX Runtime 1.32.0.
+
 ## Decision
 - Set `requires-python = ">=3.11,<3.15"` in both project metadata files. The cap
-  stays until CTranslate2 and ONNX Runtime publish cp315 wheels and a wheel-only
+  stays until ONNX Runtime publishes cp315 wheels and a wheel-only
   base install resolves. Torch wheels on the stable PyTorch index do not lift it.
 - Run the CI-safe unit suite on Python 3.11, 3.12, 3.13, and 3.14.
 - Use Python 3.14 as the default runtime for `.python-version`, single-version

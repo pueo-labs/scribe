@@ -32,6 +32,7 @@ from openai import AuthenticationError, OpenAI
 from scribe.core.backends.hardware import detect_hardware
 from scribe.models.gpu import GPUConfig
 from scribe.utils.obs_config import read_obs_websocket_config
+from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
 from scribe.utils.platform import ffmpeg_install_command
 
 
@@ -168,11 +169,11 @@ def assess_local_readiness() -> LocalReadiness:
         else:
             can_take_notes = False
             notes_detail = "Ollama has no models installed (or isn't running)"
-            notes_fix = "Install/start Ollama (https://ollama.com), then `ollama pull llama3.2`."
+            notes_fix = f"Install/start Ollama (https://ollama.com), then `ollama pull {DEFAULT_OLLAMA_MODEL}`."
     except Exception:
         can_take_notes = False
         notes_detail = "Ollama not reachable (optional, for free local notes)"
-        notes_fix = "Install and start Ollama (https://ollama.com), then `ollama pull llama3.2`."
+        notes_fix = f"Install and start Ollama (https://ollama.com), then `ollama pull {DEFAULT_OLLAMA_MODEL}`."
 
     return LocalReadiness(
         can_transcribe=can_transcribe,
@@ -226,6 +227,8 @@ class SystemDiagnostics:
                 self.check_openrouter_api_key,
                 self.check_additional_providers,
             ]
+        else:
+            checks.append(self.check_openrouter_key_format)
         checks += [
             self.check_output_folder,
             self.check_disk_space,
@@ -302,8 +305,8 @@ class SystemDiagnostics:
                 status="fail",
                 message=f"Python {version_str} is not supported",
                 details=(
-                    "Python 3.15 stays unsupported until CTranslate2 and ONNX Runtime "
-                    "publish cp315 wheels. Torch wheels on the stable PyTorch index "
+                    "Python 3.15 stays unsupported until ONNX Runtime publishes cp315 wheels. "
+                    "Available Torch and CTranslate2 wheels "
                     "do not lift that cap."
                 ),
                 fix_suggestion="Install with `uv tool install --python 3.14`.",
@@ -761,27 +764,38 @@ class SystemDiagnostics:
         self.results.append(result)
         return result
 
-    def check_openrouter_api_key(self) -> DiagnosticResult | None:
-        """Validate a configured OpenRouter key without making a paid request."""
-        api_key = (
-            getattr(self.config, "openrouter_api_key", None)
+    def _openrouter_key(self) -> str | None:
+        return (
+            cast(str | None, getattr(self.config, "openrouter_api_key", None))
             if self.config is not None
             else os.getenv("OPENROUTER_API_KEY") or os.getenv("SCRIBE_OPENROUTER_API_KEY")
         )
-        if not api_key:
-            return None
-        api_key = api_key.strip()
 
-        if len(api_key) < 16 or any(character.isspace() for character in api_key):
+    def check_openrouter_key_format(self) -> DiagnosticResult | None:
+        """Report malformed optional credentials without making a request."""
+        from scribe.exceptions import ValidationError
+        from scribe.models.config import ScribeConfig
+
+        try:
+            ScribeConfig.validate_openrouter_api_key(self._openrouter_key())
+        except ValidationError:
             result = DiagnosticResult(
                 name="OpenRouter API Key",
                 status="warn",
                 message="Invalid format",
-                details="The configured key is too short or contains whitespace.",
-                fix_suggestion="Create a key at https://openrouter.ai/settings/keys",
+                details="Only requests selecting OpenRouter require this key.",
+                fix_suggestion="Update or unset the OpenRouter key.",
             )
             self.results.append(result)
             return result
+        return None
+
+    def check_openrouter_api_key(self) -> DiagnosticResult | None:
+        """Validate a configured OpenRouter key without making a paid request."""
+        invalid = self.check_openrouter_key_format()
+        api_key = (self._openrouter_key() or "").strip()
+        if invalid or not api_key:
+            return invalid
 
         try:
             response = httpx.get(

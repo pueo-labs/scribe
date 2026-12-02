@@ -9,6 +9,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
+import httpx2
 import pytest
 
 from scribe.utils.diagnostics import DiagnosticResult, SystemDiagnostics
@@ -297,7 +298,9 @@ class TestAPIKeyCheck:
         mock_client = MagicMock()
         mock_client.models.list.side_effect = AuthenticationError(
             message="Invalid API key",
-            response=MagicMock(status_code=401),
+            response=httpx2.Response(
+                401, request=httpx2.Request("GET", "https://example.invalid/models")
+            ),
             body=None,
         )
         mock_openai_cls.return_value = mock_client
@@ -353,6 +356,14 @@ class TestAPIKeyCheck:
 
 class TestOpenRouterAPIKeyCheck:
     """Test the opt-in, no-cost OpenRouter key diagnostic."""
+
+    @patch("scribe.utils.diagnostics.httpx.get")
+    def test_offline_format_warning_redacts_unused_key(self, get, monkeypatch):
+        monkeypatch.setenv("OPENROUTER_API_KEY", "bad secret")
+        result = SystemDiagnostics().check_openrouter_key_format()
+        assert result is not None and result.status == "warn"
+        assert "bad secret" not in str(result)
+        get.assert_not_called()
 
     @patch("scribe.utils.diagnostics.httpx.get")
     def test_valid_key(self, get):
@@ -461,7 +472,9 @@ class TestAdditionalProviders:
         mock_client = MagicMock()
         mock_client.models.list.side_effect = AuthenticationError(
             message="Invalid",
-            response=MagicMock(status_code=401),
+            response=httpx2.Response(
+                401, request=httpx2.Request("GET", "https://example.invalid/models")
+            ),
             body=None,
         )
         mock_openai_cls.return_value = mock_client

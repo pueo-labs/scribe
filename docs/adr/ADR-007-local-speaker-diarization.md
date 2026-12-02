@@ -62,11 +62,10 @@ functional, it exhibited architectural limitations:
      `--diarize/--no-diarize` on `transcribe`, `url`, and `batch`.
 5. Dependencies:
    - `diarize-nemotron` requires Transformers with the `nemotron3_diarization`
-     model package and librosa for its feature extractor. The model is newer than
-     Transformers 5.17.0, so the extra pins a reviewed upstream commit until 5.18.0
-     is released.
+     model package and librosa for its feature extractor. The extra now installs
+     a published Transformers release (5.25 or later).
    - `diarize-mlx` requires an mlx-audio build with the `nemotron_diarization`
-     model, which is newer than mlx-audio 0.5.5. Availability probes the model
+     model, included in the released 0.6.9 wheel. Availability probes the model
      package itself, so an older mlx-audio falls back to Nemotron via Transformers.
    - pyannote 4.x renamed `use_auth_token` to `token` and returns a
      `DiarizeOutput`; the adapter supports both 3.x and 4.x.

@@ -46,6 +46,7 @@ from scribe.cli.voice_session import voice_app
 from scribe.exceptions import ProcessError, ScribeError, TranscriptionError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.logging import console, get_current_log_file, get_logger, setup_logging
+from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
 from scribe.utils.safe_write import atomic_write
 from scribe.utils.theme import ScribeTheme, file_uri
 from scribe.utils.transcript_loader import is_supported_transcript_file, load_transcript_text
@@ -3610,7 +3611,7 @@ def notes(
         "--compare",
         help=(
             "Compare providers instead of generating. Use a preset ('smart', 'local', "
-            "'all') or a list like 'openai,ollama:qwen2.5:14b'. Tip: `scribe compare` is "
+            f"'all') or a list like 'openai,ollama:{DEFAULT_OLLAMA_MODEL}'. Tip: `scribe compare` is "
             "the shorter way to do this."
         ),
     ),
@@ -3640,7 +3641,7 @@ def notes(
     \b
     Explicit cloud use (paid, sends transcript):
       scribe notes transcript.txt --provider openai
-      scribe notes transcript.txt --compare openai,ollama:qwen2.5:14b --judge openai
+      scribe notes transcript.txt --compare openai,ollama --judge openai
     """
     try:
         # Validate file is a text file
@@ -3718,7 +3719,7 @@ def _run_notes_comparison(
             "no local Ollama models found."
         )
         console.print(
-            "[dim]Pull a local model (e.g. `ollama pull qwen2.5:14b`) or set an API key.[/dim]"
+            f"[dim]Pull a local model (e.g. `ollama pull {DEFAULT_OLLAMA_MODEL}`) or set an API key.[/dim]"
         )
         raise typer.Exit(1)
 

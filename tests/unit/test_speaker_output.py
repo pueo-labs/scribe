@@ -203,7 +203,7 @@ def test_ollama_provider_passes_think_switch() -> None:
 def test_openrouter_chat_provider_uses_openai_compatible_endpoint(monkeypatch) -> None:
     from scribe.providers import factory
 
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-synthetic-test-key")
     monkeypatch.delenv("SCRIBE_LOCAL_ONLY", raising=False)
     with (
         patch.object(factory, "_local_only_enabled", return_value=False),
@@ -213,4 +213,4 @@ def test_openrouter_chat_provider_uses_openai_compatible_endpoint(monkeypatch) -
     config = provider_cls.call_args.args[0]
     assert config.base_url == factory.OPENROUTER_CHAT_BASE_URL
     assert config.model == "google/gemini-3.8-flash"
-    assert config.api_key == "sk-or-test"
+    assert config.api_key == "sk-or-synthetic-test-key"

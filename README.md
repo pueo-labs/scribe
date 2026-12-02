@@ -15,13 +15,12 @@ opt-ins.
 ## Quick start
 
 Scribe requires Python 3.11 through 3.14, [uv](https://docs.astral.sh/uv/), and FFmpeg.
-Python 3.14 is the default. Python 3.15 stays unsupported until CTranslate2 and
-ONNX Runtime publish cp315 wheels. Torch wheels on the stable PyTorch index do
-not lift that cap.
+Python 3.14 is the default. Python 3.15 still needs compatible ONNX Runtime wheels.
+Torch and CTranslate2 already publish cp315 wheels.
 OBS Studio is required only for recording.
 
 ```bash
-uv tool install --with "av<19" --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.2
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.3
 uv tool update-shell
 
 scribe init
@@ -35,9 +34,8 @@ Linux installation path.
 Open a new terminal after `uv tool update-shell`. This project is not published
 on PyPI, where an unrelated package uses the same name.
 
-The current release needs `--with "av<19"` because its faster-whisper decoder
-uses a PyAV argument removed in version 19. New source installs carry this bound
-in package metadata. `--torch-backend auto` selects a matching PyTorch build,
+The package requires PyAV below 19 for faster-whisper decoding.
+`--torch-backend auto` selects a matching PyTorch build,
 including CPU wheels when no supported NVIDIA driver is found.
 
 Allow disk space before installing: a reported Linux install used about 1.2 GB
@@ -53,8 +51,8 @@ is inside Scribe's supported range. Install uv, then pin the tool to Python 3.14
 
 ```bash
 omarchy pkg add uv
-uv tool install --with "av<19" --torch-backend auto --python 3.14 --force \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
+uv tool install --torch-backend auto --python 3.14 --force \
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
 uv tool update-shell
 scribe init
 scribe doctor
@@ -287,7 +285,7 @@ diagnostic bundle for review before sharing.
 
 ## Project status
 
-Version 2.13.2 is the current GitHub release. It is not published on PyPI.
+Version 2.13.3 is the current GitHub release. It is not published on PyPI.
 Linux compositor voice is experimental and is not a tested Omarchy installation.
 CI
 enforces Ruff, strict mypy, an 81 percent combined

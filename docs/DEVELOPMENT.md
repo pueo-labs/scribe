@@ -76,7 +76,7 @@ uv run pre-commit run --all-files
 uv run pip-audit --local --progress-spinner off --desc on
 uv run python scripts/audit_lock.py
 uv build --clear --package scribe --out-dir .agent/build
-uv run python scripts/check_release_artifact.py .agent/build
+uv run python scripts/check_release_artifact.py .agent/build --sdist .agent/build/scribe-*.tar.gz
 ```
 
 The complete command output and the current CI workflow are authoritative. Do not
@@ -159,7 +159,7 @@ Roadmap targets are planning labels, not delivery dates. Keep work under the
 lockfile, install examples, changelog, and roadmap state in one release candidate
 commit.
 
-Version 2.13.2 is the current GitHub release. The source repository is public.
+Version 2.13.3 is the current GitHub release. The source repository is public.
 No PyPI package or native binary has been published. Broader
 package and binary distribution remains gated by the live platform evidence in
 the roadmap.

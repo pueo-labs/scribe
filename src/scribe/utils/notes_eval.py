@@ -16,7 +16,7 @@ This mirrors Scribe's existing bake-off pattern (``joke_bakeoff`` /
 ``meme_bakeoff``) but emits a scorecard instead of picking a single winner.
 
 A provider spec is ``"<provider>"`` or ``"<provider>:<model>"``, e.g.
-``"openai"``, ``"openai:gpt-6.1-sol"``, ``"ollama:qwen2.5:14b"`` (note the model
+``"openai"``, ``"openai:gpt-6.1-sol"``, ``"ollama:qwen3.5:2b"`` (note the model
 itself may contain colons - only the first colon is the separator).
 """
 
@@ -32,7 +32,7 @@ from scribe.providers import get_provider
 
 logger = logging.getLogger(__name__)
 
-# Cloud providers in preference order (notes default is openai).
+# Cloud providers in preference order for explicitly requested comparisons.
 _CLOUD_PREFERENCE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("openai", ("OPENAI_API_KEY", "SCRIBE_OPENAI_API_KEY")),
     ("xai", ("XAI_API_KEY", "SCRIBE_XAI_API_KEY")),
@@ -88,8 +88,8 @@ def parse_provider_spec(spec: str) -> tuple[str, str | None]:
     Split a provider spec into ``(provider, model | None)``.
 
     Only the first colon separates provider from model, so Ollama tags that
-    themselves contain a colon survive: ``"ollama:qwen2.5:14b"`` ->
-    ``("ollama", "qwen2.5:14b")``.
+    themselves contain a colon survive: ``"ollama:qwen3.5:2b"`` ->
+    ``("ollama", "qwen3.5:2b")``.
     """
     spec = spec.strip()
     if ":" in spec:

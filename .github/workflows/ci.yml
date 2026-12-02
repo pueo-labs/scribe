@@ -27,6 +27,7 @@ env:
   # managed interpreter only. Each Python job points uv at that job's temp
   # directory in its first step.
   UV_PYTHON_PREFERENCE: only-managed
+  CI_UV_VERSION: "0.13.12"
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -36,7 +37,7 @@ jobs:
   # ---------------------------------------------------------------------------
   lint-and-types:
     name: Lint + Format + Types (Python 3.14)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Isolate Python
@@ -50,9 +51,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -80,7 +81,7 @@ jobs:
   # ---------------------------------------------------------------------------
   test:
     name: Tests (Python ${{ matrix.python-version }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -98,9 +99,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -138,7 +139,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        os: [windows-latest, macos-26]
 
     steps:
       - name: Isolate Python
@@ -152,9 +153,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -182,7 +183,7 @@ jobs:
   # ---------------------------------------------------------------------------
   coverage:
     name: Coverage (Python 3.14)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # apt on a hosted runner has hung until the six-hour default job limit.
     timeout-minutes: 30
     needs: [lint-and-types]  # Only run if static checks passed
@@ -199,9 +200,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -235,7 +236,7 @@ jobs:
 
       - name: Upload coverage report
         if: ${{ !cancelled() && steps.coverage-tests.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-xml
           path: coverage.xml
@@ -248,7 +249,7 @@ jobs:
   # ---------------------------------------------------------------------------
   security:
     name: Dependency Security Audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Isolate Python
@@ -262,9 +263,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -290,7 +291,7 @@ jobs:
             --output-file .agent/build/scribe-sbom.cdx.json
 
       - name: Upload locked SBOM
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scribe-sbom
           path: .agent/build/scribe-sbom.cdx.json
@@ -304,7 +305,7 @@ jobs:
   # ---------------------------------------------------------------------------
   toolchain-check:
     name: Toolchain Sanity (uv + pre-commit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Isolate Python
@@ -318,9 +319,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
 
       - name: Setup Python 3.14
         run: uv python install 3.14
@@ -343,7 +344,7 @@ jobs:
   # ---------------------------------------------------------------------------
   package:
     name: Release Artifact Contract (Python 3.14)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
 
     steps:
       - name: Isolate Python
@@ -357,9 +358,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -368,14 +369,14 @@ jobs:
       - name: Setup Python 3.14
         run: uv python install 3.14
 
-      - name: Build and inspect root wheel
+      - name: Build and inspect source distribution and root wheel
         shell: bash
         run: |
           uv build --clear --package scribe --out-dir .agent/build
           wheel=$(find .agent/build -maxdepth 1 -name 'scribe-*.whl' ! -name 'scribe_audio_core-*' -print -quit)
           test -n "$wheel"
           python_path=$(uv python find 3.14)
-          "$python_path" scripts/check_release_artifact.py "$wheel"
+          "$python_path" scripts/check_release_artifact.py "$wheel" --sdist .agent/build/scribe-*.tar.gz
 
       - name: Install artifact without workspace packages
         shell: bash
@@ -393,7 +394,7 @@ jobs:
   # ---------------------------------------------------------------------------
   fresh-tool-install:
     name: Fresh Tool Install (Python 3.14)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
 
     steps:
@@ -413,9 +414,9 @@ jobs:
           echo "UV_TOOL_BIN_DIR=$RUNNER_TEMP/scribe-bin" >> "$GITHUB_ENV"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: pyproject.toml
 
@@ -447,7 +448,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go from module
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: cmd/scribe-tray/go.mod
           cache-dependency-path: cmd/scribe-tray/go.sum
@@ -462,7 +463,9 @@ jobs:
   # ---------------------------------------------------------------------------
   native-audio:
     name: Native Audio Source Contract (Rust stable)
-    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
       run:
@@ -473,16 +476,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install stable Rust with quality components
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
 
       - name: Rust format
-        run: cargo +stable fmt --check
+        run: cargo fmt --check
 
       - name: Rust lint
-        run: cargo +stable clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Rust tests
-        run: cargo +stable test --locked
+        run: cargo test --locked
 
   # ---------------------------------------------------------------------------
   # Mutation Testing (advisory, non-blocking)
@@ -495,7 +498,7 @@ jobs:
   # ---------------------------------------------------------------------------
   mutation:
     name: Mutation Testing (advisory)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     continue-on-error: true
     timeout-minutes: 25  # hard ceiling so an advisory job never churns for hours
     needs: [lint-and-types]
@@ -512,9 +515,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          version: "0.11.33"
+          version: ${{ env.CI_UV_VERSION }}
           enable-cache: true
           cache-dependency-glob: |
             pyproject.toml
@@ -543,7 +546,7 @@ jobs:
   # ---------------------------------------------------------------------------
   ci:
     name: CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs:
       [lint-and-types, toolchain-check, test, platform-smoke, coverage, security, package, fresh-tool-install, native-tray, native-audio]
     if: always()

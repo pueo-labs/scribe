@@ -1,5 +1,24 @@
 # Repository instructions
 
+## Working on Scribe
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). For recording, providers,
+diagnostics or storage, read [SECURITY.md](SECURITY.md) and
+[Responsible Use](docs/RESPONSIBLE_USE.md). Commit only synthetic media and
+transcripts. A coding task does not authorize device access, live recording,
+provider transmission or spending. Branch and release housekeeping stays
+within the authorization for the task.
+
+Use the [test guide](tests/README.md) for focused checks and the
+[contributor checks](CONTRIBUTING.md#required-checks) for the full gate,
+including strict typing and 81% combined statement-and-branch coverage.
+Exercise a changed conversion flow end to end with synthetic media and inspect
+the exit status and output. Consider property or differential checks when
+they can independently verify parser or state behavior. Review the change
+and its failure paths yourself. Record the candidate SHA, environment,
+outcomes and skipped checks. Device and provider claims require separately
+authorized live evidence.
+
 ## Start tidy, stop tidy
 
 Work in this repository may come from several agent tools, and sessions can end

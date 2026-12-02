@@ -149,7 +149,7 @@ def test_security_compatibility_bounds_and_zero_exception_audit_are_explicit() -
         configuration = tomllib.load(pyproject)
 
     runtime_dependencies = set(configuration["project"]["dependencies"])
-    assert "torch>=2.13.0" in runtime_dependencies
+    assert "torch>=2.15.0" in runtime_dependencies
     # torchaudio is not a runtime dependency: its CUDA builds can disagree with the
     # installed PyTorch build, which breaks Transformers imports. Scribe reads audio
     # through scribe.utils.audio_io instead.

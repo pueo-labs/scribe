@@ -76,14 +76,14 @@ class TestProviderFactory:
         with pytest.raises(ValueError, match="does not support feature"):
             _get_default_model("xai", "transcribe")
 
-    @patch.dict(os.environ, {"OPENAI_API_KEY": "test-openai-key"})
+    @patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test-openai-key"})
     def test_get_provider_openai_from_env(self):
         """Test getting OpenAI provider from environment."""
         provider = get_provider(feature="joke", provider_name="openai")
 
         assert isinstance(provider, OpenAIProvider)
         assert provider.config.provider_name == "openai"
-        assert provider.config.api_key == "test-openai-key"
+        assert provider.config.api_key == "sk-test-openai-key"
 
     @patch.dict(os.environ, {"XAI_API_KEY": "test-xai-key"})
     def test_get_provider_xai_from_env(self):

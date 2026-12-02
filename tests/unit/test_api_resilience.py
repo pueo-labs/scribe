@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx2
 import pytest
 from openai import APIConnectionError
 
@@ -81,7 +82,9 @@ class TestOpenAITranscriberCircuitBreaker:
         chunk.write_bytes(b"fake")
 
         def boom(*_args, **_kwargs):
-            raise APIConnectionError(request=object())  # type: ignore[arg-type]
+            raise APIConnectionError(
+                request=httpx2.Request("POST", "https://example.invalid/audio")
+            )
 
         monkeypatch.setattr(
             transcriber.client.audio.transcriptions,

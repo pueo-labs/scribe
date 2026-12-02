@@ -21,8 +21,8 @@ EOF
 if [[ -f "${ROOT}/pyproject.toml" ]] && grep -q 'name = "scribe"' "${ROOT}/pyproject.toml"; then
   uv tool install --python 3.14 --force --torch-backend auto "scribe[tray] @ ${ROOT}"
 else
-  uv tool install --python 3.14 --force --torch-backend auto --with "av<19" \
-    "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.2"
+  uv tool install --python 3.14 --force --torch-backend auto \
+    "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.3"
 fi
 
 uv tool update-shell || true

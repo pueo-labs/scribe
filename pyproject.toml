@@ -4,11 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scribe"
-version = "2.13.2"
+version = "2.13.3"
 description = "Local-first speech transcription, meeting notes, and recording tools"
 readme = "README.md"
-# The cap stays until CTranslate2 and ONNX Runtime publish cp315 wheels.
-# Torch wheels on the stable PyTorch index do not lift it.
+# ONNX Runtime still lacks cp315 wheels required by faster-whisper.
 requires-python = ">=3.11,<3.15"
 authors = [
     {name = "Nick Seal"}
@@ -31,12 +30,12 @@ classifiers = [
 ]
 
 dependencies = [
-    "torch>=2.13.0",
+    "torch>=2.15.0",
     "faster-whisper>=0.10.0",
     # faster-whisper 1.2.1 uses av.open(metadata_errors=...), removed in PyAV 19.
     # Lift this bound after its decoder supports PyAV 19 and the unlocked-install smoke passes.
     "av>=11,<19",
-    "openai>=1.0.0",
+    "openai>=3.62.2",
     "pydub>=0.25.1",
     "psutil>=7.2.2",
     "audioop-lts; python_version >= '3.13'",
@@ -79,14 +78,14 @@ whispercpp = [
 
 # Optional SDKs for non-OpenAI cloud intelligence providers.
 providers = [
-    "anthropic>=0.117.0",
-    "google-genai>=2.13.0",
+    "anthropic>=2.16.0",
+    "google-genai>=3.6.1",
 ]
 
 # Local speaker diarization ("who said what") via pyannote.audio. Needs a Hugging
 # Face token with the pyannote model licenses accepted.
 diarize = [
-    "pyannote.audio>=3.0.0",
+    "pyannote.audio>=4.1.1",
     # Keep these floors in package metadata as well as the universal lock.
     "Mako>=1.4.2",
     "multidict>=6.9.1,<7",
@@ -96,21 +95,16 @@ diarize = [
 
 # Token-free local speaker diarization with NVIDIA Nemotron-3 Diarization
 # (ungated, openmdw-1.1, up to 8 speakers). Runs on CUDA when the installed PyTorch
-# build supports it and on CPU otherwise. The model landed in Transformers after
-# 5.17.0, so this pins the reviewed upstream commit; replace the pin with
-# "transformers>=5.18.0" once that release is published. The feature extractor
-# needs librosa.
+# build supports it and on CPU otherwise. The released Transformers package
+# includes the diarization model. Its feature extractor needs librosa.
 diarize-nemotron = [
-    "transformers @ git+https://github.com/huggingface/transformers@763a150e59e2d2f0494646999472d41ad370fd9c",
+    "transformers>=5.25.0",
     "librosa>=0.11.0",
 ]
 
-# Apple Silicon Metal speaker diarization with the MLX port of Nemotron-3. The
-# model ships in mlx-audio releases after 0.5.5; until one is published, upgrade
-# with `pip install "mlx-audio @ git+https://github.com/Blaizzy/mlx-audio"`.
-# Scribe detects the missing model and falls back to Nemotron via Transformers.
+# The released mlx-audio wheel includes the Nemotron diarization module.
 diarize-mlx = [
-    "mlx-audio>=0.5.5 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio>=0.6.9 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 # Voice I/O: global-hotkey dictation (speech to type) and read-aloud (local TTS).
