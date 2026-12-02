@@ -9,6 +9,7 @@ import stat
 import sys
 import tomllib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock
 
 import pytest
@@ -440,7 +441,7 @@ def test_unsafe_runtime_cli_status_and_serve_fail_before_model_start(
 
 @pytest.mark.skipif(not _LINUX, reason="Linux Unix-domain control socket contract")
 def test_real_control_uses_xdg_token_socket_and_cleanup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scribe.voice.control import (
         ControlServer,
@@ -450,25 +451,25 @@ def test_real_control_uses_xdg_token_socket_and_cleanup(
         write_token,
     )
 
-    base = tmp_path / "runtime"
-    base.mkdir(mode=0o700)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(base))
-    owner = Mock()
-    owner.snapshot.return_value = {"state": "idle"}
-    path = control_socket_path()
-    write_token(control_token_path(), "synthetic-token")
-    server = ControlServer(owner, path, "synthetic-token")
-    server.start()
-    try:
-        assert path.is_socket()
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        result = transact("STATUS", timeout=1.0)
-        assert result["ok"] is True
-        assert result["state"] == "idle"
-    finally:
-        server.close()
-    assert not path.exists()
-    assert control_token_path().is_file()
+    # Linux limits the socket address to 108 bytes, including its terminator.
+    with TemporaryDirectory(dir="/tmp") as runtime_dir:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", runtime_dir)
+        owner = Mock()
+        owner.snapshot.return_value = {"state": "idle"}
+        path = control_socket_path()
+        write_token(control_token_path(), "synthetic-token")
+        server = ControlServer(owner, path, "synthetic-token")
+        server.start()
+        try:
+            assert path.is_socket()
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
+            result = transact("STATUS", timeout=1.0)
+            assert result["ok"] is True
+            assert result["state"] == "idle"
+        finally:
+            server.close()
+        assert not path.exists()
+        assert control_token_path().is_file()
 
 
 @pytest.mark.skipif(not _LINUX, reason="Linux runtime leaf type contract")
