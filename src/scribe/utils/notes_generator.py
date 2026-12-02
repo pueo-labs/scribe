@@ -82,7 +82,7 @@ class NotesGenerator:
     Generates transcript notes using AI providers.
 
     Multi-step agentic reasoning:
-    1. Generate detailed summary (prose)
+    1. Generate a concise overview (prose)
     2. Create analytical breakdown (JSON, strict schema)
     3. Refine and polish (JSON, strict schema)
 
@@ -220,7 +220,7 @@ class NotesGenerator:
             # Single-pass path
             if progress_callback:
                 progress_callback("Summary 1/3")
-            summary = self._generate_detailed_summary(transcript_content)
+            summary = self._generate_summary(transcript_content)
             if progress_callback:
                 progress_callback("Breakdown 2/3")
             breakdown_initial = self._generate_analytical_breakdown(transcript_content, summary)
@@ -236,17 +236,18 @@ class NotesGenerator:
                 logger.info(f"Processing segment {i + 1}/{len(segments)}")
                 if progress_callback:
                     progress_callback(f"Summary 1/3 (chunk {i + 1}/{len(segments)})")
-                seg_summary = self._generate_detailed_summary(seg)
+                seg_summary = self._generate_summary(seg)
                 summaries.append(seg_summary)
                 if progress_callback:
                     progress_callback(f"Breakdown 2/3 (chunk {i + 1}/{len(segments)})")
                 seg_breakdown = self._generate_analytical_breakdown(seg, seg_summary)
-                breakdowns.append(seg_breakdown)
-            summary = "\n\n".join(summaries)
-            merged = self._merge_breakdowns(breakdowns)
+                if progress_callback:
+                    progress_callback(f"Polish 3/3 (chunk {i + 1}/{len(segments)})")
+                breakdowns.append(self._refine_and_polish(seg, seg_breakdown))
+            refined_breakdown = self._merge_breakdowns(breakdowns)
             if progress_callback:
-                progress_callback("Polish 3/3 (merged chunks)")
-            refined_breakdown = self._refine_and_polish(transcript_content, merged)
+                progress_callback("Combining chunk summaries")
+            summary = self._combine_summaries(summaries)
 
         # Step 5: Structure/detail diagnostic. This is not factual confidence.
         structure_detail = self._validate_output(refined_breakdown)
@@ -580,8 +581,8 @@ class NotesGenerator:
                 metadata["duration"] = line.replace("Duration:", "").strip()
         return metadata
 
-    def _generate_detailed_summary(self, transcript: str) -> str:
-        logger.info("Generating detailed summary...")
+    def _generate_summary(self, transcript: str) -> str:
+        logger.info("Generating summary...")
         prompt = summary_prompt(transcript)
         try:
             summary, _ = self._call_gpt5_api(
@@ -591,6 +592,21 @@ class NotesGenerator:
             return summary_prose(summary)
         except Exception as e:
             raise NotesGenerationError(f"Failed to generate summary: {e}")
+
+    def _combine_summaries(self, summaries: list[str]) -> str:
+        """Synthesize one overview without feeding a long recording back to the model."""
+        # The provider requests up to 2,000 tokens per summary. Four fit within the
+        # 10,000-token local chunk budget, including room for the prompt.
+        while len(summaries) > 1:
+            combined = []
+            for start in range(0, len(summaries), 4):
+                group = summaries[start : start + 4]
+                overview = (
+                    self._generate_summary("\n\n".join(group)) if len(group) > 1 else group[0]
+                )
+                combined.append(overview)
+            summaries = combined
+        return summaries[0]
 
     def _generate_analytical_breakdown(self, transcript: str, summary: str) -> dict[str, Any]:
         logger.info("Generating analytical breakdown...")
@@ -741,21 +757,12 @@ class NotesGenerator:
         Lossless union of multiple breakdowns with simple de-dup on exact sentences.
         Conflicts are preserved as distinct bullets.
         """
-        keys = [
-            "current_state_business",
-            "current_state_technical",
-            "drivers",
-            "blockers",
-            "future_state_business",
-            "future_state_technical",
-            "next_steps",
-        ]
-        merged: dict[str, list[Any]] = {k: [] for k in keys}
-        seen: dict[str, set[str]] = {k: set() for k in keys}
+        merged: dict[str, list[Any]] = {k: [] for k in BREAKDOWN_KEYS}
+        seen: dict[str, set[str]] = {k: set() for k in BREAKDOWN_KEYS}
         next_step_parts: list[list[Any]] = []
         for b in parts:
             next_step_parts.append(list(b.get("next_steps", [])))
-            for k in keys:
+            for k in BREAKDOWN_KEYS:
                 if k == "next_steps":
                     continue
                 for bullet in b.get(k, []):
@@ -812,31 +819,8 @@ class NotesGenerator:
         confidence_score = 0.0
         max_score = 100.0
 
-        required_sections = {
-            "current_state_business": ["current_business", "business_state", "business_context"],
-            "current_state_technical": [
-                "current_technical",
-                "technical_state",
-                "technical_context",
-            ],
-            "drivers": ["motivators", "forces", "catalysts"],
-            "blockers": ["challenges", "obstacles", "issues", "constraints"],
-            "future_state_business": ["future_business", "business_goals", "business_targets"],
-            "future_state_technical": ["future_technical", "technical_goals", "technical_targets"],
-            "next_steps": ["action_items", "actions", "follow_ups", "tasks"],
-        }
-
-        # Section presence (40)
-        sections_found = 0
-        for required_key, alternatives in required_sections.items():
-            if required_key in breakdown:
-                sections_found += 1
-            else:
-                for alt_key in alternatives:
-                    if alt_key in breakdown:
-                        sections_found += 1
-                        break
-        section_score = (sections_found / len(required_sections)) * 40
+        sections_found = sum(key in breakdown for key in BREAKDOWN_KEYS)
+        section_score = (sections_found / len(BREAKDOWN_KEYS)) * 40
         confidence_score += section_score
 
         # Content quality (60)
@@ -851,14 +835,6 @@ class NotesGenerator:
                             len(bullet) > 50,
                             any(char.isdigit() for char in bullet),
                             bullet.count(" ") > 8,
-                            any(
-                                word in bullet.lower()
-                                for word in ["system", "api", "database", "server", "model"]
-                            ),
-                            any(
-                                word in bullet.lower()
-                                for word in ["team", "project", "deadline", "milestone", "goal"]
-                            ),
                         ]
                         generic_phrases = [
                             "improve performance",
@@ -879,7 +855,7 @@ class NotesGenerator:
 
         final_confidence = min(confidence_score / max_score, 1.0)
         logger.debug(
-            f"Validation complete: {sections_found}/{len(required_sections)} sections, "
+            f"Validation complete: {sections_found}/{len(BREAKDOWN_KEYS)} sections, "
             f"{quality_bullets}/{total_bullets} quality bullets, "
             f"structure_detail={final_confidence:.3f}"
         )

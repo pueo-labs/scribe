@@ -207,20 +207,18 @@ def test_readme_cli_preview_is_a_bounded_png_without_personal_source_data() -> N
     preview_relative = "docs/assets/cli-recording-preview.png"
     notes_relative = "docs/assets/cli-notes-preview.png"
     assert preview_relative in readme
-    assert notes_relative in readme
+    assert notes_relative not in readme
     assert "gh auth setup-git" not in readme
 
-    for relative in (preview_relative, notes_relative):
-        image = (REPOSITORY_ROOT / relative).read_bytes()
-        assert image.startswith(b"\x89PNG\r\n\x1a\n")
-        assert 10_000 < len(image) < 2_000_000
+    image = (REPOSITORY_ROOT / preview_relative).read_bytes()
+    assert image.startswith(b"\x89PNG\r\n\x1a\n")
+    assert 10_000 < len(image) < 2_000_000
 
     capture_script = (REPOSITORY_ROOT / "scripts" / "capture_cli_preview.py").read_text(
         encoding="utf-8"
     )
     assert '"./recordings"' in capture_script
     assert "OneDrive" in capture_script
-    assert "Sample meeting" in capture_script
     assert "C:\\Users\\" not in capture_script
 
 

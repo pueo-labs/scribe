@@ -100,7 +100,9 @@ def fake_ollama(monkeypatch):
 
 
 def test_real_http_summary_is_prose_other_phases_keep_schema(fake_ollama, tmp_path):
-    base_url, requests, _ = fake_ollama
+    base_url, requests, responses = fake_ollama
+    detail = "The traveler uses a line drawn on paper to explain thickness."
+    responses[1:] = [json.dumps({**EMPTY_BREAKDOWN, "key_details": [detail]})] * 2
     transcript = tmp_path / "fiction.txt"
     transcript.write_text(
         f"Meeting: fiction\nDate: October 10, 2026\nDuration: 2 minutes\n\n{STORY}"
@@ -122,9 +124,9 @@ def test_real_http_summary_is_prose_other_phases_keep_schema(fake_ollama, tmp_pa
     assert markdown.startswith("# Transcript Notes: fiction\n")
     assert SUMMARY in markdown
     assert "October 10, 2026" not in markdown
-    assert "## Current State" not in markdown
-    assert "## Future State" not in markdown
-    assert "## Next Steps" not in markdown
+    assert f"## Key details\n\n- {detail}" in markdown
+    assert "## Decisions" not in markdown
+    assert "## Next steps" not in markdown
     assert '"Meeting Purpose' not in markdown
     for request in requests:
         prompt = request["messages"][0]["content"]
@@ -144,7 +146,7 @@ def test_real_http_accidental_summary_json_is_rendered_as_prose(fake_ollama, tmp
     with patch("scribe.providers.get_provider", return_value=provider):
         output = NotesGenerator(provider_name="ollama").generate_notes(transcript)
     markdown = output.read_text()
-    assert SUMMARY + "\n\nThe scene concerns geometry." in markdown
+    assert SUMMARY + " The scene concerns geometry." in markdown
     assert '"overview"' not in markdown
     assert "format" not in requests[0]
 
@@ -259,6 +261,8 @@ def test_grounding_rules_apply_to_every_prompt():
         assert "Use only facts explicitly supported" in prompt
         assert "recording date" in prompt
         assert "Fictional events" in prompt
+    assert "one short paragraph" in summary_prompt(STORY)
+    assert "owner and due date only if stated" in breakdown_prompt(STORY, SUMMARY)
     assert "empty array" in breakdown_prompt(STORY, SUMMARY)
     assert "Remove unsupported claims" in refinement_prompt(STORY, EMPTY_BREAKDOWN)
 
@@ -266,11 +270,10 @@ def test_grounding_rules_apply_to_every_prompt():
 def test_empty_sections_are_omitted_and_explicit_actions_are_kept():
     breakdown = {**EMPTY_BREAKDOWN, "next_steps": ["Alex will send the review on May 3."]}
     markdown = format_notes(SUMMARY, breakdown, {})
-    assert "## Next Steps\n\n- Alex will send the review on May 3." in markdown
-    assert "## Current State" not in markdown
-    assert "## Drivers" not in markdown
-    assert "## Blockers" not in markdown
-    assert "## Future State" not in markdown
+    assert "## Next steps\n\n- Alex will send the review on May 3." in markdown
+    assert "## Key details" not in markdown
+    assert "## Decisions" not in markdown
+    assert "## Open questions" not in markdown
 
 
 def test_invalid_refinement_items_preserve_original_notes():
@@ -286,7 +289,7 @@ def test_empty_json_summary_is_a_visible_failure():
     generator = NotesGenerator.__new__(NotesGenerator)
     with patch.object(generator, "_call_gpt5_api", return_value=("{}", {})):
         with pytest.raises(NotesGenerationError, match="no prose"):
-            generator._generate_detailed_summary(STORY)
+            generator._generate_summary(STORY)
 
 
 def test_redirected_progress_emits_one_elapsed_line_per_phase(monkeypatch):

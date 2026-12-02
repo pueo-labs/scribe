@@ -139,13 +139,15 @@ notes; `--model` overrides the existing installed-model selection policy.
 
 Notes show Summary 1/3, Breakdown 2/3, and Polish 3/3 with elapsed time. A terminal
 updates one line; redirected output records one line per phase transition.
-Long transcripts identify each chunk before the merged polish phase. Elapsed
+Long transcripts show each chunk being reviewed, then combine the summaries into one overview. This takes additional calls to the selected provider. Elapsed
 time is measured, not a completion estimate; CPU inference can take minutes.
 
-Detailed Summary is prose. Business and technical sections appear only when
-populated; undiscussed categories may be empty. The prompts distinguish a
-meeting from an interview, lecture, or fictional reading and ask for explicit
-source support. Transcript header dates may come from a filename or the day of
+Notes start with one short summary paragraph. Key detail bullets capture the
+facts, examples or constraints a reader needs. Decisions, next steps and open
+questions each appear only when supported. An agreed action carries its owner
+and due date when the speakers supplied them. A suggestion stays tentative.
+For an interview, lecture or story, the same format captures ideas or events.
+Transcript header dates may come from a filename or the day of
 transcription, so notes omit them as event dates and exclude those headers from
 model evidence. Spoken dates remain in the transcript evidence. These controls
 reduce unsupported claims; they do not verify factual accuracy. Review notes

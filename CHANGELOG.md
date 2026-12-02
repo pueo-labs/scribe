@@ -17,6 +17,9 @@ the remaining hardware and authorized provider checks.
 
 ### Changed
 
+- Transcript notes now open with one short summary and key details. Decisions,
+  next steps and open questions appear when supported by the conversation.
+
 - Updated Torch to 2.15, PyO3 to 0.30 and the provider SDKs to OpenAI 3,
   Anthropic 2 and Google GenAI 3. The optional diarizers use pyannote.audio 4
   and a released Transformers 5.25. The pyannote update removes the vulnerable
