@@ -410,6 +410,25 @@ Separate the portable command and cloud workflows from heavy local-ML stacks so
 users install only the capabilities they select. This is a major release because
 default dependencies and installation commands may change.
 
+### Dependency inventory
+
+On Linux x86-64, fresh processes from the 2.13.3 candidate
+`33be75a40926b7c17b2358b3cf85cf490164e0cf` ran `--version`, `--help`, and
+`query synthetic --folder <empty archive>`. Each exited zero. After each
+entry point returned, none of Torch, TorchAudio, faster-whisper, CTranslate2,
+ONNX Runtime, sounddevice, pynput, pystray, OpenAI or obsws-python appeared in
+`sys.modules`. The isolated Python 3.12 tool had the tray extra installed.
+This measures imports on those paths. A clean install with the proposed lighter
+dependency set is a separate gate.
+
+| Workflow | Existing runtime boundary | What a 3.x install profile must verify |
+|---|---|---|
+| Help, version and archive query | CLI entry point and structured transcript reader | All three commands work in a portable install without ML or device packages. |
+| Local file transcription | faster-whisper loads CTranslate2. Acoustic review also needs cached verifier weights. GPU detection may probe Torch. | CPU and GPU installs produce the requested outputs and surface a missing verifier as a partial outcome. |
+| Explicit cloud transcription | OpenAI client or OpenRouter HTTP transport, local media conversion and optional local review | Missing local review reports the configured outcome. A missing local engine cannot trigger a paid fallback. |
+| Resident voice | Device I/O, hotkeys and clipboard on use. Local recognition uses faster-whisper. | Voice identifies missing extras before opening a device. A second launch cannot take ownership of an active session. |
+| Speaker labels | Selected local diarizer and its model dependencies | Missing optional support preserves the transcript and names the install extra. |
+
 ### Order of operations
 
 1. Measure which commands require Torch, faster-whisper, CTranslate2, audio
