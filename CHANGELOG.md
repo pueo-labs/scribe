@@ -20,9 +20,9 @@ milestones that predate this repository's Git history.
 - An unreachable OBS process no longer leads to a second recording whose only
   stop is manual. Scribe still attempts one idle relaunch, and it starts
   capture only when WebSocket can stop that instance.
-- The coverage job bounds `apt-get` while installing ffmpeg. A hung package
-  mirror fails that step in minutes instead of holding the runner until the
-  six-hour job limit.
+- The coverage job downloads a pinned, checksum-verified static ffmpeg into a
+  job-local directory instead of calling apt. The pin uses a month-end
+  FFmpeg-Builds release, which is kept after daily autobuilds are removed.
 
 ## [2.13.2] - 2026-10-31
 

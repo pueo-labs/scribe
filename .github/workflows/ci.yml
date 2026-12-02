@@ -214,6 +214,8 @@ jobs:
         # The full tests/ tree drives the real Converter, which shells out to
         # ffmpeg. The runner user has no sudo or apt, so the job downloads a
         # pinned static build into its own directory and checks the sha256.
+        # The pin is a month-end FFmpeg-Builds release because daily autobuilds
+        # are removed after about two weeks.
         timeout-minutes: 8
         run: bash scripts/install_ci_ffmpeg.sh
 
@@ -221,6 +223,7 @@ jobs:
         run: uv sync --locked --python 3.14 --group dev
 
       - name: Run tests with coverage (fail under 81%)
+        id: coverage-tests
         run: |
           uv run pytest \
             --cov=scribe \
@@ -231,7 +234,7 @@ jobs:
             --maxfail=1 -q
 
       - name: Upload coverage report
-        if: always()
+        if: ${{ !cancelled() && steps.coverage-tests.outcome != 'skipped' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: coverage-xml
