@@ -121,8 +121,8 @@ def _handle_unhealthy_provider(feature: str, provider_name: str, api_key: str) -
         return None
 
     logger.warning(f"Provider {provider_name} failed health check: {status.error_message}")
-    if feature == "notes" and provider_name == "ollama":
-        logger.warning("Keeping notes local; select a cloud provider explicitly to use it.")
+    if feature == "notes":
+        logger.warning("Keeping the selected notes provider %s.", provider_name)
         return None
     fallback = _get_fallback_provider(feature, provider_name, api_key)
     if fallback:
@@ -159,7 +159,7 @@ def get_provider(
     Environment Variables:
         SCRIBE_JOKE_PROVIDER: Provider for jokes (default: xai)
         SCRIBE_MEME_PROVIDER: Provider for memes (default: openai)
-        SCRIBE_NOTES_PROVIDER: Provider for notes (default: openai)
+        SCRIBE_NOTES_PROVIDER: Provider for notes (default: local Ollama)
         SCRIBE_TRANSCRIBE_PROVIDER: Provider for transcription (default: openai)
         SCRIBE_ENABLE_HEALTH_CHECKS: Enable automatic health checks (default: false)
 
@@ -207,6 +207,8 @@ def get_provider(
             # OpenAI for everything else. Honor a wizard choice in config.toml between
             # the env var and the default so `scribe init` actually takes effect.
             default_provider = "xai" if feature in ["joke", "meme"] else "openai"
+            if feature == "notes" and api_key is None:
+                default_provider = "ollama"
             provider_name = os.getenv(env_var) or _config_provider(feature) or default_provider
 
         provider_name = provider_name.lower()
@@ -293,7 +295,6 @@ def _get_fallback_provider(feature: str, failed_provider: str, original_api_key:
         "joke": ["xai", "gemini", "openai", "anthropic"],
         "meme": ["xai", "gemini", "openai", "anthropic"],
         "meme_image": ["openai", "gemini", "xai"],
-        "notes": ["gemini", "xai", "openai", "anthropic"],
         "transcribe": ["openai"],  # Only OpenAI supports transcription
     }
 

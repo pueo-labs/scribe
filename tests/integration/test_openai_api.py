@@ -8,6 +8,7 @@ where large files resulted in empty transcripts.
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import httpx2
 import pytest
 
 from scribe.core.openai_api import OpenAITranscriber
@@ -141,7 +142,11 @@ class TestOpenAITranscriber:
 
             mock_client = Mock()
             mock_client.audio.transcriptions.create.side_effect = AuthenticationError(
-                message="Incorrect API key provided", response=Mock(), body={}
+                message="Incorrect API key provided",
+                response=httpx2.Response(
+                    401, request=httpx2.Request("POST", "https://example.invalid/audio")
+                ),
+                body={},
             )
             return mock_client
 

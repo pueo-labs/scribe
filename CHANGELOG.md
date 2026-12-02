@@ -27,7 +27,9 @@ the remaining hardware and authorized provider checks.
 ### Fixed
 
 - An unused malformed cloud key no longer blocks local notes. Offline doctor
-  reports malformed OpenRouter keys without exposing their values.
+  reports malformed OpenRouter keys without exposing their values. The sample
+  configuration keeps notes local and speaker labels off. An optional health
+  check preserves the explicitly selected notes provider.
 - The local readiness summary identifies CPU transcription and its compute
   type. Ollama setup and notes help use the same small fallback model.
 

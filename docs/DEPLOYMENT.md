@@ -15,7 +15,7 @@ Supported:
 - Explicit opt-in paid extras for notes, jokes, and memes.
 - Local-only mode with `SCRIBE_LOCAL_ONLY=1`.
 - OBS recording on the local desktop.
-- Local logs under `logs/` and diagnostics through `scribe doctor` and `scribe info`.
+- Local logs in the [user state directory](STORAGE.md) and diagnostics through `scribe doctor` and `scribe info`.
 
 Not supported as product surfaces:
 - Public servers or REST APIs.
@@ -232,7 +232,7 @@ Common environment values:
 ```env
 SCRIBE_OUTPUT_FOLDER=/path/to/scribe/output
 SCRIBE_DEFAULT_MODEL=large-v3
-SCRIBE_DEFAULT_LANGUAGE=en
+SCRIBE_DEFAULT_LANGUAGE=auto
 SCRIBE_LOCAL_ONLY=false
 SCRIBE_ENABLE_NOTES=false
 SCRIBE_ENABLE_JOKE=false

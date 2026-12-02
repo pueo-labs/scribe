@@ -32,7 +32,7 @@ from scribe.providers import get_provider
 
 logger = logging.getLogger(__name__)
 
-# Cloud providers in preference order (notes default is openai).
+# Cloud providers in preference order for explicitly requested comparisons.
 _CLOUD_PREFERENCE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("openai", ("OPENAI_API_KEY", "SCRIBE_OPENAI_API_KEY")),
     ("xai", ("XAI_API_KEY", "SCRIBE_XAI_API_KEY")),

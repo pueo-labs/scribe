@@ -185,3 +185,19 @@ def test_local_only_off_when_unset() -> None:
         if "SCRIBE_LOCAL_ONLY" in os.environ:
             del os.environ["SCRIBE_LOCAL_ONLY"]
         assert _local_only_enabled() is False
+
+
+def test_notes_health_check_keeps_explicit_provider(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-openai")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini")
+    with (
+        patch("scribe.providers.factory._get_fallback_provider") as fallback,
+        patch("scribe.providers.health.get_health_monitor") as monitor,
+        patch("scribe.providers.factory.OpenAIProvider") as client,
+    ):
+        monitor.return_value.check_provider_health.return_value.is_healthy = False
+        assert (
+            get_provider("notes", provider_name="openai", enable_health_check=True)
+            is client.return_value
+        )
+        fallback.assert_not_called()

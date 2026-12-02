@@ -11,7 +11,8 @@ can introduce large native wheels or platform-specific libraries. Scribe needs a
 clear preference for portable and isolated dependencies without pretending the
 current 2.x base install is already small.
 
-The base dependency set currently includes Torch, TorchAudio, and faster-whisper.
+The base dependency set includes Torch and faster-whisper. TorchAudio is
+optional through diarization extras.
 That supports the validated CPU and NVIDIA path, but it is a heavy baseline and
 complicates a credible Intel macOS install. Moving those packages now would be a
 compatibility change, so a larger redesign is deferred to a major release.
