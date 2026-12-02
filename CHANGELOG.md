@@ -10,7 +10,25 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+The maintenance release moves operational proof to 2.13.4. Issue #80 tracks
+the remaining hardware and authorized provider checks.
+
+### Changed
+
+- Updated Torch to 2.15, PyO3 to 0.30 and the provider SDKs to OpenAI 3,
+  Anthropic 2 and Google GenAI 3. The optional diarizers use pyannote.audio 4
+  and a released Transformers 5.25. The pyannote update removes the vulnerable
+  semver 3.0.4 dependency flagged by the December 2 audit.
+- Updated provider model defaults, including image generation, and moved the
+  macOS CI smoke test to macOS 26.
+
 ### Fixed
+
+- An unused malformed cloud key no longer blocks local notes. Offline doctor
+  reports malformed OpenRouter keys without exposing their values.
+- The local readiness summary identifies CPU transcription and its compute
+  type. Ollama setup and notes help use the same small fallback model.
+
 
 - The source-only Windows tray now requires the [Go 1.27.4 security release](https://go.dev/doc/devel/release#go1.27.4). Its native verification runs govulncheck v1.10.0.
 

@@ -8,6 +8,7 @@ preserving its stable patch seams and command names.
 from __future__ import annotations
 
 import os
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -338,13 +339,27 @@ def show_info(
         )
     console.print()
 
-    tx_kind = "GPU" if gpu_config.recommendation == "local" else "CPU"
+    if not availability.get(chosen_backend) or override not in (
+        "",
+        "auto",
+        "default",
+        chosen_backend,
+    ):
+        console.print("[yellow]Local transcription unavailable with the selected backend.[/yellow]")
+        return
+    if shutil.which("ffmpeg") is None:
+        console.print("[yellow]Local transcription needs FFmpeg.[/yellow]")
+        return
+    if chosen_backend == "cpu" or (chosen_backend == "faster-whisper" and not gpu_config.has_gpu):
+        transcription = f"CPU transcription ({config.local_compute_type or 'int8'})"
+    else:
+        transcription = f"{chosen_backend} transcription"
     notes_bit = " + Ollama notes" if ollama_models else ""
     console.print(
-        f"[{ScribeTheme.SUCCESS}]$0 local ready: {tx_kind} transcription{notes_bit}"
+        f"[{ScribeTheme.SUCCESS}]$0 local ready: {escape(transcription)}{notes_bit}"
         f"[/{ScribeTheme.SUCCESS}]"
     )
-    if tx_kind == "CPU":
+    if chosen_backend == "cpu":
         console.print(
             f"  [{ScribeTheme.TEXT_MUTED}]CPU is slower; select --method openai or "
             f"--method openrouter for opt-in cloud transcription.[/{ScribeTheme.TEXT_MUTED}]"

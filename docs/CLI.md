@@ -120,7 +120,7 @@ scribe batch *.mp4 --no-notes --no-joke --no-meme
 
 scribe notes transcript.md
 scribe notes transcript.md --provider ollama
-scribe notes transcript.md --compare openai,ollama:qwen2.5:14b --judge openai
+scribe notes transcript.md --compare openai,ollama:qwen3.5:2b --judge openai
 scribe joke transcript.docx --spice 5
 scribe joke transcript.docx --provider xai
 scribe meme transcript.md --provider xai

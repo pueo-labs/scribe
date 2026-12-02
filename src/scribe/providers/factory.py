@@ -70,19 +70,31 @@ def _local_only_enabled() -> bool:
 
 def _resolve_api_key(provider_name: str, api_key: str | None) -> str:
     """Resolve API key from environment variables if not explicitly provided."""
+    from scribe.models.config import ScribeConfig
+
+    if provider_name == "openrouter":
+        key = (
+            api_key
+            if api_key is not None
+            else (os.getenv("OPENROUTER_API_KEY") or os.getenv("SCRIBE_OPENROUTER_API_KEY"))
+        )
+        validated = ScribeConfig.validate_openrouter_api_key(key)
+        if validated is None:
+            raise ValueError("No API key found for provider: openrouter")
+        return validated
     if api_key is not None:
         return api_key
 
     if provider_name == "xai":
         api_key = os.getenv("XAI_API_KEY") or os.getenv("SCRIBE_XAI_API_KEY")
     elif provider_name == "openai":
-        api_key = os.getenv("OPENAI_API_KEY") or os.getenv("SCRIBE_OPENAI_API_KEY")
+        api_key = ScribeConfig.validate_api_key(
+            os.getenv("OPENAI_API_KEY") or os.getenv("SCRIBE_OPENAI_API_KEY")
+        )
     elif provider_name == "anthropic":
         api_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("SCRIBE_ANTHROPIC_API_KEY")
     elif provider_name == "gemini":
         api_key = os.getenv("GEMINI_API_KEY") or os.getenv("SCRIBE_GEMINI_API_KEY")
-    elif provider_name == "openrouter":
-        api_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("SCRIBE_OPENROUTER_API_KEY")
     elif provider_name == "ollama":
         api_key = (
             os.getenv("OLLAMA_API_KEY")

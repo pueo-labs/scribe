@@ -34,8 +34,8 @@ The current product contract includes:
   owner. A GitHub release does not validate microphone selection, focus changes,
   correct-target insertion, cancellation, device loss, or recovery.
 - Python 3.11 through 3.14. Python 3.14 is the default runtime. Python 3.15
-  stays unsupported until CTranslate2 and ONNX Runtime publish cp315 wheels.
-  Torch wheels on the stable PyTorch index do not lift that cap. See
+  requires compatible ONNX Runtime wheels. Torch and CTranslate2 already
+  publish cp315 wheels. See
   [ADR-001](docs/adr/ADR-001-python-312-baseline.md).
 
 ## Planning rules
@@ -71,8 +71,9 @@ The detailed version-sync and release workflow is in
 | 2.13.0 | Released | Terminal interface, notes honesty and opt-in source references, current Gemini pins, Python 3.11-3.14, and the aiohttp audit fix | 2.12.0 |
 | 2.13.1 | Released | Close the filelock, virtualenv, and setuptools advisories and require Pillow 13 in package metadata | 2.13.0 |
 | 2.13.2 | Released | Close the msgpack and pyasn1 advisories, move OpenAI defaults off announced shutdowns, and add the optional content-free Omarchy status projection | 2.13.1 |
-| 2.13.3 | Next | Produce clean-machine and real OBS evidence; fix every release-blocking finding | 2.13.2 |
-| 2.14.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.13.3 evidence gate |
+| 2.13.3 | Maintenance candidate | Restore audited CI, refresh dependencies and fix provider isolation and diagnostics | 2.13.2 |
+| 2.13.4 | Next | Produce clean-machine and real OBS evidence; fix every release-blocking finding | 2.13.3 |
+| 2.14.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.13.4 evidence gate |
 | 2.15.0 | Planned | Reduce orchestration complexity and deepen failure-path verification | 2.14.0 behavior contract |
 | 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.15.0 boundaries and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
@@ -130,7 +131,12 @@ Version numbers after 2.13.2 are planning targets. SemVer impact discovered duri
 implementation can change a target, but the reason and replacement target must be
 recorded here before release preparation.
 
-## Next release: 2.13.3 operational proof
+The 2.13.3 maintenance patch addresses the failed dependency audit and CI,
+provider isolation and diagnostic accuracy. The operational proof moves to
+2.13.4. [Issue #80](https://github.com/pueo-labs/scribe/issues/80) tracks the
+candidate-specific desktop and provider evidence for that gate and 2.14.0.
+
+## Next release: 2.13.4 operational proof
 
 ### Objective
 
@@ -205,7 +211,7 @@ These observations were made on 2026-10-20 with the published `v2.13.0` tool
 (`f3d000034c342677573fbc1cbc5f47545cd53420`) on one Windows machine. The
 interpreter was Python 3.14.7. The install command was `uv tool install --with
 "av<19" --torch-backend auto --python 3.14` from that tag. This is supporting
-evidence. The 2.13.3 gate remains open until the same checks pass on the exact
+evidence. The 2.13.4 gate remains open until the same checks pass on the exact
 release commit, from a clean install, and on macOS and Omarchy.
 
 Shown on that Windows install:
@@ -238,7 +244,7 @@ Shown on that Windows install:
   one flagged span. The published tool environment had no `scribe_audio_core`
   module, so chunking used the portable duration path. That same run logged its
   own exit as a later session error. That logging defect is fixed in 2.13.1
-  and still needs to be shown on the 2.13.3 candidate.
+  and still needs to be shown on the 2.13.4 candidate.
 - On 2026-10-21, `scribe doctor --live` from this workspace tree exited 0 with
   22 passed checks and 2 warnings. OpenRouter was valid, and no provider hard
   cap at or below the configured $5.00 guard was reported. The guidance names
@@ -253,7 +259,7 @@ Shown on that Windows install:
   recording was preserved. ffprobe reported about 9.9 seconds. The proof media
   was deleted, OBS was left idle, and the previous record directory was restored.
 
-Still required before 2.13.3:
+Still required before 2.13.4:
 
 - A clean uninstall and reinstall from the documented tag.
 - The emergency path with an unreachable, non-recording OBS process and a
@@ -264,7 +270,7 @@ Still required before 2.13.3:
   unexpected stop are the two control results above. The duration limit's
   minimum is six minutes, so it has not been used for a short proof.
 - Request metadata beyond the CLI announcement and the session summary.
-- The Windows checks repeated on the exact 2.13.3 candidate, including
+- The Windows checks repeated on the exact 2.13.4 candidate, including
   `scribe doctor --live` and the unexpected-stop result.
 - macOS and Omarchy clean installs, with OBS evidence. The Omarchy record
   includes a Hyprland PipeWire capture.
@@ -326,16 +332,16 @@ The pluggable diarization layer, token-free Nemotron default, and OpenAI diarize
 output fix shipped in 2.10.0, along with speaker naming and batched GPU decoding.
 Remaining evidence and follow-up work for 2.14.0:
 
-1. Replace the pinned Transformers commit in `diarize-nemotron` with a validated
-   released version after the diarization compatibility checks, and relock.
-2. Record Nemotron speaker-label evidence on Windows NVIDIA, Linux NVIDIA, CPU-only,
+The released Transformers dependency replaces the development commit in 2.13.3.
+
+1. Record Nemotron speaker-label evidence on Windows NVIDIA, Linux NVIDIA, CPU-only,
    and Apple Silicon (MLX with a released mlx-audio that includes the model).
-3. Confirm the `--torch-backend auto` install path on each platform and that
+2. Confirm the `--torch-backend auto` install path on each platform and that
    `scribe info` reports the diarization device correctly.
-4. Batched GPU decoding and beam width 5 are implemented from one RTX 4090
+3. Batched GPU decoding and beam width 5 are implemented from one RTX 4090
    measurement. Repeat the speed and quality comparison on a
    mid-range NVIDIA GPU and on a non-English recording, and record the results.
-5. Evaluate current local ASR challengers against the full large-v3 file default
+4. Evaluate current local ASR challengers against the full large-v3 file default
    before adding a dependency or promoting a model. Candidates include
    [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B),
    [Parakeet TDT v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
@@ -344,7 +350,7 @@ Remaining evidence and follow-up work for 2.14.0:
    Language coverage, task, access/license, vocabulary prompts, timestamps and
    offline behavior differ; English leaderboard rank is not a product-wide quality
    guarantee. No new ASR backend is selected automatically from these candidates.
-6. Use the [evaluation protocol](docs/EVALUATION.md) on licensed human references
+5. Use the [evaluation protocol](docs/EVALUATION.md) on licensed human references
    and consented/synthetic controls: English plus target-language slices including
    Spanish and Japanese, noisy/overlapping speech, names/numbers/negation, silence,
    omissions, repetition and long recordings. Record WER/CER by language, task
@@ -408,7 +414,7 @@ default dependencies and installation commands may change.
    messages before changing dependency metadata.
 4. Build clean-install, upgrade, downgrade, and removal tests for every supported
    profile and platform.
-5. Keep Python 3.15 unsupported until CTranslate2 and ONNX Runtime publish cp315
+5. Keep Python 3.15 unsupported until ONNX Runtime publishes cp315
    wheels and the full CI and runtime matrix passes. Python 3.14 is already the
    default. Interpreter release status alone is insufficient.
 6. Publish a migration guide from 2.x commands and extras, including a rollback

@@ -310,8 +310,11 @@ class TestTranscriptionValidation:
             config.validate_for_transcription("openrouter")
 
     def test_invalid_openrouter_key_is_rejected(self):
+        config = ScribeConfig(openrouter_api_key="short key", openai_api_key="sk-test")
+        config.validate_for_transcription("local")
+        config.validate_for_transcription("openai")
         with pytest.raises(ValidationError, match="Invalid OpenRouter API key format"):
-            ScribeConfig(openrouter_api_key="short key")
+            config.validate_for_transcription("openrouter")
 
     def test_openrouter_defaults_are_bounded_and_quality_focused(self):
         config = ScribeConfig()

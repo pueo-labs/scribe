@@ -303,6 +303,7 @@ class Transcriber:
                     "falling back to local transcription"
                 )
                 return "local"
+            self.config.validate_for_transcription("openai")
             logger.info(f"OpenAI API transcription selected - Model: {self.config.openai_model}")
             return "openai"
 
@@ -313,6 +314,7 @@ class Transcriber:
                     "falling back to local transcription"
                 )
                 return "local"
+            self.config.validate_for_transcription("openrouter")
             logger.info(
                 "OpenRouter transcription selected - Model: %s", self.config.openrouter_model
             )

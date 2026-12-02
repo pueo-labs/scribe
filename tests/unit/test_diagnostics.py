@@ -355,6 +355,14 @@ class TestOpenRouterAPIKeyCheck:
     """Test the opt-in, no-cost OpenRouter key diagnostic."""
 
     @patch("scribe.utils.diagnostics.httpx.get")
+    def test_offline_format_warning_redacts_unused_key(self, get, monkeypatch):
+        monkeypatch.setenv("OPENROUTER_API_KEY", "bad secret")
+        result = SystemDiagnostics().check_openrouter_key_format()
+        assert result is not None and result.status == "warn"
+        assert "bad secret" not in str(result)
+        get.assert_not_called()
+
+    @patch("scribe.utils.diagnostics.httpx.get")
     def test_valid_key(self, get):
         get.return_value = MagicMock(status_code=200)
         get.return_value.json.return_value = {"data": {"limit": 5.0, "limit_remaining": 4.0}}

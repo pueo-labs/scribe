@@ -471,7 +471,12 @@ class ScribeConfig(BaseSettings):
 
         return v
 
-    @field_validator("openai_api_key", mode="before")
+    @field_validator("openai_api_key", "openrouter_api_key", mode="before")
+    @classmethod
+    def normalize_optional_key(cls, value: str | None) -> str | None:
+        """Unrelated provider credentials must never prevent loading local settings."""
+        return value.strip() or None if value is not None else None
+
     @classmethod
     def validate_api_key(cls, v: str | None) -> str | None:
         """
@@ -504,7 +509,6 @@ class ScribeConfig(BaseSettings):
 
         return v
 
-    @field_validator("openrouter_api_key", mode="before")
     @classmethod
     def validate_openrouter_api_key(cls, v: str | None) -> str | None:
         """Normalize an optional OpenRouter key without logging or exposing it."""
@@ -635,9 +639,10 @@ class ScribeConfig(BaseSettings):
                 context={"method": method},
             )
 
-        if method == "local":
-            # GPU validation will be done at runtime
-            pass
+        if method == "openai":
+            self.validate_api_key(self.openai_api_key)
+        elif method == "openrouter":
+            self.validate_openrouter_api_key(self.openrouter_api_key)
 
     @classmethod
     def settings_customise_sources(

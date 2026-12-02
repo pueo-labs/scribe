@@ -148,8 +148,8 @@ the [voice guide](VOICE.md#omarchy).
 
 Required:
 - Python 3.11 through 3.14. Python 3.14 is the default. Python 3.15 stays
-  unsupported until CTranslate2 and ONNX Runtime publish cp315 wheels. Torch
-  wheels on the stable PyTorch index do not lift that cap; see
+  unsupported pending ONNX Runtime cp315 wheels and a passing install matrix.
+  Torch and CTranslate2 publish cp315 wheels. See
   [ADR-001](adr/ADR-001-python-312-baseline.md). Arch and Omarchy ship Python
   3.14 as `python`, and that interpreter is supported. Install with uv as in
   [Omarchy](#omarchy).
@@ -196,9 +196,8 @@ to `uv tool install` so uv selects the PyTorch build that matches the installed
 driver, or the CPU build where there is no GPU. Without it, those features still
 work on the CPU, and `scribe info` reports the device in use.
 
-The `diarize-nemotron` extra pins a reviewed Transformers commit because Nemotron
-support is newer than the latest Transformers release. The pin becomes a normal
-version range once that release is published.
+The `diarize-nemotron` extra uses Transformers 5.25 or later, which includes the
+Nemotron diarization model.
 
 The Go tray is also source-only. Scribe ships no native tray executable and never
 selects one implicitly. Developers can run `pwsh -File

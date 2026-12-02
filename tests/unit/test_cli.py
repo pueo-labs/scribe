@@ -522,6 +522,16 @@ class TestJokeCommand:
 class TestInfoCommand:
     """Test info command functionality."""
 
+    def test_cpu_summary_uses_selected_backend(self, cli_runner, monkeypatch):
+        from scribe.core import backends
+
+        monkeypatch.setenv("SCRIBE_LOCAL_BACKEND", "cpu")
+        monkeypatch.setattr(backends, "backend_availability", lambda: {"cpu": True})
+        with patch("scribe.cli.system.shutil.which", return_value="/synthetic/ffmpeg"):
+            result = cli_runner.invoke(app, ["info"])
+        assert result.exit_code == 0
+        assert "$0 local ready: CPU transcription (int8)" in result.stdout
+
     @patch("scribe.cli.main.ScribeConfig")
     @patch("scribe.cli.main.GPUConfig")
     def test_info_shows_system_information(self, mock_gpu_class, mock_config_class, cli_runner):

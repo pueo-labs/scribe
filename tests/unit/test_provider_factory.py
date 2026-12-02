@@ -23,7 +23,7 @@ def test_get_provider_uses_health_check_fallback() -> None:
             {
                 "SCRIBE_ENABLE_HEALTH_CHECKS": "true",
                 "XAI_API_KEY": "xai-key",
-                "OPENAI_API_KEY": "openai-key",
+                "OPENAI_API_KEY": "sk-test-openai-key",
             },
             clear=True,
         ),
@@ -74,7 +74,7 @@ def test_get_default_model_rejects_unsupported_feature() -> None:
 def test_get_fallback_provider_returns_next_available() -> None:
     with patch.dict(
         "os.environ",
-        {"GEMINI_API_KEY": "gemini-key", "OPENAI_API_KEY": "openai-key"},
+        {"GEMINI_API_KEY": "gemini-key", "OPENAI_API_KEY": "sk-test-openai-key"},
         clear=True,
     ):
         fallback = _get_fallback_provider("joke", "xai", "original-key")
@@ -94,7 +94,7 @@ def test_config_toml_provider_is_used_when_no_env() -> None:
     # the built-in default (xai) when no SCRIBE_JOKE_PROVIDER env var is set.
     openai_provider = Mock(name="openai-provider")
     with (
-        patch.dict("os.environ", {"OPENAI_API_KEY": "openai-key"}, clear=True),
+        patch.dict("os.environ", {"OPENAI_API_KEY": "sk-test-openai-key"}, clear=True),
         patch("scribe.providers.factory._config_provider", return_value="openai"),
         patch(
             "scribe.providers.factory.OpenAIProvider", return_value=openai_provider
