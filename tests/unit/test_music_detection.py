@@ -1,6 +1,6 @@
 import builtins
 from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -13,18 +13,17 @@ def _make_fake_librosa():
     def load_audio(_path, sr=22050):
         return np.array([0.1, -0.1, 0.2, -0.2]), sr
 
-    def onset_strength(_y, _sr):
+    def onset_strength(y, sr):
         return np.array([1.0, 2.0])
 
-    def beat_track(_onset_envelope, _sr):
+    def beat_track(onset_envelope, sr):
         return 120.0, np.array([1, 2, 3])
 
-    def tempo_values(_onset_envelope, _sr, _aggregate=None):
+    def tempo_values(onset_envelope, sr, aggregate=None):
         return np.array([130.0])
 
     module.beat = SimpleNamespace(
         beat_track=beat_track,
-        tempo=tempo_values,
     )
     chroma = np.zeros((12, 12))
     chroma[9] = 1.0
@@ -47,6 +46,7 @@ def _make_fake_librosa():
     module.load = load_audio
     module.onset = SimpleNamespace(onset_strength=onset_strength)
     module.feature = SimpleNamespace(
+        tempo=tempo_values,
         chroma_cqt=chroma_cqt,
         rms=rms_values,
         spectral_centroid=spectral_centroid,
@@ -69,7 +69,7 @@ def test_music_detector_extracts_metadata_and_validates_music():
     with patch("builtins.__import__", side_effect=fake_import):
         metadata = detector._extract_metadata(np.array([0.1, -0.1, 0.2, -0.2]), 22050, 12.3)
 
-    assert metadata["tempo"] in {0, 120.0}
+    assert metadata["tempo"] == 120.0
     assert metadata["key"] in {"A", "C", "Unknown"}
     assert metadata["duration"] == 12.3
     assert "characteristics" in metadata
@@ -102,6 +102,17 @@ def test_music_detector_extracts_metadata_and_validates_music():
     )
     assert not_music_result is False
     assert "Not music" in reason
+
+
+def test_out_of_range_beat_track_uses_feature_tempo(monkeypatch):
+    import sys
+
+    librosa = _make_fake_librosa()
+    librosa.beat.beat_track = Mock(return_value=(0.0, []))
+    monkeypatch.setitem(sys.modules, "librosa", librosa)
+    metadata = MusicDetector()._extract_metadata(np.zeros(16), 22050, 1.0)
+    assert metadata["tempo"] == 130.0
+    assert metadata["beat_count"] == 0
 
 
 def test_music_detector_analyze_and_fallback_paths(tmp_path):
