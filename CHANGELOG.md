@@ -31,6 +31,8 @@ the remaining hardware and authorized provider checks.
   reports malformed OpenRouter keys without exposing their values. The sample
   configuration keeps notes local and speaker labels off. An optional health
   check preserves the explicitly selected notes provider.
+- Gemini image generation now uses the installed SDK’s image configuration
+  and decodes its response bytes before returning a PNG.
 - The local readiness summary identifies CPU transcription and its compute
   type. Ollama setup and notes help use the same small fallback model.
 
