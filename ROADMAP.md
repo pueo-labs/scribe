@@ -6,7 +6,7 @@ roadmap records only unfinished work and the evidence required to ship it.
 
 ## Current position
 
-Version 2.13.4 is the current GitHub release. The source repository is public.
+Version 2.13.5 is the current GitHub release. The source repository is public.
 The supported package remains the versioned GitHub wheel and
 source distribution. Scribe is not published on PyPI, and no native executable is
 an official release artifact.
@@ -74,8 +74,9 @@ The detailed version-sync and release workflow is in
 | 2.13.2 | Released | Close the msgpack and pyasn1 advisories, move OpenAI defaults off announced shutdowns, and add the optional content-free Omarchy status projection | 2.13.1 |
 | 2.13.3 | Released | Restore audited CI, refresh dependencies and fix provider isolation and diagnostics | 2.13.2 |
 | 2.13.4 | Released | Keep local subtitle and word timestamps within the source audio | 2.13.3 |
-| 2.13.5 | Next | Produce clean-machine and real OBS evidence; fix every release-blocking finding | 2.13.4 |
-| 2.14.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.13.5 evidence gate |
+| 2.13.5 | Released | Preserve transcripts during notes generation, align source references and report partial exports | 2.13.4 |
+| 2.13.6 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.13.5 |
+| 2.14.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.13.6 evidence gate |
 | 2.15.0 | Planned | Reduce orchestration complexity and deepen failure-path verification | 2.14.0 behavior contract |
 | 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.15.0 boundaries and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
@@ -129,7 +130,7 @@ That claim stays with the 2.14.0 desktop record. The unchanged
 operational-proof scope moved from 2.13.2 to 2.13.3. Desktop validation
 stays 2.14.0 and depends on 2.13.3.
 
-Version numbers after 2.13.4 are planning targets. SemVer impact discovered during
+Version numbers after 2.13.5 are planning targets. SemVer impact discovered during
 implementation can change a target, but the reason and replacement target must be
 recorded here before release preparation.
 
@@ -143,7 +144,11 @@ evidence for issue #80. A 4.643-second synthetic clip produced a subtitle ending
 at 5.000 seconds. The remaining operational proof moves to 2.13.5, followed by
 the existing desktop validation gate.
 
-## Next release: 2.13.5 operational proof
+The 2.13.5 patch fixes archive search, source preservation, notes evidence and
+partial export reporting. Issue #80 tracks the outstanding candidate-specific
+checks for the next operational proof release.
+
+## Next release: 2.13.6 operational proof
 
 ### Objective
 
@@ -224,7 +229,7 @@ These observations were made on 2026-10-20 with the published `v2.13.0` tool
 (`f3d000034c342677573fbc1cbc5f47545cd53420`) on one Windows machine. The
 interpreter was Python 3.14.7. The install command was `uv tool install --with
 "av<19" --torch-backend auto --python 3.14` from that tag. This is supporting
-evidence. The 2.13.5 gate remains open until the same checks pass on the exact
+evidence. The 2.13.6 gate remains open until the same checks pass on the exact
 release commit, from a clean install, and on macOS and Omarchy.
 
 Shown on that Windows install:
@@ -257,7 +262,7 @@ Shown on that Windows install:
   one flagged span. The published tool environment had no `scribe_audio_core`
   module, so chunking used the portable duration path. That same run logged its
   own exit as a later session error. That logging defect is fixed in 2.13.1
-  and still needs to be shown on the 2.13.5 candidate.
+  and still needs to be shown on the 2.13.6 candidate.
 - On 2026-10-21, `scribe doctor --live` from this workspace tree exited 0 with
   22 passed checks and 2 warnings. OpenRouter was valid, and no provider hard
   cap at or below the configured $5.00 guard was reported. The guidance names
@@ -272,7 +277,7 @@ Shown on that Windows install:
   recording was preserved. ffprobe reported about 9.9 seconds. The proof media
   was deleted, OBS was left idle, and the previous record directory was restored.
 
-Still required before 2.13.5:
+Still required before 2.13.6:
 
 - A clean uninstall and reinstall from the documented tag.
 - The emergency path with an unreachable, non-recording OBS process and a
@@ -283,7 +288,7 @@ Still required before 2.13.5:
   unexpected stop are the two control results above. The duration limit's
   minimum is six minutes, so it has not been used for a short proof.
 - Request metadata beyond the CLI announcement and the session summary.
-- The Windows checks repeated on the exact 2.13.5 candidate, including
+- The Windows checks repeated on the exact 2.13.6 candidate, including
   `scribe doctor --live` and the unexpected-stop result.
 - macOS and Omarchy clean installs, with OBS evidence. The Omarchy record
   includes a Hyprland PipeWire capture.

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from scribe.models.transcript import Transcript
+from scribe.utils.safe_write import atomic_write
 
 JSON_SCHEMA = "scribe.transcript/v1"
 
@@ -73,11 +74,10 @@ def transcript_to_dict(transcript: Transcript) -> dict[str, Any]:
 
 
 def write_json(transcript: Transcript, path: Path) -> Path:
-    path.write_text(
+    return atomic_write(
+        path,
         json.dumps(transcript_to_dict(transcript), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
     )
-    return path
 
 
 def write_vtt(transcript: Transcript, path: Path) -> Path:
@@ -92,8 +92,7 @@ def write_vtt(transcript: Transcript, path: Path) -> Path:
         speaker = transcript.speaker_name(segment.speaker)
         lines.append(f"<v {speaker}>{text}" if speaker else text)
         lines.append("")
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return path
+    return atomic_write(path, "\n".join(lines))
 
 
 def write_srt(transcript: Transcript, path: Path) -> Path:
@@ -111,8 +110,7 @@ def write_srt(transcript: Transcript, path: Path) -> Path:
         lines.append(f"{speaker}: {text}" if speaker else text)
         lines.append("")
         index += 1
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return path
+    return atomic_write(path, "\n".join(lines))
 
 
 def _yaml_scalar(value: Any) -> str:
@@ -158,8 +156,7 @@ def write_markdown(transcript: Transcript, path: Path, extra: dict[str, Any] | N
         lines.append(f"**{name}:** {text}" if name else text)
         lines.append("")
 
-    path.write_text("\n".join(lines), encoding="utf-8")
-    return path
+    return atomic_write(path, "\n".join(lines))
 
 
 _WRITERS = {"json": write_json, "vtt": write_vtt, "srt": write_srt, "md": write_markdown}

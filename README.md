@@ -20,7 +20,7 @@ Torch and CTranslate2 already publish cp315 wheels.
 OBS Studio is required only for recording.
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.4
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.5
 uv tool update-shell
 
 scribe init
@@ -52,7 +52,7 @@ is inside Scribe's supported range. Install uv, then pin the tool to Python 3.14
 ```bash
 omarchy pkg add uv
 uv tool install --torch-backend auto --python 3.14 --force \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.4"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.13.5"
 uv tool update-shell
 scribe init
 scribe doctor
@@ -134,7 +134,8 @@ summaries in the output folder selected by `scribe init`. `SCRIBE_OUTPUT_FOLDER`
 overrides that setting; `-o PATH` overrides it for one run. For example,
 `scribe batch *.mp4 -o ./archive --format json,md` writes a searchable archive
 without moving the input media. `scribe query` searches the configured folder by
-default; use `--folder ./archive` to search a one-run override.
+default. Use `--folder ./archive` to search a one-run override. Results show
+matches from final transcripts and preserve bracketed words such as `[inaudible]`.
 Same-name recordings receive separate artifact filenames so earlier transcripts
 and sidecars remain searchable. If a URL transcript cannot be archived, Scribe
 retains the download and transcript and reports the failure.
@@ -280,10 +281,10 @@ diagnostic bundle for review before sharing.
 
 ## Project status
 
-Version 2.13.4 is the current GitHub release. It is not published on PyPI.
-Linux compositor voice is experimental and is not a tested Omarchy installation.
-CI
-enforces Ruff, strict mypy, an 81 percent combined
+Version 2.13.5 is the current GitHub release. It is not published on PyPI.
+Linux compositor voice is experimental. Live Omarchy recording and microphone
+validation are tracked in [issue #80](https://github.com/pueo-labs/scribe/issues/80).
+CI enforces Ruff, strict mypy, an 81 percent combined
 statement-and-branch coverage floor, dependency and artifact audits, and native
 source checks. The dependency-ordered version plan and remaining platform
 evidence are tracked in the [roadmap](ROADMAP.md).

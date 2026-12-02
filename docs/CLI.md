@@ -152,7 +152,9 @@ transcription, so notes omit them as event dates and exclude those headers from
 model evidence. Spoken dates remain in the transcript evidence. These controls
 reduce unsupported claims; they do not verify factual accuracy. Review notes
 against the original transcript before relying on them. Notes retain the existing
-minimum of 100 transcript words.
+minimum of 100 transcript words. With `scribe notes --evidence`, DOCX
+paragraphs and decoded text lines supply the source references. Choose a
+separate output path to preserve the original transcript.
 
 Configure meme quality with `SCRIBE_MEME_QA_THRESHOLD` and
 `SCRIBE_MEME_QA_ATTEMPTS`. Memes use a separate configurable image provider and
@@ -189,7 +191,8 @@ scribe vocab
 scribe vocab finance
 ```
 
-Structured JSON transcripts are searchable. Glossaries bias recognition and can
+Search results show final structured JSON transcripts, including matches in
+nested archive folders. Alternate acoustic passes are omitted. Glossaries bias recognition and can
 rewrite known misrecognitions after transcription.
 
 ## Voice commands
@@ -267,6 +270,9 @@ rewrite the saved outcome.
 | 0 | All requested work completed |
 | 1 | Runtime, validation, dependency, provider, or partial-artifact failure |
 | 2 | Command-line usage or parsing error |
+
+When a requested export fails, Scribe attempts the remaining formats, lists the
+saved files in the session summary and exits with code 1.
 
 Every started file, URL, batch item, recording, and music track writes a unique
 `*_session_summary.json`. The record distinguishes `success`, `partial`, `failed`,

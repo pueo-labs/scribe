@@ -90,3 +90,37 @@ def test_query_command_runs(tmp_path):
     result = CliRunner().invoke(app, ["query", "plan", "--folder", str(tmp_path)])
     assert result.exit_code == 0
     assert "SPEAKER_01" in result.stdout
+
+
+def test_cli_search_skips_review_passes_and_preserves_literal_text(tmp_path):
+    archive = tmp_path / "day"
+    archive.mkdir()
+    review = archive / "sample_review_0123456789"
+    review.mkdir()
+    transcript = Transcript(segments=[TranscriptSegment(1, 2, "agree [today]", speaker="[Guest]")])
+    for path in (
+        archive / "secondary.json",
+        review / "secondary.json",
+        review / "primary-acoustic.json",
+    ):
+        write_json(transcript, path)
+    result = CliRunner().invoke(app, ["query", "agree", "--folder", str(tmp_path)])
+    assert result.exit_code == 0
+    assert result.output.count("agree [today]") == 1
+    assert "[Guest]" in result.output
+    assert "secondary.json" in result.output
+
+
+def test_malformed_records_do_not_hide_valid_matches(tmp_path):
+    import json
+
+    for name, segments in (
+        ("a", None),
+        ("b", [None, 1, {"text": ["wrong"]}, {"start": "nan", "text": "valid"}]),
+    ):
+        (tmp_path / f"{name}.json").write_text(
+            json.dumps({"schema": "scribe.transcript/v1", "segments": segments})
+        )
+    result = CliRunner().invoke(app, ["query", "valid", "--folder", str(tmp_path)])
+    assert result.exit_code == 0
+    assert "00:00:00 valid" in result.output

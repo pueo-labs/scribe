@@ -10,8 +10,12 @@ keyword and field search over your output folder, not semantic retrieval.
 from __future__ import annotations
 
 import json
+import math
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from rich.text import Text
 
 from scribe.utils.audio import format_timestamp
 from scribe.utils.transcript_writers import JSON_SCHEMA
@@ -44,27 +48,43 @@ def search_transcripts(
     limit: int = 50,
 ) -> list[tuple[Path, float, str | None, str]]:
     """Return (file, start, speaker, text) for segments matching the filters."""
-    needle = text.lower() if text else None
-    speaker_needle = speaker.lower() if speaker else None
+    needle = text.casefold() if text else None
+    speaker_needle = speaker.casefold() if speaker else None
     results: list[tuple[Path, float, str | None, str]] = []
     for path in sorted(folder.rglob("*.json")):
+        # Each acoustic pass uses the transcript schema but is a review artifact.
+        if path.name in {"primary-acoustic.json", "secondary.json"} and re.search(
+            r"_review_[0-9a-f]{10}$", path.parent.name
+        ):
+            continue
         data = _load_transcript(path)
         if data is None:
             continue
-        for segment in data.get("segments", []):
-            seg_text = str(segment.get("text", "")).strip()
+        segments = data.get("segments")
+        if not isinstance(segments, list):
+            continue
+        for segment in segments:
+            if not isinstance(segment, dict) or not isinstance(segment.get("text"), str):
+                continue
+            seg_text = segment["text"].strip()
+            if not seg_text:
+                continue
             seg_speaker = segment.get("speaker")
-            if needle and needle not in seg_text.lower():
+            if not isinstance(seg_speaker, str):
+                seg_speaker = None
+            if needle and needle not in seg_text.casefold():
                 continue
             # Speaker match is case-insensitive substring, like the text filter,
             # so `--speaker nick` finds "Nick" and `--speaker 01` finds "SPEAKER_01".
-            if speaker_needle and speaker_needle not in str(seg_speaker or "").lower():
+            if speaker_needle and speaker_needle not in (seg_speaker or "").casefold():
                 continue
             # Coerce defensively: a hand-edited or malformed start must not crash
             # the whole search across every file.
             try:
                 start = float(segment.get("start", 0) or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
+                start = 0.0
+            if not math.isfinite(start) or start < 0:
                 start = 0.0
             results.append((path, start, seg_speaker, seg_text))
             # limit <= 0 means "no cap" (return everything matched).
@@ -82,7 +102,7 @@ def run_query(
 ) -> int:
     """Print matches; returns the number shown."""
     if not folder.exists():
-        console.print(f"[yellow]Output folder not found: {folder}[/yellow]")
+        console.print(Text(f"Output folder not found: {folder}", style="yellow"))
         return 0
 
     results = search_transcripts(folder, text=text, speaker=speaker, limit=limit)
@@ -91,10 +111,13 @@ def run_query(
         return 0
 
     for path, start, seg_speaker, seg_text in results:
-        prefix = f"[magenta]{seg_speaker}[/magenta] " if seg_speaker else ""
-        console.print(
-            f"[dim]{path.name}[/dim] [cyan]{format_timestamp(start)}[/cyan] {prefix}{seg_text}"
-        )
+        line = Text()
+        line.append(str(path.relative_to(folder)), style="dim")
+        line.append(" " + format_timestamp(start), style="cyan")
+        if seg_speaker:
+            line.append(" " + seg_speaker, style="magenta")
+        line.append(" " + seg_text)
+        console.print(line)
     if limit > 0 and len(results) >= limit:
         console.print(f"[dim](showing the first {limit} matches)[/dim]")
     return len(results)

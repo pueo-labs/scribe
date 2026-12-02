@@ -312,3 +312,41 @@ def test_parallel_archive_placements_reserve_distinct_artifact_stems(
     }
     assert all(not source.exists() for source in sources)
     assert set(archive.iterdir()) == set(targets)
+
+
+@pytest.mark.parametrize("command", ["transcribe", "batch"])
+def test_format_failure_keeps_other_exports_and_reports_partial(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    archive_cli: tuple[Path, dict[Path, str]],
+    command: str,
+) -> None:
+    from scribe.utils import transcript_writers
+
+    archive, _texts = archive_cli
+    media = tmp_path / "clip.wav"
+    original = _write_media(media)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
+
+    def fail_srt(_transcript: Transcript, _target: Path) -> Path:
+        raise OSError("subtitle storage failure")
+
+    monkeypatch.setitem(transcript_writers._WRITERS, "srt", fail_srt)
+    result = CliRunner().invoke(
+        app, [command, str(media), "--method", "openai", "--format", "json,srt,unknown,vtt"]
+    )
+    assert result.exit_code == 1, result.output
+    receipts = list(archive.glob("*_session_summary.json"))
+    assert len(receipts) == 1, result.output
+    (receipt,) = receipts
+    summary = json.loads(receipt.read_text(encoding="utf-8"))
+    assert summary["outcome"] == "partial"
+    assert "subtitle storage failure" in summary["error_message"]
+    assert "unknown format" in summary["error_message"]
+    transcript = Path(summary["transcript_file"])
+    for suffix in (".txt", ".json", ".vtt"):
+        path = transcript.with_suffix(suffix)
+        assert path.is_file()
+        assert str(path) in summary["files_created"]
+    assert not transcript.with_suffix(".srt").exists()
+    assert media.read_bytes() == original
