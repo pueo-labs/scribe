@@ -122,6 +122,12 @@ jobs:
             -m "not gpu and not slow and not requires_openai and not requires_ffmpeg and not requires_whisperx and not requires_pillow" \
             --maxfail=1 -q
 
+      - name: Check installed provider SDKs offline
+        if: matrix.python-version == '3.14'
+        run: >-
+          uv run --locked --extra providers --python 3.14 pytest
+          tests/unit/providers/test_gemini_provider.py tests/unit/test_anthropic_provider.py -q
+
   # ---------------------------------------------------------------------------
   # Native Python Platform Smoke
   # Runs the real OS-specific path and launcher tests on Windows and macOS.

@@ -299,7 +299,7 @@ class MusicDetector:
                 metadata["beat_count"] = len(beats)
             else:
                 # Try alternative method with aggregation
-                tempo_alt = librosa.beat.tempo(onset_envelope=onset_env, sr=sr, aggregate=None)
+                tempo_alt = librosa.feature.tempo(onset_envelope=onset_env, sr=sr, aggregate=None)
                 if len(tempo_alt) > 0:
                     tempo = float(np.median(tempo_alt))
                     if 40 <= tempo <= 220:

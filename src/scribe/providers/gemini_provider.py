@@ -14,6 +14,7 @@ from typing import Any, cast
 
 from scribe.providers.base import AIProvider, ProviderConfig
 from scribe.providers.catalog import GEMINI_PRO_MODEL
+from scribe.utils.images import open_provider_image
 
 RETIRED_GEMINI_MODELS = {
     "gemini-3.5-flash": "gemini-3.8-flash",
@@ -193,7 +194,7 @@ class GeminiProvider(AIProvider):
         )
         config = cast(Any, self.types.GenerateContentConfig)(
             response_modalities=["IMAGE"],
-            response_format={"image": {"aspect_ratio": aspect_ratio, "image_size": image_size}},
+            image_config=self.types.ImageConfig(aspect_ratio=aspect_ratio, image_size=image_size),
         )
 
         response = self.client.models.generate_content(
@@ -207,14 +208,13 @@ class GeminiProvider(AIProvider):
             image = as_image() if callable(as_image) else None
             if image is not None:
                 img_byte_arr = io.BytesIO()
-                cast(Any, image).save(img_byte_arr, format="PNG")
+                with open_provider_image(image.image_bytes) as decoded:
+                    decoded.save(img_byte_arr, format="PNG")
                 return img_byte_arr.getvalue()
         raise ValueError("Gemini image API returned no images")
 
     def analyze_image(self, image_data: bytes, prompt: str, **kwargs: Any) -> str:
         """Analyze an image using Gemini vision."""
-        from scribe.utils.images import open_provider_image
-
         image = open_provider_image(image_data)
 
         # Generate content with image and text

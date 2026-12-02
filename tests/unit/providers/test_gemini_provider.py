@@ -2,10 +2,12 @@
 Unit tests for Gemini provider.
 """
 
+import io
 import sys
 from unittest.mock import Mock, patch
 
 import pytest
+from PIL import Image
 
 from scribe.providers.base import ProviderConfig
 from scribe.providers.gemini_provider import reject_retired_gemini_model
@@ -142,12 +144,11 @@ class TestGeminiProvider:
         mock_client = Mock()
         mock_genai.Client.return_value = mock_client
 
-        # Mock PIL Image
-        mock_pil_image = Mock()
-        mock_pil_image.save = Mock()
+        png = io.BytesIO()
+        Image.new("RGB", (2, 3)).save(png, format="PNG")
 
         mock_part = Mock()
-        mock_part.as_image.return_value = mock_pil_image
+        mock_part.as_image.return_value = Mock(image_bytes=png.getvalue())
 
         mock_response = Mock()
         mock_response.parts = [mock_part]
@@ -159,8 +160,7 @@ class TestGeminiProvider:
         # Test with square size
         result = provider.generate_image("A robot", size="1024x1024")
 
-        assert result is not None
-        mock_pil_image.save.assert_called_once()
+        assert result == png.getvalue()
 
         # Verify aspect ratio was set
         call_kwargs = mock_client.models.generate_content.call_args[1]
@@ -196,3 +196,28 @@ class TestGeminiProvider:
 
         with pytest.raises(ValueError, match="returned no images"):
             provider.generate_image("A robot")
+
+
+def test_installed_gemini_image_schema_and_response(gemini_config):
+    """Exercise the installed SDK types with an in-memory response; no network."""
+    pytest.importorskip("google.genai")
+    from google.genai import types
+
+    from scribe.providers.gemini_provider import GeminiProvider
+
+    jpeg = io.BytesIO()
+    Image.new("RGB", (3, 2)).save(jpeg, format="JPEG")
+    part = types.Part.from_bytes(data=jpeg.getvalue(), mime_type="image/jpeg")
+    response = types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(parts=[part]))]
+    )
+    provider = GeminiProvider(gemini_config)
+    with patch.object(
+        provider.client.models, "generate_content", return_value=response
+    ) as generate:
+        result = provider.generate_image("Synthetic image", size="1536x1024", quality="hd")
+    config = generate.call_args.kwargs["config"]
+    assert config.image_config.aspect_ratio == "4:3"
+    assert config.image_config.image_size == "2K"
+    with Image.open(io.BytesIO(result)) as image:
+        assert (image.format, image.size) == ("PNG", (3, 2))
