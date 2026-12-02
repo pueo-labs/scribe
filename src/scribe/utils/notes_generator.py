@@ -204,7 +204,6 @@ class NotesGenerator:
         """
         logger.info(f"Starting notes generation for: {transcript_path}")
         start_time = time.time()
-        self._evidence_snapshot = None
 
         if output_path is None:
             output_path = transcript_path.with_name(f"{transcript_path.stem}_notes.md")
@@ -546,8 +545,7 @@ class NotesGenerator:
         try:
             data = read_transcript_bytes(path)
             content = load_transcript_text(path, data=data)
-            if evidence:
-                self._evidence_snapshot = snapshot_from_text(content, data)
+            self._evidence_snapshot = snapshot_from_text(content, data) if evidence else None
         except Exception as e:
             raise NotesGenerationError(f"Failed to read transcript: {e}")
 

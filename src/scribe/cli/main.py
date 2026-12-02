@@ -173,38 +173,34 @@ def _write_structured_outputs(
     format_override: str | None,
     session: TranscriptionSessionType | None = None,
 ) -> None:
-    """Write the requested structured artifacts (json/vtt/srt/md) next to the .txt.
+    """Write each format independently and record failures alongside saved artifacts."""
+    from scribe.models.transcript import Transcript
+    from scribe.utils.transcript_writers import write_formats
 
-    Best-effort: a configured-but-empty format list, an absent structured transcript
-    (some legacy API paths), or a writer error never fails the transcription.
-    """
-    try:
-        from scribe.models.transcript import Transcript
-
-        show_review_summary(console, transcriber)
-        transcript = transcriber.last_transcript
-        if not isinstance(transcript, Transcript):
-            return
-        raw = format_override if format_override is not None else config.output_formats
-        formats = [
-            f.strip().lower()
-            for f in str(raw).split(",")
-            if f.strip() and f.strip().lower() != "txt"
-        ]
-        if not formats:
-            return
-
-        from scribe.utils.transcript_writers import write_formats
-
-        for path in write_formats(transcript, transcript_path, formats):
+    show_review_summary(console, transcriber)
+    raw = format_override if format_override is not None else config.output_formats
+    formats = dict.fromkeys(item.strip().lower() for item in str(raw).split(","))
+    transcript = transcriber.last_transcript
+    for fmt in formats:
+        if fmt in {"", "txt"}:
+            continue
+        if not isinstance(transcript, Transcript) and format_override is None:
+            # Legacy text-only backends can use the default output configuration.
+            continue
+        try:
+            if not isinstance(transcript, Transcript):
+                raise ValueError("backend returned only plain text")
+            paths = write_formats(transcript, transcript_path, [fmt])
+            if not paths:
+                raise ValueError("unknown format, choose json, vtt, srt or md")
             if session is not None:
-                session.add_file(path, path.suffix.lstrip("."))
-    except (OSError, TypeError, ValueError, KeyError) as e:
-        logger.warning(f"Could not write structured outputs: {e}")
-
-
-# Create Typer app with custom help
-# Using ScribeTheme colors for a modern, cohesive look
+                for path in paths:
+                    session.add_file(path, fmt)
+        except (OSError, TypeError, ValueError, KeyError) as exc:
+            reason = f"Could not write {fmt.upper()} transcript: {exc}"
+            logger.warning(reason)
+            if session is not None:
+                session.artifact_errors.append(reason)
 
 
 def _show_command_banner(console: Any) -> None:

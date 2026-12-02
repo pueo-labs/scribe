@@ -10,6 +10,16 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- Archive searches show final transcript matches once and preserve literal
+  brackets in speakers, filenames and text.
+- Notes use decoded DOCX paragraphs and text lines for evidence. Long transcripts
+  avoid redundant chunks around early line breaks. Notes reject output paths
+  that would overwrite the input transcript.
+- A failed structured export produces a partial result and exit code 1. Other
+  requested formats are still saved and listed in the session summary.
+
 ## [2.13.4] - 2026-12-02
 
 ### Fixed
