@@ -218,6 +218,19 @@ class FakeEngine:
         return iter([segment]), SimpleNamespace(language="en")
 
 
+def test_review_word_keeps_region_overlap_and_stops_at_source_end():
+    from scribe.core.review_engine import _owned_segment
+
+    word = SimpleNamespace(start=0.0, end=2.0, word=" Book.", probability=0.8)
+    raw = SimpleNamespace(start=0.0, end=2.0, words=[word])
+    # The region owns the midpoint. Its context may extend into the next region.
+    inside = _owned_segment(raw, 3.0, 3.0, 4.5, 10.0)
+    assert inside.end == 5.0
+    tail = _owned_segment(raw, 3.0, 3.0, 4.643, 4.643)
+    assert tail.end == tail.words[0].end == 4.643
+    assert tail.text == " Book."
+
+
 def test_real_pcm_fake_engine_requests_independent_cached_decode_and_releases(
     tmp_path, cached_checkpoint
 ):

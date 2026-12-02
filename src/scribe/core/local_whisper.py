@@ -639,6 +639,13 @@ class LocalWhisperTranscriber:
         else:
             segments, info = self._decode(model, audio_path, initial_prompt, word_timestamps, 0)
 
+        if duration is not None:
+            segments = [
+                bounded
+                for segment in segments
+                if (bounded := segment.within_duration(duration)) is not None
+            ]
+
         return Transcript(
             segments=segments,
             language=getattr(info, "language", self.language),
