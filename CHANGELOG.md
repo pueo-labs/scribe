@@ -22,7 +22,8 @@ the remaining hardware and authorized provider checks.
   and a released Transformers 5.25. The pyannote update removes the vulnerable
   semver 3.0.4 dependency flagged by the December 2 audit.
 - Updated provider model defaults, including image generation, and moved the
-  macOS CI smoke test to macOS 26.
+  macOS CI smoke test to macOS 26. CI pins Ubuntu 26.04, uv 0.13.12 and
+  Rust 1.100.1.
 
 ### Fixed
 
