@@ -1,90 +1,108 @@
+# Daily dependency updates. Minor and patch updates are grouped per
+# ecosystem; major updates open on their own.
 version: 2
-
-# Dependency alerts remain enabled in GitHub. Automated update pull requests are
-# disabled under the current direct-maintenance policy. Raise the limits
-# deliberately when automated pull requests are wanted.
 updates:
-  - package-ecosystem: "uv"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 0
-    rebase-strategy: "disabled"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
-    groups:
-      python-dependencies:
-        patterns:
-          - "*"
-
-  - package-ecosystem: "pre-commit"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:15"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 0
-    rebase-strategy: "disabled"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
-    groups:
-      pre-commit-hooks:
-        patterns:
-          - "*"
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:30"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 0
-    rebase-strategy: "disabled"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
+      interval: "cron"
+      cronjob: "56 4 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns:
           - "*"
-
-  - package-ecosystem: "gomod"
-    directory: "/cmd/scribe-tray"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:45"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 0
-    rebase-strategy: "disabled"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
-    groups:
-      go-dependencies:
-        patterns:
-          - "*"
-
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "cargo"
     directory: "/crates/scribe-audio-core"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "10:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 0
-    rebase-strategy: "disabled"
-    commit-message:
-      prefix: "deps"
-      include: "scope"
+      interval: "cron"
+      cronjob: "57 4 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
     groups:
-      rust-dependencies:
+      cargo-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  - package-ecosystem: "uv"
+    directories:
+      - "/"
+      - "/crates/scribe-audio-core"
+    schedule:
+      interval: "cron"
+      cronjob: "58 4 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
+    groups:
+      uv-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  - package-ecosystem: "pip"
+    directory: "/src/scribe/voice"
+    schedule:
+      interval: "cron"
+      cronjob: "59 4 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
+    groups:
+      pip-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  - package-ecosystem: "gomod"
+    directory: "/cmd/scribe-tray"
+    schedule:
+      interval: "cron"
+      cronjob: "0 5 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
+    groups:
+      gomod-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "cron"
+      cronjob: "1 5 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
+      semver-major-days: 5
+    groups:
+      pre-commit-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
