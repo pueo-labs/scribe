@@ -10,6 +10,22 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Security
+
+- Raised the `filelock` floor to `>=4.3.0` and locked `4.3.3`, clearing the 30
+  published advisories affecting `filelock` `4.2.4`.
+
+### Changed
+
+- Refreshed locked Python dependencies (including OpenAI 3.65, Anthropic 2.17,
+  Google GenAI 3.7, Transformers 5.26, pyannote.audio 4.2, CTranslate2 4.9.2,
+  ONNX Runtime 1.32, PyAV 18.1.1, and yt-dlp 2026.12.6), updated Rust
+  `symphonia` to `0.6.1`, and bumped CI tooling (`uv` 0.13.13, `setup-uv`
+  v10.4.2, `ruff-pre-commit` v0.17.6, and the November 2026 static FFmpeg
+  build).
+- Adopted the shared `AGENTS.md` working-agreement baseline and disabled CI run
+  cancellation (`cancel-in-progress: false`).
+
 ## [2.13.5] - 2026-12-02
 
 ### Fixed

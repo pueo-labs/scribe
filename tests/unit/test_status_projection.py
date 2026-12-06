@@ -1,8 +1,10 @@
 """Content-free voice projection contract."""
 
 import json
+import os
 from pathlib import Path
 
+import pytest
 from rich.console import Console
 
 from scribe.voice.service import VoiceTrayService
@@ -139,14 +141,22 @@ def test_stale_owner_is_unknown_not_off():
     assert view.microphone != "off"
 
 
-def test_permission_error_is_unknown_not_off(tmp_path: Path):
+def test_permission_error_is_unknown_not_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     path = tmp_path / "voice-projection.json"
     path.write_bytes(_payload(state="recording", microphone="on"))
-    path.chmod(0)
-    try:
+    if os.name == "posix":
+        path.chmod(0)
+        try:
+            view, _ = read_projection(path, now=1_001.0)
+        finally:
+            path.chmod(0o600)
+    else:
+
+        def _deny_read(self: Path) -> bytes:
+            raise PermissionError("Access denied")
+
+        monkeypatch.setattr(Path, "read_bytes", _deny_read)
         view, _ = read_projection(path, now=1_001.0)
-    finally:
-        path.chmod(0o600)
     assert view.outcome == "unknown"
     assert view.label == "microphone unknown"
     assert view.microphone != "off"
@@ -157,4 +167,5 @@ def test_writer_rejects_a_transcript_shaped_pair(tmp_path: Path):
     write_projection(path, state="speaking", microphone="off", generation=4, updated_at=10.0)
     raw = json.loads(path.read_text(encoding="utf-8"))
     assert set(raw) == {"schema_version", "state", "microphone", "generation", "updated_at"}
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
