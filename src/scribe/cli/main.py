@@ -3906,9 +3906,58 @@ def support_bundle(
 
 
 @app.command()
-def version() -> None:
-    """Show version information."""
-    console.print(f"Scribe {__version__}")
+def version(
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit version and installation metadata as JSON",
+    ),
+) -> None:
+    """Show version and installation metadata."""
+    from scribe.cli.update import run_version_command
+
+    run_version_command(as_json=json_output)
+
+
+@app.command()
+def update(
+    check: bool = typer.Option(
+        False,
+        "--check",
+        help="Check GitHub for a newer stable release without installing (exit 0=current, 10=update available, 1=error)",
+    ),
+    to: str | None = typer.Option(
+        None,
+        "--to",
+        help="Install or roll back to an explicit release tag (for example v2.13.5)",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="Skip confirmation prompt (required when running non-interactively)",
+    ),
+    torch_backend: str = typer.Option(
+        "auto",
+        "--torch-backend",
+        help="PyTorch backend passed to uv tool install (default: auto)",
+    ),
+    python_version: str | None = typer.Option(
+        None,
+        "--python",
+        help="Python version pin passed to uv tool install (defaults to receipt or active Python)",
+    ),
+) -> None:
+    """Check for or install a tagged Scribe release from GitHub."""
+    from scribe.cli.update import run_update_command
+
+    run_update_command(
+        check_only=check,
+        to_version=to,
+        yes=yes,
+        torch_backend=torch_backend,
+        python_version=python_version,
+    )
 
 
 @app.command(name="help")

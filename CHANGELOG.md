@@ -10,6 +10,15 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Added `scribe update` (with `--check`, `--to vX.Y.Z`, `--yes`,
+  `--torch-backend`, and `--python`) to check GitHub Releases on demand and
+  upgrade or roll back `uv tool` installs while preserving extras recorded in
+  `uv-receipt.toml`.
+- Expanded `scribe version` with install method, recorded source ref, Python
+  version, platform, and `--json` output while keeping the first line identical.
+
 ### Security
 
 - Raised the `filelock` floor to `>=4.3.0` and locked `4.3.3`, clearing the 30
