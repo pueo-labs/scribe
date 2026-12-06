@@ -6,9 +6,9 @@
 # month-end tags. Pin a month-end release, not a daily autobuild.
 set -euo pipefail
 
-tag="autobuild-2026-10-31-12-59"
-archive_name="ffmpeg-n8.1.3-27-g8dca1586f4-linux64-gpl-8.1.tar.xz"
-expected_sha256="41e9c565594c390622cf968d82fa4135d9e9a11d06c1515644288cbc844e3380"
+tag="autobuild-2026-11-30-12-45"
+archive_name="ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz"
+expected_sha256="3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da"
 url="https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/${tag}/${archive_name}"
 
 root="${FFMPEG_INSTALL_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-ffmpeg}"

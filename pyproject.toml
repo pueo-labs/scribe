@@ -50,9 +50,9 @@ dependencies = [
     # Pillow 13 fixes the image decoder advisories. The lock already had 13.0.0;
     # this floor stops an unlocked install from resolving 12.3.0.
     "Pillow>=13.0.0",
-    # Torch and Hugging Face Hub install filelock. 4.2.1 closes the SQLite
-    # lock advisories in 3.32.0 through 4.2.0.
-    "filelock>=4.2.1",
+    # Torch and Hugging Face Hub install filelock. 4.3.0 closes the 30 advisories
+    # affecting 4.2.4 (including CVE-2026-144352 and CVE-2026-144385).
+    "filelock>=4.3.0",
     # Torch installs setuptools. 84.1.0 closes GHSA-xmj3-9gf7-h52w.
     "setuptools>=84.1.0",
     "obsws-python>=1.5.0",

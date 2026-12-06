@@ -12,7 +12,7 @@ import sys
 
 SECURITY_FLOORS = {
     "pillow": ">=13.0.0",
-    "filelock": ">=4.2.1",
+    "filelock": ">=4.3.0",
     "setuptools": ">=84.1.0",
 }
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*")
