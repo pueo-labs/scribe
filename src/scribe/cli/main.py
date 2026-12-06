@@ -246,7 +246,8 @@ def _display_output_files(
     for label, path in rows:
         padded = f"{label}:".ljust(11)
         console.print(
-            f"  [green]-[/green] [white]{padded}[/white] [link={file_uri(path)}]{path}[/link]"
+            f"  [green]-[/green] [white]{padded}[/white] [link={file_uri(path)}]{path}[/link]",
+            soft_wrap=True,
         )
 
 
