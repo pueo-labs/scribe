@@ -9,7 +9,7 @@ from typing import Any
 import deal
 
 USD_TICKS_PER_DOLLAR = 10_000_000_000
-MODEL_PRICING_LAST_REVIEWED = "2026-11-14"
+MODEL_PRICING_LAST_REVIEWED = "2026-12-06"
 
 
 @dataclass(frozen=True)

@@ -21,7 +21,7 @@ class TestMemeConfig:
         """Test default meme configuration."""
         config = MemeConfig()
 
-        assert config.model == "gpt-6.1-sol"
+        assert config.model == "gpt-6.2-sol"
         assert config.image_model == "gpt-image-2.6-sunburst"
         assert config.size == "1024x1024"
         assert config.quality == "high"

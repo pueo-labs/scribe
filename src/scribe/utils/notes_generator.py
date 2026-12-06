@@ -4,8 +4,10 @@ Long inputs reuse overlapping chunks and a merged breakdown. Schema validation
 checks shape; generated claims still require review against the source transcript.
 """
 
+import errno
 import json
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from openai import OpenAI
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import RetryError, retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from scribe.exceptions import ScribeError
 from scribe.providers.openai_models import CHAT_MODEL
@@ -77,6 +79,77 @@ class NotesConfig:
     model: str = CHAT_MODEL
     max_retries: int = 3
     confidence_threshold: float = 0.85
+
+
+_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "[::1]", "::1")
+_OLLAMA_URL_RE = re.compile(r"https?://[^\s?)\"']+")
+
+
+def _iter_exception_chain(exc: BaseException) -> list[BaseException]:
+    """Walk __cause__, __context__, and URLError.reason without looping."""
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        current = stack.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        chain.append(current)
+        for attr in ("__cause__", "__context__", "reason"):
+            nested = getattr(current, attr, None)
+            if isinstance(nested, BaseException) and id(nested) not in seen:
+                stack.append(nested)
+    return chain
+
+
+def _is_loopback_connection_refused(exc: BaseException) -> bool:
+    """Return True when an error is a refused connection to a loopback server."""
+    chain = _iter_exception_chain(exc)
+    refused = False
+    loopback = False
+    for item in chain:
+        text = str(item).lower()
+        if (
+            isinstance(item, ConnectionRefusedError)
+            or (
+                isinstance(item, OSError)
+                and getattr(item, "errno", None) in {errno.ECONNREFUSED, 111, 10061}
+            )
+            or "connection refused" in text
+            or "actively refused" in text
+        ):
+            refused = True
+        if any(host in text for host in _LOOPBACK_HOSTS):
+            loopback = True
+    return refused and loopback
+
+
+def _should_retry_api_error(exc: BaseException) -> bool:
+    """Retry transient provider errors, but not refused loopback connections."""
+    return not _is_loopback_connection_refused(exc)
+
+
+def _unwrap_retry_error(exc: BaseException) -> BaseException:
+    """Return the underlying last exception when tenacity wraps it in RetryError."""
+    if isinstance(exc, RetryError):
+        last_exc = exc.last_attempt.exception()
+        if last_exc is not None:
+            return last_exc
+    return exc
+
+
+def _format_provider_error(exc: BaseException) -> str:
+    """Produce a single readable cause string without RetryError reprs."""
+    cause = _unwrap_retry_error(exc)
+    text = str(cause).strip()
+    if text.startswith("AI API call failed: "):
+        text = text[len("AI API call failed: ") :].strip()
+    if _is_loopback_connection_refused(cause) and "ollama" in text.lower():
+        match = _OLLAMA_URL_RE.search(text)
+        url = match.group(0).rstrip("?.:,") if match else "http://localhost:11434"
+        return f"Ollama is not running at {url} (start it, then retry)"
+    return text or type(cause).__name__
 
 
 class NotesGenerator:
@@ -417,7 +490,8 @@ class NotesGenerator:
     @retry(
         stop=stop_after_attempt(3),
         wait=wait_exponential(multiplier=1, min=2, max=10),
-        retry=retry_if_exception_type((Exception,)),
+        retry=retry_if_exception(_should_retry_api_error),
+        reraise=True,
     )
     def _call_gpt5_api(
         self,
@@ -533,7 +607,7 @@ class NotesGenerator:
 
         except Exception as e:
             logger.error(f"AI API call failed: {e}")
-            raise APIError(f"AI API call failed: {e}")
+            raise APIError(f"AI API call failed: {e}") from e
 
     # ---------------- Pipeline Steps ----------------
 
@@ -603,7 +677,10 @@ class NotesGenerator:
             logger.info(f"Generated summary: {len(summary)} characters")
             return summary_prose(summary)
         except Exception as e:
-            raise NotesGenerationError(f"Failed to generate summary: {e}")
+            cause = _unwrap_retry_error(e)
+            raise NotesGenerationError(
+                f"Failed to generate summary: {_format_provider_error(cause)}"
+            ) from cause
 
     def _combine_summaries(self, summaries: list[str]) -> str:
         """Synthesize one overview without feeding a long recording back to the model."""
@@ -665,7 +742,10 @@ class NotesGenerator:
             )
             raise ValidationError(f"Invalid JSON response from {provider_name}: {e}")
         except Exception as e:
-            raise NotesGenerationError(f"Failed to generate analytical breakdown: {e}")
+            cause = _unwrap_retry_error(e)
+            raise NotesGenerationError(
+                f"Failed to generate analytical breakdown: {_format_provider_error(cause)}"
+            ) from cause
 
     def _refine_and_polish(self, transcript: str, breakdown: dict[str, Any]) -> dict[str, Any]:
         logger.info("Refining and polishing breakdown...")

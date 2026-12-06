@@ -221,6 +221,20 @@ def show_info(
         f"  acoustic review {verification}; secondary {verifier} (cached local weights only)"
     )
     if verification != "off":
+        from scribe.utils.review_checkpoint import verifier_cache_status
+
+        verifier_status = verifier_cache_status(verifier)
+        if verifier_status.cached:
+            console.print(
+                f"  verifier cache: [{ScribeTheme.SUCCESS}]{escape(verifier)} cached locally"
+                f"[/{ScribeTheme.SUCCESS}]"
+            )
+        else:
+            console.print(
+                f"  verifier cache: [{ScribeTheme.WARNING}]{escape(verifier)} not cached"
+                f"[/{ScribeTheme.WARNING}] (populate with: "
+                f"{escape(verifier_status.populate_command)})"
+            )
         console.print(
             "  Max requires cached secondary weights; no hidden download. --quality accurate is one pass."
         )

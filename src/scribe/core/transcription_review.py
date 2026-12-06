@@ -12,6 +12,7 @@ from scribe.models.transcription_review import AcousticPass, ReviewReceipt
 from scribe.utils.logging import get_logger
 from scribe.utils.model_selection import resolve_verification, resolve_verifier_model
 from scribe.utils.review_audio import source_hash
+from scribe.utils.review_checkpoint import VerifierNotCachedError
 from scribe.utils.transcript_review import compare_passes, primary_flags, publish_review
 
 logger = get_logger(__name__)
@@ -146,6 +147,24 @@ def complete_review(
         if phase:
             phase("Saving acoustic review evidence")
         artifacts = publish_review(folder, receipt, primary, secondary.transcript)
+    except VerifierNotCachedError as error:
+        receipt.status = "partial"
+        receipt.requires_review = True
+        receipt.source_retention = "required_for_review"
+        receipt.error = (
+            f"Local acoustic review skipped: verifier model '{verifier}' is not cached locally. "
+            f"Primary transcript and source audio retained. "
+            f"Cache it in Scribe's Python environment with: {error.populate_command} "
+            "(or use --quality accurate or --verification off for deliberate one-pass output)."
+        )
+        receipt.elapsed_seconds = time.monotonic() - started
+        try:
+            if folder.is_dir():
+                artifacts = publish_review(
+                    folder, receipt, primary, secondary.transcript if secondary else None
+                )
+        except Exception as publication_error:
+            logger.warning("Could not publish partial review evidence: %s", publication_error)
     except Exception as error:
         receipt.status = "partial"
         receipt.requires_review = True

@@ -160,6 +160,29 @@ def write_markdown(transcript: Transcript, path: Path, extra: dict[str, Any] | N
 
 
 _WRITERS = {"json": write_json, "vtt": write_vtt, "srt": write_srt, "md": write_markdown}
+STRUCTURED_FORMAT_LABELS = {
+    "json": "JSON",
+    "vtt": "VTT",
+    "srt": "SRT",
+    "md": "Markdown",
+}
+
+
+def validate_output_formats(raw: str | None) -> list[str]:
+    """Parse and validate a comma-separated list of transcript output formats.
+
+    Accepts ``json``, ``vtt``, ``srt``, ``md``, and ``txt`` (plain text is always
+    written). Empty items are ignored. Raises ``ValueError`` for any unknown format.
+    """
+    if raw is None:
+        return []
+    formats = [item.strip().lower() for item in str(raw).split(",") if item.strip()]
+    unknown = [fmt for fmt in dict.fromkeys(formats) if fmt not in SUPPORTED_FORMATS]
+    if unknown:
+        bad = ", ".join(unknown)
+        allowed = ", ".join(_WRITERS)
+        raise ValueError(f"Unknown format: {bad}. Choose from: {allowed}")
+    return list(dict.fromkeys(formats))
 
 
 def write_formats(transcript: Transcript, txt_path: Path, formats: list[str]) -> list[Path]:

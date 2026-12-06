@@ -29,7 +29,7 @@ class TestNotesGeneratorInit:
         generator = NotesGenerator(api_key="sk-test123")
         assert generator.api_key == "sk-test123"
         # Model may vary depending on the selected provider.
-        assert generator.config.model in ["gpt-6.1-sol", "grok-4.7"]
+        assert generator.config.model in ["gpt-6.2-sol", "grok-4.7"]
 
     def test_init_with_custom_model(self):
         """Test initialization with custom model."""

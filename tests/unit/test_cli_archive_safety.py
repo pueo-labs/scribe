@@ -333,7 +333,7 @@ def test_format_failure_keeps_other_exports_and_reports_partial(
 
     monkeypatch.setitem(transcript_writers._WRITERS, "srt", fail_srt)
     result = CliRunner().invoke(
-        app, [command, str(media), "--method", "openai", "--format", "json,srt,unknown,vtt"]
+        app, [command, str(media), "--method", "openai", "--format", "json,srt,vtt"]
     )
     assert result.exit_code == 1, result.output
     receipts = list(archive.glob("*_session_summary.json"))
@@ -342,7 +342,6 @@ def test_format_failure_keeps_other_exports_and_reports_partial(
     summary = json.loads(receipt.read_text(encoding="utf-8"))
     assert summary["outcome"] == "partial"
     assert "subtitle storage failure" in summary["error_message"]
-    assert "unknown format" in summary["error_message"]
     transcript = Path(summary["transcript_file"])
     for suffix in (".txt", ".json", ".vtt"):
         path = transcript.with_suffix(suffix)
@@ -350,3 +349,56 @@ def test_format_failure_keeps_other_exports_and_reports_partial(
         assert str(path) in summary["files_created"]
     assert not transcript.with_suffix(".srt").exists()
     assert media.read_bytes() == original
+
+
+@pytest.mark.parametrize("command", ["transcribe", "batch"])
+def test_unknown_format_fails_upfront_before_transcription(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    media = tmp_path / "clip.wav"
+    _write_media(media)
+    called = False
+
+    def fail_if_called(*_args: object, **_kwargs: object) -> object:
+        nonlocal called
+        called = True
+        raise AssertionError("Transcriber should not run for an invalid --format")
+
+    monkeypatch.setattr("scribe.cli.main.Transcriber", fail_if_called)
+    result = CliRunner().invoke(
+        app, [command, str(media), "--method", "local", "--format", "json,mdx"]
+    )
+    assert result.exit_code == 2, result.output
+    assert "mdx" in result.output
+    assert "json, vtt, srt, md" in result.output
+    assert called is False
+
+
+def test_transcribe_output_files_lists_all_written_structured_outputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    archive_cli: tuple[Path, dict[Path, str]],
+) -> None:
+    archive, _texts = archive_cli
+    media = tmp_path / "clip.wav"
+    _write_media(media)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-key")
+    result = CliRunner().invoke(
+        app,
+        ["transcribe", str(media), "--method", "openai", "--format", "json,vtt,srt,md"],
+    )
+    assert result.exit_code == 0, result.output
+    normalized = " ".join(result.output.split())
+    for label, suffix in (
+        ("Transcript:", ".txt"),
+        ("Document:", ".docx"),
+        ("JSON:", ".json"),
+        ("VTT:", ".vtt"),
+        ("SRT:", ".srt"),
+        ("Markdown:", ".md"),
+    ):
+        assert label in normalized
+        assert (archive / f"clip_transcription{suffix}").is_file()
+        assert f"clip_transcription{suffix}" in normalized
