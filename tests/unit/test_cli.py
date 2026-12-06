@@ -530,11 +530,12 @@ def test_notes_validates_only_the_selected_key(cli_runner, tmp_path, monkeypatch
     transcript.write_text("The synthetic meeting starts at nine.")
     result = cli_runner.invoke(app, ["notes", str(transcript), "--provider", provider])
     assert result.exit_code != 0
+    normalized_output = " ".join(result.stdout.split())
     if provider == "openrouter":
-        assert "Invalid OpenRouter API key format" in result.stdout
+        assert "Invalid OpenRouter API key format" in normalized_output
     else:
-        assert "too short" in result.stdout.lower()
-    assert "malformed secret" not in result.stdout
+        assert "too short" in normalized_output.lower()
+    assert "malformed secret" not in normalized_output
 
 
 class TestInfoCommand:

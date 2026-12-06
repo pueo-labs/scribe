@@ -17,7 +17,7 @@ PROJECT_VERSION = artifact_check._declared_project_version()
 _SECURE_REQUIREMENTS = (
     "deal>=4.1",
     "Pillow>=13.0.0",
-    "filelock>=4.2.1",
+    "filelock>=4.3.0",
     "setuptools>=84.1.0",
 )
 
@@ -141,7 +141,7 @@ def test_release_artifact_check_rejects_pillow_below_the_security_floor(tmp_path
         requirements=(
             "deal>=4.1",
             "Pillow>=10.0.0",
-            "filelock>=4.2.1",
+            "filelock>=4.3.0",
             "setuptools>=84.1.0",
         ),
     )
