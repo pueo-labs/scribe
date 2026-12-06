@@ -224,11 +224,18 @@ scribe health
 scribe health --provider openai
 scribe info
 scribe version
+scribe version --json
+scribe update --check
+scribe update
+scribe update --to v2.13.5
 scribe support-bundle
 ```
 
 `doctor` is local by default. `doctor --live` and provider health checks can make
-network calls when a provider key is configured.
+network calls when a provider key is configured. `scribe update` and
+`scribe update --check` contact GitHub Releases only when invoked explicitly;
+`--check` exits 0 when current, 10 when an update is available, and 1 on network
+or parse errors.
 
 ## Common transcription flags
 
