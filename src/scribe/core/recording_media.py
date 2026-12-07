@@ -1,0 +1,380 @@
+"""Media discovery, startup file-growth proof, stability wait, and finalization for OBS recordings.
+
+Extracted from ``scribe.core.recorder`` behind typed lifecycle boundaries so
+filesystem discovery, remux failure recovery, cross-device move fallbacks, and
+media-retention invariants can be fault-tested independently of OBS WebSocket I/O.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+
+from scribe.core.recording_policy import (
+    assess_recording_file_stability,
+    media_discovery_poll_interval,
+    recording_media_candidate_dirs,
+)
+from scribe.exceptions import ProcessError
+from scribe.utils.platform import get_ffmpeg_path
+
+_SUBPROCESS_PROBE_ERRORS = (OSError, subprocess.SubprocessError)
+_RECORDING_MEDIA_SUFFIXES = frozenset({".mp4", ".mkv"})
+
+
+def normalized_media_path(path: str | Path) -> str:
+    """Normalize a media path for stable cross-platform identity checks."""
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+def usable_reported_media(path: str | None, start_ts: float) -> tuple[str, str] | None:
+    """Return an OBS-reported output path when it is a fresh real MP4/MKV file."""
+    if not path:
+        return None
+    candidate = Path(path)
+    try:
+        if not candidate.is_file() or candidate.stat().st_mtime < start_ts - 5:
+            return None
+    except OSError:
+        return None
+    suffix = candidate.suffix.lower()
+    if suffix not in _RECORDING_MEDIA_SUFFIXES:
+        return None
+    return str(candidate), suffix
+
+
+def newest_media_since(dir_path: str, since_ts: float) -> tuple[str | None, str | None]:
+    """Find the newest MP4 and MKV files modified since ``since_ts`` (with 5 s clock slack)."""
+    best_mp4: tuple[str | None, float] = (None, -1.0)
+    best_mkv: tuple[str | None, float] = (None, -1.0)
+
+    try:
+        entries = os.listdir(dir_path)
+    except OSError:
+        return None, None
+
+    for name in entries:
+        lower = name.lower()
+        if not (lower.endswith(".mp4") or lower.endswith(".mkv")):
+            continue
+
+        full_path = os.path.join(dir_path, name)
+        try:
+            # Use mtime: getctime on Linux is inode change time, not creation time.
+            mtime = os.path.getmtime(full_path)
+        except OSError:
+            continue
+
+        if mtime >= since_ts - 5:
+            if lower.endswith(".mp4") and mtime > best_mp4[1]:
+                best_mp4 = (full_path, mtime)
+            if lower.endswith(".mkv") and mtime > best_mkv[1]:
+                best_mkv = (full_path, mtime)
+
+    return best_mp4[0], best_mkv[0]
+
+
+def recording_media_snapshot(
+    primary_dir: str | Path,
+    *,
+    temp_obs_dir: Path | None = None,
+) -> set[str]:
+    """Snapshot existing MP4/MKV files so pre-existing captures cannot prove a new one."""
+    snapshot: set[str] = set()
+    for directory in recording_media_candidate_dirs(
+        primary_dir,
+        temp_obs_dir=temp_obs_dir or (Path(tempfile.gettempdir()) / "obs_recordings"),
+    ):
+        try:
+            entries = tuple(directory.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.suffix.lower() in _RECORDING_MEDIA_SUFFIXES:
+                snapshot.add(normalized_media_path(entry))
+    return snapshot
+
+
+def confirm_recording_file_progress(
+    primary_dir: str,
+    start_ts: float,
+    *,
+    timeout: float,
+    stop_event: threading.Event | None = None,
+    exclude: set[str] | None = None,
+    newest_media_fn: Callable[[str, float], tuple[str | None, str | None]] = newest_media_since,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    monotonic_fn: Callable[[], float] = time.monotonic,
+    logger: logging.Logger | None = None,
+) -> tuple[str, str] | None:
+    """Confirm that a fresh, non-excluded OBS media file exists and strictly grows."""
+    candidate_dirs = recording_media_candidate_dirs(
+        primary_dir,
+        temp_obs_dir=Path(tempfile.gettempdir()) / "obs_recordings",
+    )
+    excluded = exclude or set()
+    sizes: dict[str, int] = {}
+    deadline = monotonic_fn() + max(0.0, timeout)
+    attempt = 0
+
+    while monotonic_fn() < deadline:
+        if stop_event is not None and stop_event.is_set():
+            return None
+        for directory in candidate_dirs:
+            if not directory.exists():
+                continue
+            mp4, mkv = newest_media_fn(str(directory), start_ts)
+            for path, ext in ((mp4, ".mp4"), (mkv, ".mkv")):
+                if path is None or normalized_media_path(path) in excluded:
+                    continue
+                try:
+                    size = os.path.getsize(path)
+                except OSError:
+                    continue
+                previous = sizes.get(path)
+                sizes[path] = size
+                if previous is not None and size > previous:
+                    if logger is not None:
+                        logger.info("Confirmed growing OBS media file: %s", path)
+                    return path, ext
+        sleep_fn(media_discovery_poll_interval(attempt, base=0.2, max_interval=1.0))
+        attempt += 1
+    return None
+
+
+def discover_recorded_media(
+    primary_dir: str,
+    start_ts: float,
+    *,
+    phase_value: str,
+    max_attempts: int = 30,
+    exclude: set[str] | None = None,
+    newest_media_fn: Callable[[str, float], tuple[str | None, str | None]] = newest_media_since,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    logger: logging.Logger | None = None,
+) -> tuple[str, str]:
+    """Search adaptive candidate folders for media written after ``start_ts``."""
+    temp_obs = Path(tempfile.gettempdir()) / "obs_recordings"
+    candidate_dirs = recording_media_candidate_dirs(primary_dir, temp_obs_dir=temp_obs)
+    searched = ", ".join(str(path) for path in candidate_dirs)
+    excluded = exclude or set()
+
+    for attempt in range(max_attempts):
+        for directory in candidate_dirs:
+            if not directory.exists():
+                continue
+            mp4, mkv = newest_media_fn(str(directory), start_ts)
+            media = next(
+                (
+                    path
+                    for path in (mp4, mkv)
+                    if path is not None and normalized_media_path(path) not in excluded
+                ),
+                None,
+            )
+            if media:
+                ext = Path(media).suffix.lower()
+                if logger is not None:
+                    logger.info(
+                        "Located recorded media in %s after %d discovery attempt(s)",
+                        directory,
+                        attempt + 1,
+                    )
+                return media, ext
+        sleep_fn(media_discovery_poll_interval(attempt))
+
+    raise ProcessError(
+        "Could not locate recorded media after stopping OBS. "
+        f"Searched: {searched}. OBS may be saving to a different folder - check "
+        "OBS Settings -> Output -> Recording Path.",
+        context={
+            "primary_dir": primary_dir,
+            "phase": phase_value,
+            "attempts": max_attempts,
+        },
+    )
+
+
+def wait_until_file_finalized(
+    path: str,
+    *,
+    idle_seconds: float = 3.0,
+    max_wait: float = 600.0,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    logger: logging.Logger | None = None,
+    warn_timeout: Callable[[str], None] | None = None,
+) -> bool:
+    """Wait until a recorded media file stops growing for ``idle_seconds``.
+
+    Returns False if the file never stabilizes within ``max_wait``. Callers must
+    leave an unstable file in place because moving it can corrupt active capture.
+    """
+    previous_size: int | None = None
+    stable = 0.0
+    waited = 0.0
+
+    while waited < max_wait:
+        try:
+            size = os.path.getsize(path)
+        except FileNotFoundError:
+            sleep_fn(0.5)
+            waited += 0.5
+            continue
+
+        assessment = assess_recording_file_stability(size, previous_size, min_bytes=1)
+        if assessment.ready:
+            stable += 0.5
+            if stable >= idle_seconds:
+                return True
+        else:
+            stable = 0.0
+        previous_size = size
+
+        sleep_fn(0.5)
+        waited += 0.5
+
+    if logger is not None:
+        logger.warning("File finalization timed out after %ss: %s", max_wait, path)
+    if warn_timeout is not None:
+        warn_timeout(
+            f"[yellow]Warning: recording file may still be writing (waited {int(max_wait)}s)[/yellow]"
+        )
+    return False
+
+
+def safe_recording_filename(label: str, ts: float, ext: str = ".mp4") -> str:
+    """Generate a filesystem-safe recording filename with local timestamp."""
+    base = "".join(c for c in label if c not in r'<>:"/\|?*').strip() or "Recording"
+    dt = time.strftime("%Y-%m-%d_%H-%M-%S", time.localtime(ts))
+    return f"{base}_{dt}{ext}"
+
+
+def remux_mkv_to_mp4(
+    mkv_path: str,
+    mp4_path: str,
+    *,
+    ffmpeg_path_fn: Callable[[], Path | None] = get_ffmpeg_path,
+    run_fn: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+    logger: logging.Logger | None = None,
+) -> bool:
+    """Remux MKV to MP4 with stream copy under a bounded timeout."""
+    ffmpeg_path = ffmpeg_path_fn()
+    if not ffmpeg_path:
+        if logger is not None:
+            logger.warning("FFmpeg not found - cannot remux MKV to MP4")
+        return False
+
+    try:
+        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-c", "copy", mp4_path]
+        result = run_fn(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=600,
+        )
+        if result.returncode != 0:
+            stderr_tail = (result.stderr or b"")[-500:].decode("utf-8", errors="replace")
+            if logger is not None:
+                logger.warning("FFmpeg remux failed (exit %s): %s", result.returncode, stderr_tail)
+            return False
+        return os.path.isfile(mp4_path) and os.path.getsize(mp4_path) > 0
+    except subprocess.TimeoutExpired:
+        if logger is not None:
+            logger.warning("FFmpeg remux timed out; keeping the original MKV")
+        return False
+    except _SUBPROCESS_PROBE_ERRORS as exc:
+        if logger is not None:
+            logger.warning("FFmpeg remux exception: %s", exc)
+        return False
+
+
+def ensure_dir_writable(path: Path) -> Path:
+    """Ensure ``path`` exists and passes an atomic probe write/unlink check."""
+    target = Path(path)
+    target.mkdir(parents=True, exist_ok=True)
+    probe = target / f".write_test_{uuid.uuid4().hex}.tmp"
+    try:
+        probe.write_bytes(b".")
+        probe.unlink()
+    except OSError as exc:
+        raise ProcessError(f"Directory not writable: {target}. Reason: {exc}") from exc
+    return target
+
+
+def finalize_recording_media(
+    media_path: str | Path,
+    ext: str,
+    meeting_name: str,
+    start_ts: float,
+    output_folder: Path,
+    *,
+    ffmpeg_path_fn: Callable[[], Path | None] = get_ffmpeg_path,
+    remux_fn: Callable[[str, str], bool] | None = None,
+    safe_filename_fn: Callable[[str, float, str], str] = safe_recording_filename,
+    ensure_writable_fn: Callable[[Path], Path] = ensure_dir_writable,
+    notify_fn: Callable[[str], None] | None = None,
+    logger: logging.Logger | None = None,
+) -> Path:
+    """Remux MKV when safe, then move or copy the recording into ``output_folder``."""
+    src_path = str(media_path)
+    target_ext = ".mp4"
+
+    if ext == ".mkv":
+        if notify_fn is not None:
+            notify_fn("[cyan]Converting MKV to MP4...[/cyan]")
+        ffmpeg_path = ffmpeg_path_fn()
+        if ffmpeg_path:
+            tmp_mp4 = Path(src_path).parent / safe_filename_fn(meeting_name, start_ts, ".mp4")
+            remux_ok = (
+                remux_fn(src_path, str(tmp_mp4))
+                if remux_fn is not None
+                else remux_mkv_to_mp4(
+                    src_path,
+                    str(tmp_mp4),
+                    ffmpeg_path_fn=lambda: ffmpeg_path,
+                    logger=logger,
+                )
+            )
+            if remux_ok:
+                with suppress(Exception):
+                    os.remove(str(media_path))
+                src_path = str(tmp_mp4)
+                if logger is not None:
+                    logger.info("MKV to MP4 conversion complete")
+            else:
+                target_ext = ".mkv"
+                if notify_fn is not None:
+                    notify_fn("[yellow]Conversion failed, keeping MKV format[/yellow]")
+        else:
+            target_ext = ".mkv"
+            if notify_fn is not None:
+                notify_fn("[yellow]FFmpeg not found, keeping MKV format[/yellow]")
+
+    final_name = safe_filename_fn(meeting_name, start_ts, target_ext)
+    final_path = output_folder / final_name
+
+    try:
+        if Path(src_path).parent != output_folder:
+            ensure_writable_fn(output_folder)
+
+        try:
+            os.replace(src_path, str(final_path))
+        except OSError:
+            shutil.copy2(src_path, str(final_path))
+            with suppress(OSError):
+                os.remove(src_path)
+    except OSError as exc:
+        raise ProcessError(f"Failed to place final file: {exc}") from exc
+
+    if logger is not None:
+        logger.info("Recording saved: %s", final_path)
+    return final_path

@@ -184,7 +184,7 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Coverage Gate
-  # Enforce the 81%+ coverage gate (pyproject.toml [tool.coverage.report] + explicit flag).
+  # Enforce the 83%+ coverage gate (pyproject.toml [tool.coverage.report] + explicit flag).
   # Fails the build on a coverage regression.
   # ---------------------------------------------------------------------------
   coverage:
@@ -229,14 +229,14 @@ jobs:
       - name: Sync environment (dev group)
         run: uv sync --locked --python 3.14 --group dev
 
-      - name: Run tests with coverage (fail under 81%)
+      - name: Run tests with coverage (fail under 83%)
         id: coverage-tests
         run: |
           uv run pytest \
             --cov=scribe \
             --cov-report=xml \
             --cov-report=term-missing \
-            --cov-fail-under=81 \
+            --cov-fail-under=83 \
             -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" \
             --maxfail=1 -q
 

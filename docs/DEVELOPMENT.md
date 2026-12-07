@@ -66,7 +66,7 @@ uv run pytest tests/unit -m "not gpu and not slow and not e2e and not requires_o
 Run the same combined statement-and-branch coverage contract enforced by CI:
 
 ```bash
-uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=81 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
+uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=83 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
 ```
 
 Run repository, dependency, and artifact checks:
