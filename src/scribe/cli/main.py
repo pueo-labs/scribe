@@ -250,6 +250,12 @@ def _persist_music_session(
     return _persist_music_session_impl(session, result, output_dir, console=console, logger=logger)
 
 
+def _skips_local_preconversion(transcriber: Any) -> bool:
+    """True when a real Transcriber reads original media directly in bounded max mode."""
+    checker = getattr(transcriber, "_uses_bounded_faster_whisper", None)
+    return callable(checker) and checker() is True
+
+
 # Custom help formatter that's minimal and clean
 class CleanGroup(typer.core.TyperGroup):
     """Custom group with minimal, elite-tier help formatting."""
@@ -605,28 +611,33 @@ def transcribe_command(
         # Phase 1: Preparing audio (0-15%)
         if chosen_method == "local":
             unified_progress.update_phase("preparing", 0.0)
-            try:
-                from scribe.core.converter import Converter
-
-                converter = Converter()
-                # Suppress converter's own progress (unified progress handles it)
-                # Pass callback to update unified progress during conversion
-                audio_file = converter.convert_to_wav(
-                    audio_path,
-                    output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                    show_progress=False,
-                    progress_callback=lambda p: unified_progress.update_phase("preparing", p),
-                )
+            if _skips_local_preconversion(transcriber):
+                audio_file = audio_path
                 unified_progress.update_phase("preparing", 1.0)
-            except ProcessError as e:
-                console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                console.print(
-                    "[yellow]Tip: Check that ffmpeg is installed and the audio file is valid[/yellow]"
-                )
-                raise typer.Exit(1) from e
-            except Exception as e:
-                console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                raise typer.Exit(1) from e
+            else:
+                try:
+                    from scribe.core.converter import Converter
+
+                    converter = Converter()
+                    # Suppress converter's own progress (unified progress handles it)
+                    # Pass callback to update unified progress during conversion
+                    audio_file = converter.convert_to_wav(
+                        audio_path,
+                        output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
+                        show_progress=False,
+                        progress_callback=lambda p: unified_progress.update_phase("preparing", p),
+                        normalize=config.audio_frontend != "raw",
+                    )
+                    unified_progress.update_phase("preparing", 1.0)
+                except ProcessError as e:
+                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
+                    console.print(
+                        "[yellow]Tip: Check that ffmpeg is installed and the audio file is valid[/yellow]"
+                    )
+                    raise typer.Exit(1) from e
+                except Exception as e:
+                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
+                    raise typer.Exit(1) from e
         elif chosen_method == "openai":
             # OpenAI API accepts multiple formats but has 25MB limit
             try:
@@ -1229,23 +1240,28 @@ def url_command(
         # Phase 1: Preparing audio (0-15%)
         if chosen_method == "local":
             unified_progress.update_phase("preparing", 0.0)
-            try:
-                from scribe.core.converter import Converter
-
-                converter = Converter()
-                audio_file = converter.convert_to_wav(
-                    audio_path,
-                    output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                    show_progress=False,
-                    progress_callback=lambda p: unified_progress.update_phase("preparing", p),
-                )
+            if _skips_local_preconversion(transcriber):
+                audio_file = audio_path
                 unified_progress.update_phase("preparing", 1.0)
-            except ProcessError as e:
-                console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                raise typer.Exit(1) from e
-            except Exception as e:
-                console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                raise typer.Exit(1) from e
+            else:
+                try:
+                    from scribe.core.converter import Converter
+
+                    converter = Converter()
+                    audio_file = converter.convert_to_wav(
+                        audio_path,
+                        output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
+                        show_progress=False,
+                        progress_callback=lambda p: unified_progress.update_phase("preparing", p),
+                        normalize=config.audio_frontend != "raw",
+                    )
+                    unified_progress.update_phase("preparing", 1.0)
+                except ProcessError as e:
+                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
+                    raise typer.Exit(1) from e
+                except Exception as e:
+                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
+                    raise typer.Exit(1) from e
         elif chosen_method == "openai":
             try:
                 file_size_mb = audio_path.stat().st_size / (1024 * 1024)
@@ -1731,28 +1747,34 @@ def record(
 
             # Convert audio to optimal format based on transcription method
             if chosen_method == "local":
-                # Local GPU transcription requires 16kHz mono WAV with normalized audio
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-
-                    # Convert with timeout protection (won't hang indefinitely)
-                    # Uses dynaudnorm for proper audio normalization
-                    audio_file = converter.convert_to_wav(
-                        recording_path,
-                        output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
-                    )
-
+                if _skips_local_preconversion(transcriber):
+                    audio_file = recording_path
                     console.print()
-                    console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
-                except ProcessError as e:
                     console.print(
-                        "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
+                        "[cyan]Transcribing locally (bounded raw PyAV front end)...[/cyan]"
                     )
-                    raise TranscriptionError(f"Recording conversion failed: {e}") from e
-                except Exception as e:
-                    raise TranscriptionError(f"Recording conversion failed: {e}") from e
+                else:
+                    # Non-max local transcription uses a uniform 16kHz mono WAV front end.
+                    try:
+                        from scribe.core.converter import Converter
+
+                        converter = Converter()
+
+                        audio_file = converter.convert_to_wav(
+                            recording_path,
+                            output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
+                            normalize=config.audio_frontend != "raw",
+                        )
+
+                        console.print()
+                        console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
+                    except ProcessError as e:
+                        console.print(
+                            "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
+                        )
+                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
+                    except Exception as e:
+                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
             elif chosen_method == "openai":
                 # OpenAI API accepts multiple formats but has 25MB limit
                 try:
@@ -2228,14 +2250,18 @@ def batch_transcribe(
 
                 # Convert audio if needed
                 if chosen_method == "local":
-                    from scribe.core.converter import Converter
+                    if _skips_local_preconversion(transcriber):
+                        audio_file_converted = audio_path
+                    else:
+                        from scribe.core.converter import Converter
 
-                    converter = Converter()
-                    audio_file_converted = converter.convert_to_wav(
-                        audio_path,
-                        output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                        show_progress=True,
-                    )
+                        converter = Converter()
+                        audio_file_converted = converter.convert_to_wav(
+                            audio_path,
+                            output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
+                            show_progress=True,
+                            normalize=config.audio_frontend != "raw",
+                        )
                 elif chosen_method == "openai":
                     # Check file size for OpenAI API
                     file_size_mb = audio_path.stat().st_size / (1024 * 1024)

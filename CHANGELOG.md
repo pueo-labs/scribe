@@ -10,6 +10,27 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Upgraded the backend-independent evaluation suite to `scribe.evaluation/v2`
+  with versioned number- and contraction-safe normalization (`scribe.norm/v2`),
+  base-plus-marks CER (selected as primary metric for unspaced scripts `zh`,
+  `ja`, `th`, `lo`, `km`, `my`), exact per-sample and corpus S/D/I edit counts
+  with deterministic tie-breaking, reproducible 95 percent bootstrap and Wilson
+  confidence intervals, per-language breakdowns, and paired `--compare`
+  evaluation between two JSONL manifests (#107).
+- Recorded explicit `audio_frontend` provenance on transcripts and added
+  `SCRIBE_AUDIO_FRONTEND=raw|conditioned` (`[transcription].audio_frontend`)
+  plus `Converter.convert_to_wav(..., normalize=False)` to support paired raw
+  vs conditioned local front-end A/B evaluation (#111).
+
+### Changed
+
+- Unified local audio preparation across container extensions (`.wav`, `.m4a`,
+  `.mp3`, etc.) within every quality profile and skipped the unused FFmpeg
+  two-pass conversion in `max` when bounded faster-whisper reads the original
+  media directly (#111).
+
 ## [2.14.1] - 2026-12-07
 
 This reliability patch closes seven accuracy, cloud-chunking, acoustic-review,

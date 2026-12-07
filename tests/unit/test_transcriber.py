@@ -138,39 +138,122 @@ class TestMethodSelection:
 class TestAudioPreparation:
     """Test audio format preparation for different methods."""
 
-    def test_prepare_audio_for_local_converts_to_wav(
+    def test_prepare_audio_for_local_skips_converter_in_max_for_all_containers(
         self, temp_config: ScribeConfig, sample_audio: Path
     ):
-        """Test audio is converted to WAV for local method when not already WAV."""
+        """Issue #111: max reads original media via PyAV and never calls convert_to_wav."""
+        from scribe.core.converter import FRONTEND_PYAV_RAW
+
+        temp_config.transcription_quality = "max"
+        temp_config.local_backend = "cpu"
         transcriber = Transcriber(temp_config)
 
-        # Create a non-WAV file path
-        mp3_file = sample_audio.parent / "test.mp3"
-        mp3_file.touch()
-
-        with patch.object(transcriber.converter, "convert_to_wav") as mock_convert:
-            mock_convert.return_value = sample_audio.parent / "converted.wav"
-
-            result = transcriber._prepare_audio_for_method(mp3_file, "local")
-
-            mock_convert.assert_called_once_with(mp3_file)
-            assert result == sample_audio.parent / "converted.wav"
-
-    def test_prepare_audio_for_local_keeps_wav_files(
-        self, temp_config: ScribeConfig, sample_audio: Path
-    ):
-        """Test WAV files are kept as-is for local method."""
-        transcriber = Transcriber(temp_config)
-
-        # Create a WAV file path
+        m4a_file = sample_audio.parent / "test.m4a"
         wav_file = sample_audio.parent / "test.wav"
+        m4a_file.touch()
+        wav_file.touch()
+
+        with (
+            patch("scribe.core.backends.registry.backend_availability", return_value={"cpu": True}),
+            patch.object(
+                transcriber.converter,
+                "convert_to_wav",
+                side_effect=AssertionError("max must not invoke convert_to_wav"),
+            ),
+        ):
+            m4a_res = transcriber._prepare_audio_for_method(m4a_file, "local")
+            m4a_frontend = transcriber._active_audio_frontend
+            wav_res = transcriber._prepare_audio_for_method(wav_file, "local")
+            wav_frontend = transcriber._active_audio_frontend
+
+        assert m4a_res == m4a_file
+        assert wav_res == wav_file
+        assert m4a_frontend == wav_frontend == FRONTEND_PYAV_RAW
+
+    def test_prepare_audio_for_local_non_max_unifies_wav_and_m4a_front_ends(
+        self, temp_config: ScribeConfig, sample_audio: Path
+    ):
+        """Issue #111: .wav and .m4a follow the identical front-end path in non-max profiles."""
+        from scribe.core.converter import FRONTEND_FFMPEG_CONDITIONED, FRONTEND_FFMPEG_RAW
+
+        temp_config.transcription_quality = "accurate"
+        transcriber = Transcriber(temp_config)
+
+        m4a_file = sample_audio.parent / "clip.m4a"
+        wav_file = sample_audio.parent / "clip.wav"
+        m4a_file.touch()
         wav_file.touch()
 
         with patch.object(transcriber.converter, "convert_to_wav") as mock_convert:
-            result = transcriber._prepare_audio_for_method(wav_file, "local")
+            mock_convert.return_value = sample_audio.parent / "converted.wav"
+            transcriber._prepare_audio_for_method(m4a_file, "local")
+            m4a_frontend = transcriber._active_audio_frontend
+            transcriber._prepare_audio_for_method(wav_file, "local")
+            wav_frontend = transcriber._active_audio_frontend
 
-            mock_convert.assert_not_called()
-            assert result == wav_file
+        assert mock_convert.call_count == 2
+        assert m4a_frontend == wav_frontend == FRONTEND_FFMPEG_CONDITIONED
+
+        # Opt-in raw front end passes normalize=False for both containers identically.
+        temp_config.audio_frontend = "raw"
+        with patch.object(transcriber.converter, "convert_to_wav") as mock_raw:
+            mock_raw.return_value = sample_audio.parent / "raw.wav"
+            transcriber._prepare_audio_for_method(m4a_file, "local")
+            raw_m4a = transcriber._active_audio_frontend
+            transcriber._prepare_audio_for_method(wav_file, "local")
+            raw_wav = transcriber._active_audio_frontend
+
+        assert mock_raw.call_count == 2
+        assert all(call.kwargs.get("normalize") is False for call in mock_raw.call_args_list)
+        assert raw_m4a == raw_wav == FRONTEND_FFMPEG_RAW
+
+    def test_converter_raw_command_omits_loudnorm_and_compressor(self, temp_config: ScribeConfig):
+        transcriber = Transcriber(temp_config)
+        cmd = transcriber.converter._build_raw_conversion_command(
+            Path("in.m4a"), Path("out.wav"), 16000, 1
+        )
+        joined = " ".join(cmd)
+        assert "-af" not in cmd
+        assert "loudnorm" not in joined
+        assert "acompressor" not in joined
+        assert "alimiter" not in joined
+
+    def test_transcribe_records_matching_frontend_provenance_for_wav_and_m4a(
+        self, temp_config: ScribeConfig, tmp_path: Path
+    ):
+        """Issue #111: transcript provenance names audio_frontend consistently across containers."""
+        from scribe.core.converter import FRONTEND_FFMPEG_CONDITIONED
+        from scribe.models.transcript import Transcript, TranscriptSegment
+
+        temp_config.transcription_quality = "accurate"
+        temp_config.local_backend = "cpu"
+        transcriber = Transcriber(temp_config)
+
+        wav_path = tmp_path / "sample.wav"
+        m4a_path = tmp_path / "sample.m4a"
+        wav_path.write_bytes(b"RIFF" + b"\x00" * 64)
+        m4a_path.write_bytes(b"ftyp" + b"\x00" * 64)
+
+        frontends: list[str] = []
+        for path in (wav_path, m4a_path):
+            fake_out = tmp_path / f"{path.stem}_transcription.txt"
+            fake_out.write_text("hello", encoding="utf-8")
+            fake_transcript = Transcript(segments=[TranscriptSegment(0.0, 1.0, "hello")])
+            with (
+                patch("scribe.core.transcriber.validate_audio_file"),
+                patch(
+                    "scribe.core.backends.registry.backend_availability", return_value={"cpu": True}
+                ),
+                patch.object(transcriber.converter, "convert_to_wav", return_value=path),
+                patch("scribe.core.transcriber.LocalWhisperTranscriber") as mock_lw,
+            ):
+                mock_lw.return_value.transcribe.return_value = fake_out
+                mock_lw.return_value.last_transcript = fake_transcript
+                transcriber.transcribe(path, method="local")
+                assert transcriber.last_transcript is not None
+                frontends.append(transcriber.last_transcript.metadata["audio_frontend"])
+
+        assert frontends == [FRONTEND_FFMPEG_CONDITIONED, FRONTEND_FFMPEG_CONDITIONED]
 
     def test_prepare_audio_for_openai_keeps_small_files(
         self, temp_config: ScribeConfig, sample_audio: Path
@@ -622,6 +705,7 @@ class TestMusicMode:
     ):
         """Test music mode is passed to transcriber."""
         transcriber = Transcriber(temp_config)
+        transcriber.converter.convert_to_wav = Mock(return_value=sample_audio)
 
         mock_local = Mock()
         mock_local.transcribe.return_value = sample_audio.parent / "transcript.txt"
@@ -642,6 +726,7 @@ class TestMusicMode:
         temp_config.default_language = None
         mock_detect_language.return_value = ("es", 0.91)
         transcriber = Transcriber(temp_config)
+        transcriber.converter.convert_to_wav = Mock(return_value=sample_audio)
 
         mock_local = Mock()
         mock_local.transcribe.return_value = sample_audio.parent / "transcript.txt"

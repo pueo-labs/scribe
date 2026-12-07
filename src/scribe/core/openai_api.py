@@ -31,6 +31,7 @@ from openai import (
 from pydub import AudioSegment
 from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
+from scribe.core.converter import FRONTEND_OPENAI_CHUNKED
 from scribe.exceptions import APIError, CircuitBreakerOpen, TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment
 from scribe.providers.openai_models import (
@@ -1020,6 +1021,7 @@ class OpenAITranscriber:
                         "failed_chunks": [plan.index for plan in failed_plans],
                         "missing_ranges": missing_ranges,
                         "language_probability": None,
+                        "audio_frontend": FRONTEND_OPENAI_CHUNKED,
                     },
                 )
                 raise TranscriptionError(
@@ -1078,6 +1080,7 @@ class OpenAITranscriber:
                     "completed_chunks": len(succeeded),
                     "total_chunks": len(chunk_paths),
                     "language_probability": None,
+                    "audio_frontend": FRONTEND_OPENAI_CHUNKED,
                 },
             )
 

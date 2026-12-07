@@ -79,6 +79,8 @@ def flatten_for_settings(data: dict[str, Any]) -> dict[str, Any]:
         out["transcription_verification"] = transcription["verification"]
     if "verification_model" in transcription:
         out["verification_model"] = transcription["verification_model"]
+    if "audio_frontend" in transcription:
+        out["audio_frontend"] = transcription["audio_frontend"]
     if "language" in transcription:
         out["default_language"] = transcription["language"]
     if "auto_detect_language" in transcription:

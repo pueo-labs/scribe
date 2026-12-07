@@ -13,6 +13,7 @@ from typing import Any, Protocol, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from scribe.core.converter import FRONTEND_PYAV_RAW
 from scribe.core.language_evidence import decoding_regions, scan_bounds
 from scribe.exceptions import TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
@@ -291,6 +292,7 @@ def bounded_pass(
                     "checkpoint_revision": None,
                     "checkpoint_path": checkpoint if settings.cached_only else None,
                     "language_scan_error": scan_error,
+                    "audio_frontend": FRONTEND_PYAV_RAW,
                     "normalization": "streamed mono float32 PCM at 16000 Hz",
                     "timeline_policy": "relative to media start; cumulative timestamp gaps padded; sample/container timestamp granularity tolerated; overlaps rejected",
                     "runtime_versions": {

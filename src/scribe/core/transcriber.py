@@ -131,7 +131,15 @@ if TYPE_CHECKING:
     from scribe.core.diarizer import SpeakerDiarizer
     from scribe.utils.vocabulary import CustomVocabulary
 
-from scribe.core.converter import Converter
+from scribe.core.converter import (
+    FRONTEND_FFMPEG_CONDITIONED,
+    FRONTEND_FFMPEG_RAW,
+    FRONTEND_OPENAI_DIRECT,
+    FRONTEND_OPENAI_MP3,
+    FRONTEND_OPENROUTER_CHUNKED,
+    FRONTEND_PYAV_RAW,
+    Converter,
+)
 from scribe.core.local_whisper import LocalWhisperTranscriber
 from scribe.core.openai_api import OpenAITranscriber
 from scribe.core.openrouter_api import OpenRouterTranscriber
@@ -230,6 +238,7 @@ class Transcriber:
         self._review_primary: AcousticPass | None = None
         self._review_source: Path | None = None
         self._cached_diarizer: SpeakerDiarizer | None = None
+        self._active_audio_frontend: str = FRONTEND_PYAV_RAW
 
         logger.info(
             f"Transcriber initialized - GPU: {self.gpu_config.has_gpu}, "
@@ -327,13 +336,54 @@ class Transcriber:
             logger.debug("Auto-selected local transcription")
             return "local"
 
-    def _prepare_audio_for_method(self, audio_path: Path, method: TranscriptionMethod) -> Path:
-        """Prepare audio file in optimal format for chosen transcription method."""
+    def _uses_bounded_faster_whisper(self, music_mode: bool = False) -> bool:
+        """True when local transcription runs bounded_pass directly on the original media."""
+        if music_mode:
+            return False
+        if (
+            resolve_verification(
+                self.config.transcription_quality, self.config.transcription_verification
+            )
+            == "off"
+        ):
+            return False
+        from scribe.core.backends import CPU, FASTER_WHISPER, detect_hardware, select_backend
+
+        backend_name = select_backend(
+            detect_hardware(), override=getattr(self.config, "local_backend", "auto")
+        )
+        return backend_name in (FASTER_WHISPER, CPU)
+
+    def _prepare_audio_for_method(
+        self,
+        audio_path: Path,
+        method: TranscriptionMethod,
+        *,
+        music_mode: bool = False,
+    ) -> Path:
+        """Prepare audio consistently for the chosen method and record front-end provenance."""
         if method == "local":
-            if audio_path.suffix.lower() == ".wav":
-                logger.info("Using existing WAV file for local transcription")
+            if self._uses_bounded_faster_whisper(music_mode):
+                self._active_audio_frontend = FRONTEND_PYAV_RAW
+                logger.info("Using raw streamed PyAV front end directly for bounded local pass")
                 return audio_path
-            logger.info("Converting to 16kHz mono WAV for local transcription...")
+            frontend_mode = getattr(self.config, "audio_frontend", "conditioned")
+            if audio_path.suffix.lower() == ".wav" and audio_path.stem.endswith("_16k_mono"):
+                self._active_audio_frontend = (
+                    FRONTEND_FFMPEG_RAW if frontend_mode == "raw" else FRONTEND_FFMPEG_CONDITIONED
+                )
+                logger.info("Using already-prepared 16kHz mono WAV for local transcription")
+                return audio_path
+            if frontend_mode == "raw":
+                self._active_audio_frontend = FRONTEND_FFMPEG_RAW
+                logger.info(
+                    "Converting to 16kHz mono WAV (raw front end) for local transcription..."
+                )
+                return self.converter.convert_to_wav(audio_path, normalize=False)
+            self._active_audio_frontend = FRONTEND_FFMPEG_CONDITIONED
+            logger.info(
+                "Converting to 16kHz mono WAV (conditioned front end) for local transcription..."
+            )
             return self.converter.convert_to_wav(audio_path)
         elif method == "openai":
             # OpenAI API - check file size
@@ -346,14 +396,17 @@ class Transcriber:
                 )
                 console.print("[cyan]Converting to compressed MP3...[/cyan]")
                 logger.info(f"File is {file_size_mb:.1f}MB, converting to compressed MP3...")
+                self._active_audio_frontend = FRONTEND_OPENAI_MP3
                 return self.converter.convert_to_mp3(audio_path, bitrate=48)
             else:
                 logger.info(f"Using original file for OpenAI API ({file_size_mb:.1f}MB)")
+                self._active_audio_frontend = FRONTEND_OPENAI_DIRECT
                 return audio_path
         else:
             # OpenRouter always normalizes and splits behind its upload boundary.
             # Keeping the original here avoids a lossy double conversion in CLI paths.
             logger.info("OpenRouter will normalize audio into bounded upload chunks")
+            self._active_audio_frontend = FRONTEND_OPENROUTER_CHUNKED
             return audio_path
 
     def _detect_language_for_music(
@@ -417,6 +470,7 @@ class Transcriber:
         logger.info(f"Attempting fallback to {fallback_method}...")
 
         audio_file = self.converter.convert_to_wav(audio_path)
+        self._active_audio_frontend = FRONTEND_FFMPEG_CONDITIONED
         transcript_path = self._transcribe_local(
             audio_file,
             session,
@@ -549,7 +603,9 @@ class Transcriber:
 
         # Choose method and prepare audio
         chosen_method = self.choose_method(method)
-        audio_file = self._prepare_audio_for_method(audio_path, chosen_method)
+        audio_file = self._prepare_audio_for_method(
+            audio_path, chosen_method, music_mode=music_mode
+        )
 
         if session:
             session.add_file(audio_file, "audio")
@@ -570,6 +626,7 @@ class Transcriber:
                     audio_file, session, custom_vocabulary
                 )
 
+            self._record_audio_frontend()
             self._complete_acoustic_review(transcript_path, session, music_mode)
             self._apply_term_normalization(transcript_path, custom_vocabulary)
 
@@ -614,6 +671,7 @@ class Transcriber:
                     music_mode,
                     e,
                 )
+                self._record_audio_frontend()
                 self._complete_acoustic_review(transcript_path, session, music_mode)
                 self._apply_term_normalization(transcript_path, custom_vocabulary)
                 return transcript_path
@@ -630,6 +688,11 @@ class Transcriber:
                         "fallback_error": str(fallback_error),
                     },
                 )
+
+    def _record_audio_frontend(self) -> None:
+        """Record the active audio front-end provenance on the structured transcript."""
+        if self.last_transcript is not None:
+            self.last_transcript.metadata.setdefault("audio_frontend", self._active_audio_frontend)
 
     def _report_review_phase(self, phase: str) -> None:
         logger.info("Acoustic review: %s", phase)

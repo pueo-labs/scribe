@@ -2,7 +2,9 @@
 
 Scribe performance and quality claims must be backed by a versioned report, not
 an anecdotal run. The repository includes a backend-independent evaluator for
-word error rate (WER) and real-time factor (RTF):
+word error rate (WER), character error rate (CER), substitution/deletion/insertion
+(S/D/I) counts, confidence intervals, paired comparisons, and real-time factor
+(RTF):
 
 ```powershell
 uv run python scripts/evaluate_transcripts.py evaluation.jsonl `
@@ -10,11 +12,21 @@ uv run python scripts/evaluate_transcripts.py evaluation.jsonl `
   --output evaluation-report.json
 ```
 
+Compare two runs over the exact same sample identifiers (for example, raw vs
+conditioned local audio front ends or two model candidates):
+
+```powershell
+uv run python scripts/evaluate_transcripts.py baseline.jsonl `
+  --compare candidate.jsonl `
+  --revision (git rev-parse HEAD) `
+  --output comparison-report.json
+```
+
 The evaluator does not invoke a model. Each backend runner records its reference
 text, hypothesis, audio duration, and measured processing time in JSON Lines:
 
 ```json
-{"id":"meeting-001","reference":"the expected words","hypothesis":"the transcribed words","audio_seconds":12.4,"processing_seconds":2.1,"metadata":{"backend":"faster-whisper","model":"large-v3"}}
+{"id":"meeting-001","reference":"the expected words","hypothesis":"the transcribed words","audio_seconds":12.4,"processing_seconds":2.1,"metadata":{"backend":"faster-whisper","model":"large-v3","language":"en","audio_frontend":"pyav:decode-mono-16k:filter=none"}}
 ```
 
 Required fields:
@@ -25,41 +37,86 @@ Required fields:
 - `audio_seconds`: source duration, greater than zero
 - `processing_seconds`: measured end-to-end processing time, zero or greater
 - `metadata`: optional string-to-string map for backend, model, device, language,
-  corpus split, and other experimental controls
+  audio front end (`audio_frontend`), corpus split, and other experimental controls
 
 ## Metrics
 
-- WER is word-level Levenshtein distance divided by reference words.
-- Corpus WER is micro-averaged, so long and short samples contribute by word
-  count rather than receiving equal weight.
-- RTF is total processing seconds divided by total audio seconds. Values below
-  one are faster than real time.
-- Exact-match rate is reported as a strict normalized-text diagnostic.
+- **WER** is word-level Levenshtein distance divided by reference words, with
+  exact substitution, deletion, and insertion (`word_edits`) counts per sample
+  and in total.
+- **CER** is character-level Levenshtein distance over base-plus-combining-marks
+  grapheme units (whitespace excluded) divided by reference character units,
+  with exact `char_edits` (S/D/I) counts per sample and in total.
+- **Primary metric by script**: samples whose `metadata.language` primary subtag
+  is an unspaced script (`zh`, `ja`, `th`, `lo`, `km`, `my`) report
+  `primary_metric: "cer"`; spaced scripts report `"wer"`. `by_language`
+  aggregates WER, CER, and S/D/I per language tag.
+- **Edit tie-break order**: equal distance alignments deterministically prefer
+  `equal < substitution < deletion < insertion`.
+- **Corpus aggregation**: corpus WER and CER are micro-averaged, so long and
+  short samples contribute by reference unit count rather than receiving equal
+  weight.
+- **Confidence intervals**: corpus WER and CER include 95 percent percentile
+  bootstrap intervals over samples (default 2000 resamples, fixed `--seed 2026`
+  recorded in the report). `exact_match_rate` includes a closed-form 95 percent
+  Wilson score interval. Paired `--compare` reports `candidate - baseline` WER
+  and CER differences with paired bootstrap 95 percent intervals and refuses
+  manifests whose sample ID sets differ.
+- **RTF** is total processing seconds divided by total audio seconds. Values
+  below one are faster than real time.
 
-Default normalization applies Unicode NFKC, case folding, punctuation removal,
-and whitespace tokenization. `--case-sensitive` and `--keep-punctuation` make
-those choices explicit when a corpus protocol requires them. A sample with an
-empty reference has no finite per-sample WER, but its insertion errors still
-contribute to a corpus that contains reference words.
+## Normalization policy
+
+Default normalization carries the versioned identity `scribe.norm/v2`:
+
+- Unicode `NFKC` normalization and case folding.
+- Combining marks (`M*`) stay attached to their base characters.
+- Punctuation and symbols split tokens except inside numbers (preserving
+  attached signs, currency symbols, percent markers, decimal/thousands
+  separators, and times such as `$3.50`, `-3.5%`, `1,200`, and `10:30`) and
+  internal contraction apostrophes (`don't`, `it's`).
+
+`--case-sensitive` and `--keep-punctuation` produce explicit variant identities
+(`scribe.norm/v2;case=sensitive`, `scribe.norm/v2;punct=keep`). A sample with an
+empty reference has no finite per-sample WER or CER, while its insertion errors
+still contribute to a corpus that contains reference units.
+
+## Audio front-end provenance and A/B protocol
+
+Every Scribe transcript records its `audio_frontend` provenance string in
+structured metadata (for example `pyav:decode-mono-16k:filter=none` for `max`,
+`ffmpeg:pcm_s16le-mono-16k:filter=loudnorm+acompressor+alimiter` for conditioned
+non-`max` local profiles, or `ffmpeg:pcm_s16le-mono-16k:filter=none` when
+`SCRIBE_AUDIO_FRONTEND=raw` is selected). Container extensions (`.wav`, `.m4a`,
+`.mp3`, etc.) follow the same front-end path within each profile.
+
+Before changing the default conditioning chain for non-`max` profiles, hold the
+model, decoding options, and corpus clips fixed, run one manifest with
+`SCRIBE_AUDIO_FRONTEND=conditioned` and one with `SCRIBE_AUDIO_FRONTEND=raw`,
+record `metadata.audio_frontend` on every row, and compare both runs with
+`scripts/evaluate_transcripts.py baseline.jsonl --compare candidate.jsonl`.
 
 ## Evidence required for published claims
 
 A credible benchmark record includes:
 
 1. Corpus name, license, version, split, and manifest SHA-256.
-2. Scribe commit, backend, model, quantization, language, and decoding options.
+2. Scribe commit, backend, model, `audio_frontend`, quantization, language, and
+   decoding options.
 3. Operating system, CPU, GPU, driver, Python, and dependency versions.
 4. Whether model download and warm-up time are included.
 5. At least three timed repetitions for performance claims, with raw results.
-6. WER for transcription and a separate diarization metric such as DER when
-   speaker attribution is evaluated.
+6. WER/CER by language (with S/D/I and 95 percent intervals) for transcription
+   and a separate diarization metric such as DER when speaker attribution is
+   evaluated.
 7. Failure counts and excluded samples. Exclusions must be explained rather
    than silently removed.
 
-The generated `scribe.evaluation/v1` report records the manifest hash, source
-revision, environment, normalization policy, aggregate metrics, and every
-per-sample result. The repository intentionally publishes no numeric accuracy
-or speed claim until the corresponding corpus and report are available.
+The generated `scribe.evaluation/v2` report records the manifest hash, source
+revision, environment, versioned normalization identity, aggregate metrics,
+intervals, per-language slices, and every per-sample result. The repository
+intentionally publishes no numeric accuracy or speed claim until the
+corresponding corpus and report are available.
 
 ## Acoustic review evidence
 
