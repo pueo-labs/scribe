@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 import os
-import shutil
 import sys
 import time
 import warnings
@@ -47,7 +46,6 @@ from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, V
 from scribe.utils.logging import console, get_current_log_file, get_logger, setup_logging
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
 from scribe.utils.theme import ScribeTheme, file_uri
-from scribe.utils.transcript_loader import is_supported_transcript_file, load_transcript_text
 from scribe.utils.validation import sanitize_meeting_name, validate_file_path
 
 if TYPE_CHECKING:
@@ -103,9 +101,6 @@ from scribe.cli.artifacts import (
     MusicResult,
 )
 from scribe.cli.artifacts import (
-    add_music_issue as _add_music_issue,
-)
-from scribe.cli.artifacts import (
     display_output_files as _display_output_files_impl,
 )
 from scribe.cli.artifacts import (
@@ -124,16 +119,7 @@ from scribe.cli.artifacts import (
     place_transcript_in_output_dir as _place_transcript_in_output_dir_impl,
 )
 from scribe.cli.artifacts import (
-    require_music_transcript_output as _require_music_transcript_output,
-)
-from scribe.cli.artifacts import (
     warn_saved_outcome_error as _warn_saved_outcome_error_impl,
-)
-from scribe.cli.artifacts import (
-    write_instrumental_marker as _write_instrumental_marker,
-)
-from scribe.cli.artifacts import (
-    write_music_lyrics as _write_music_lyrics,
 )
 from scribe.cli.artifacts import (
     write_structured_outputs as _write_structured_outputs_impl,
@@ -2515,570 +2501,31 @@ def music_transcribe(
 
       scribe music track1.mp3 track2.mp3 track3.mp3
     """
-    # Bound up front so the outer except never hits an unbound logger if an error
-    # occurs before the per-track setup_logging runs.
-    logger = get_logger(__name__)
-    incomplete_run = False
-    try:
-        # Load configuration
-        config = _load_transcription_config(openrouter_max_spend)
-
-        # Override config with CLI options
-        if model:
-            config.default_model = model
-        if quality is not None:
-            config.transcription_quality = quality
-        apply_review_options(config, verification, verification_model)
-        if language:
-            from scribe.utils.validation import validate_language_code
-
-            try:
-                validated_lang = (
-                    None if language.strip().lower() == "auto" else validate_language_code(language)
-                )
-                config.default_language = validated_lang
-                if validated_lang is None:
-                    config.auto_detect_language = True
-            except Exception:
-                console.print(f"[red]Invalid language code: {language}[/red]")
-                raise typer.Exit(1)
-
-        # Collect all audio files to process
-        results: list[MusicResult] = []
-        files_to_process: list[Path] = []
-        for path in audio_files:
-            if not path.exists():
-                console.print(f"[yellow]Warning: Path not found: {path}[/yellow]")
-                results.append({"file": path.name, "status": "failed", "error": "Path not found"})
-                if not continue_on_error:
-                    raise typer.Exit(1)
-                continue
-
-            if path.is_dir():
-                # Process all audio files in directory
-                audio_extensions = {".mp3", ".flac", ".wav", ".m4a", ".ogg", ".opus"}
-                dir_files = [
-                    f
-                    for f in path.iterdir()
-                    if f.suffix.lower() in audio_extensions
-                    and not f.stem.endswith("_vocals")  # Skip intermediate vocals files
-                    and not f.stem.endswith("_16k_mono")  # Skip converted WAV files
-                ]
-                if not dir_files:
-                    console.print(f"[yellow]Warning: No supported audio files in: {path}[/yellow]")
-                    results.append(
-                        {
-                            "file": path.name,
-                            "status": "failed",
-                            "error": "No supported audio files found",
-                        }
-                    )
-                    if not continue_on_error:
-                        raise typer.Exit(1)
-                files_to_process.extend(dir_files)
-            else:
-                # Skip intermediate files
-                if not path.stem.endswith("_vocals") and not path.stem.endswith("_16k_mono"):
-                    files_to_process.append(path)
-
-        if not files_to_process:
-            console.print("[red]No audio files to process[/red]")
-            raise typer.Exit(1)
-
-        # Show summary
-        console.print()
-        console.print(f"[bold cyan]Processing {len(files_to_process)} audio file(s)[/bold cyan]")
-        console.print()
-
-        # Create the shared transcriber only when a track reaches transcription.
-        # Early terminal outcomes such as invalid, non-music, or instrumental
-        # tracks should not require the ffmpeg-backed converter to initialize.
-        transcriber: TranscriberType | None = None
-
-        # Process each file
-        for idx, audio_path in enumerate(files_to_process, 1):
-            track_name = audio_path.stem
-            vocals_path = None  # Initialize for cleanup in exception handler
-            vocal_segments: list[dict[str, float]] | None = None
-            slice_dir: Path | None = None  # cleaned in the finally regardless of outcome
-            sliced_paths: list[Path] | None = None
-            transient_outputs: list[Path] = []
-            segment_failure_count = 0
-            session: TranscriptionSessionType | None = None
-            result_start = len(results)
-
-            try:
-                # Setup logging for this track
-                logger = setup_logging(track_name, config.log_folder)
-                session = TranscriptionSession.create(track_name)
-                session.log_file = get_current_log_file()
-                session.add_file(audio_path, "source")
-
-                # Display header
-                from scribe.utils.audio import format_duration, get_audio_duration
-
-                duration = get_audio_duration(audio_path)
-                if not duration:
-                    raise ValueError(
-                        "Could not read audio duration (invalid or unsupported audio file)"
-                    )
-                duration_str = format_duration(duration) if duration else "Unknown"
-
-                console.print(
-                    f"[bold]File {idx}/{len(files_to_process)}:[/bold] {audio_path.name} [dim]({duration_str})[/dim]"
-                )
-
-                # Step 1: Analyze music content and extract metadata
-                console.print("  [dim]Analyzing music...[/dim]", end="")
-                music_metadata: dict[str, Any] = {}
-                try:
-                    from scribe.utils.music_detection import MusicDetector
-
-                    detector = MusicDetector()
-                    music_analysis = detector.analyze_music(audio_path)
-                    music_metadata = music_analysis.get("metadata", {})
-
-                    if not music_analysis["is_music"]:
-                        # Not music - skip processing
-                        not_music_reason = str(music_analysis.get("reason") or "Not music")
-                        console.print(" [red]not music[/red]")
-                        console.print(f"  [dim]{escape(not_music_reason)}[/dim]")
-                        console.print()
-                        results.append(
-                            {
-                                "file": audio_path.name,
-                                "status": "failed",
-                                "error": f"Not music: {not_music_reason}",
-                            }
-                        )
-                        if not continue_on_error:
-                            break
-                        continue
-
-                    tempo = music_metadata.get("tempo")
-                    key = music_metadata.get("key", "?")
-
-                    # Only show measurable values
-                    info_parts = []
-                    if isinstance(tempo, int | float) and tempo > 0:
-                        info_parts.append(f"[green]{tempo:.0f} BPM[/green]")
-                    if key and key != "Unknown":
-                        info_parts.append(f"[dim]{key}[/dim]")
-
-                    if info_parts:
-                        console.print(f" {' '.join(info_parts)}")
-                    else:
-                        console.print(" [green]ok[/green]")
-                except Exception as e:
-                    logger.debug(f"Music analysis failed: {e}")
-                    console.print(" [yellow]skipped[/yellow]")
-
-                # Step 2: Separate vocals from instruments
-                console.print("  [dim]Separating vocals...[/dim]", end="")
-                try:
-                    from scribe.utils.source_separation import separate_vocals
-
-                    vocals_path = separate_vocals(audio_path)
-                    console.print(" [green]done[/green]")
-                except Exception as e:
-                    console.print(" [yellow]skipped[/yellow]")
-                    logger.warning(f"Vocal separation failed, using original audio: {e}")
-                    vocals_path = audio_path
-
-                # Step 3: Detect vocal segments using VAD
-                console.print("  [dim]Detecting vocals...[/dim]", end="")
-                try:
-                    from scribe.utils.vad import detect_vocal_segments
-
-                    vocal_segments = detect_vocal_segments(vocals_path)
-                except Exception as e:
-                    console.print(" [yellow]unavailable, using full audio[/yellow]")
-                    logger.warning(f"VAD failed, will transcribe full audio: {e}")
-                    vocal_segments = None
-                else:
-                    if not vocal_segments:
-                        # No vocals detected - it's instrumental music
-                        console.print(" [yellow]none found[/yellow]")
-                        raise TranscriptionError("No speech detected in audio (instrumental track)")
-
-                    console.print(f" [green]found {len(vocal_segments)}[/green]")
-
-                # Step 4: Slice audio by vocal segments
-                console.print("  [dim]Slicing audio...[/dim]", end="")
-                if vocal_segments is None:
-                    console.print(" [yellow]full audio fallback[/yellow]")
-                    sliced_paths = None
-                else:
-                    try:
-                        import tempfile
-
-                        from scribe.utils.audio_slicer import slice_audio_by_segments
-
-                        # Create temp directory for slices
-                        slice_dir = Path(tempfile.mkdtemp(prefix="vocal_slices_"))
-                        sliced_paths = slice_audio_by_segments(
-                            vocals_path, vocal_segments, slice_dir
-                        )
-                        console.print(f" [green]{len(sliced_paths)} slices[/green]")
-                    except Exception as e:
-                        logger.warning(f"Audio slicing failed, will transcribe full audio: {e}")
-                        console.print(" [yellow]full audio fallback[/yellow]")
-                        sliced_paths = None
-
-                # Step 5: Transcribe segments
-                if transcriber is None:
-                    transcriber = Transcriber(config)
-                console.print("  [dim]Transcribing...[/dim]", end="")
-                try:
-                    all_lyrics: list[str] = []
-
-                    if sliced_paths:
-                        # Transcribe each segment separately
-                        for i, slice_path in enumerate(sliced_paths):
-                            try:
-                                segment_transcript = transcriber.transcribe(
-                                    slice_path,
-                                    method=method,
-                                    music_mode=True,
-                                    session=session,
-                                )
-                                segment_transcript = _require_music_transcript_output(
-                                    segment_transcript,
-                                    context=f"Segment {i + 1} transcription",
-                                )
-                                transient_outputs.append(segment_transcript)
-
-                                # Read segment transcript
-                                with open(segment_transcript, encoding="utf-8") as f:
-                                    segment_text = f.read()
-
-                                # Extract just the text (remove metadata)
-                                if "─" in segment_text:
-                                    parts = segment_text.split("─" * 80, 1)
-                                    if len(parts) > 1:
-                                        segment_text = parts[1].strip()
-                                    else:
-                                        segment_text = segment_text.strip()
-                                else:
-                                    segment_text = segment_text.strip()
-
-                                # Filter out hallucinations from segment
-                                if segment_text:
-                                    segment_lower = segment_text.lower().strip()
-
-                                    # Known hallucination patterns
-                                    hallucination_phrases = [
-                                        "suscríbete",
-                                        "gracias por ver",
-                                        "thanks for watching",
-                                        "please subscribe",
-                                        "amara.org",
-                                        "subtitle",
-                                        "caption",
-                                    ]
-
-                                    # Skip if it's a known hallucination
-                                    is_hallucination = any(
-                                        phrase in segment_lower for phrase in hallucination_phrases
-                                    )
-
-                                    if not is_hallucination:
-                                        all_lyrics.append(segment_text)
-
-                            except Exception as e:
-                                segment_failure_count += 1
-                                logger.warning(
-                                    f"Segment {i + 1}/{len(sliced_paths)} transcription failed: {e}"
-                                )
-                                continue
-
-                        # Combine all segments
-                        lyrics = "\n\n".join(all_lyrics)
-                        if segment_failure_count == len(sliced_paths):
-                            raise TranscriptionError(
-                                f"Transcription failed for all {len(sliced_paths)} vocal segments"
-                            )
-                        if segment_failure_count and not lyrics.strip():
-                            raise TranscriptionError(
-                                "No usable lyrics remained after "
-                                f"{segment_failure_count} vocal segment failures"
-                            )
-                        # (sliced audio is cleaned in the per-file finally below)
-                    else:
-                        # Fallback: transcribe full audio
-                        transcript_path = transcriber.transcribe(
-                            vocals_path,
-                            method=method,
-                            music_mode=True,
-                            session=session,
-                        )
-                        transcript_path = _require_music_transcript_output(
-                            transcript_path,
-                            context="Full-track transcription",
-                        )
-                        transient_outputs.append(transcript_path)
-
-                        with open(transcript_path, encoding="utf-8") as f:
-                            transcript_content = f.read()
-
-                        # Extract just the lyrics part
-                        if "─" in transcript_content:
-                            parts = transcript_content.split("─" * 80, 1)
-                            if len(parts) > 1:
-                                lyrics = parts[1].strip()
-                            else:
-                                lyrics = transcript_content.strip()
-                        else:
-                            lyrics = transcript_content.strip()
-
-                    if segment_failure_count:
-                        console.print(
-                            f" [yellow]partial ({segment_failure_count} segment failures)[/yellow]"
-                        )
-                    else:
-                        console.print(" [green]done[/green]")
-
-                    # Smart hallucination detection for instrumental music
-                    # Whisper sometimes generates common phrases when there's no actual speech
-
-                    # Known Whisper hallucination patterns
-                    hallucination_patterns = {
-                        # YouTube/video watermarks (English)
-                        "thank you for watching",
-                        "thanks for watching",
-                        "please subscribe",
-                        "like and subscribe",
-                        "don't forget to subscribe",
-                        # YouTube/video watermarks (Spanish)
-                        "suscríbete al canal",
-                        "suscríbete",
-                        "dale like",
-                        "gracias por ver",
-                        "no olvides suscribirte",
-                        # YouTube/video watermarks (Portuguese)
-                        "inscreva-se no canal",
-                        "inscreva-se",
-                        "deixe seu like",
-                        # Transcription service watermarks
-                        "transcription by castingwords",
-                        "high-quality transcription",
-                        "transcribed by",
-                        "subtítulos realizados por",
-                        "subtitles by",
-                        "amara.org",
-                        # Generic filler
-                        "we'll be right back",
-                        "thank you",
-                        "thanks",
-                        # Music-specific hallucinations
-                        "music playing",
-                        "music",
-                    }
-
-                    lyrics_lower = lyrics.lower().strip()
-                    word_count = len(lyrics.split())
-                    line_count = len([line for line in lyrics.split("\n") if line.strip()])
-
-                    # Check if entire transcript matches a hallucination pattern
-                    is_exact_hallucination = lyrics_lower in hallucination_patterns
-
-                    # Check if transcript contains hallucination phrases
-                    has_hallucination_phrase = any(
-                        phrase in lyrics_lower for phrase in hallucination_patterns
-                    )
-
-                    # Hallucination detection logic:
-                    # 1. Exact match to known hallucination -> instrumental
-                    # 2. Very short (< 3 words) -> likely hallucination
-                    # 3. Short (< 10 words) + contains hallucination phrase -> instrumental
-                    # 4. Single line + hallucination phrase -> instrumental
-                    # 5. Otherwise -> keep it (could be valid sparse lyrics)
-
-                    is_hallucination = (
-                        is_exact_hallucination
-                        or word_count < 3
-                        or (word_count < 10 and has_hallucination_phrase)
-                        or (line_count == 1 and has_hallucination_phrase)
-                    )
-
-                    if is_hallucination and segment_failure_count:
-                        raise TranscriptionError(
-                            "No usable lyrics remained after "
-                            f"{segment_failure_count} vocal segment failures"
-                        )
-
-                    if is_hallucination:
-                        logger.debug(
-                            f"Detected hallucination: '{lyrics[:50]}...' ({word_count} words)"
-                        )
-                        lyrics = "[Instrumental - No Speech Detected]"
-
-                    lyrics_path = _write_music_lyrics(audio_path, music_metadata, lyrics)
-
-                    # Report status based on content
-                    if lyrics == "[Instrumental - No Speech Detected]":
-                        console.print(f"  [yellow]INST[/yellow] Instrumental: {lyrics_path.name}")
-                        results.append(
-                            {
-                                "file": audio_path.name,
-                                "status": "instrumental",
-                                "lyrics": lyrics_path,
-                            }
-                        )
-                    elif segment_failure_count:
-                        partial_reason = (
-                            f"{segment_failure_count} of {len(sliced_paths or [])} "
-                            "vocal segments failed"
-                        )
-                        console.print(f"  [yellow]PARTIAL[/yellow] Lyrics: {lyrics_path.name}")
-                        console.print(f"  [dim]{partial_reason}[/dim]")
-                        results.append(
-                            {
-                                "file": audio_path.name,
-                                "status": "partial",
-                                "lyrics": lyrics_path,
-                                "error": partial_reason,
-                            }
-                        )
-                    else:
-                        console.print(f"  [green]OK[/green] Lyrics: {lyrics_path.name}")
-                        results.append(
-                            {"file": audio_path.name, "status": "success", "lyrics": lyrics_path}
-                        )
-
-                    console.print()
-
-                except TranscriptionError as e:
-                    # Check if it's instrumental (no speech detected)
-                    if "No speech detected" in str(e) or "instrumental" in str(e).lower():
-                        console.print("  [dim]Cleaning up...[/dim]", end="")
-                        console.print(" [green]done[/green]")
-                        lyrics_path = _write_instrumental_marker(audio_path, music_metadata)
-                        console.print(f"  [yellow]INST[/yellow] Instrumental: {lyrics_path.name}")
-                        console.print()
-
-                        results.append(
-                            {
-                                "file": audio_path.name,
-                                "status": "instrumental",
-                                "lyrics": lyrics_path,
-                            }
-                        )
-                    else:
-                        raise
-
-            except Exception as e:
-                # Check if it's instrumental (expected, not an error)
-                if "No speech detected" in str(e) or "instrumental" in str(e).lower():
-                    lyrics_path = _write_instrumental_marker(audio_path, music_metadata)
-                    console.print("  [yellow]INST[/yellow] Instrumental (no vocals detected)")
-                    console.print()
-                    results.append(
-                        {
-                            "file": audio_path.name,
-                            "status": "instrumental",
-                            "lyrics": lyrics_path,
-                        }
-                    )
-                else:
-                    # Actual failure
-                    logger.error(f"Failed to process {audio_path.name}: {e}")
-                    console.print(f"  [red]FAIL[/red] Failed: {e}")
-                    console.print()
-                    results.append({"file": audio_path.name, "status": "failed", "error": str(e)})
-
-            finally:
-                if len(results) == result_start:
-                    results.append(
-                        {
-                            "file": audio_path.name,
-                            "status": "failed",
-                            "error": "Track ended without a terminal result",
-                        }
-                    )
-
-                terminal_result = results[-1]
-                cleanup_errors: list[str] = []
-                final_paths = {audio_path}
-                terminal_lyrics = terminal_result.get("lyrics")
-                if terminal_lyrics is not None:
-                    final_paths.add(terminal_lyrics)
-
-                cleanup_candidates = list(transient_outputs)
-                if session is not None and session.audio_file is not None:
-                    cleanup_candidates.append(session.audio_file)
-                if vocals_path is not None:
-                    cleanup_candidates.append(vocals_path)
-
-                seen_cleanup_paths: set[Path] = set()
-                for cleanup_path in cleanup_candidates:
-                    if cleanup_path in final_paths or cleanup_path in seen_cleanup_paths:
-                        continue
-                    seen_cleanup_paths.add(cleanup_path)
-                    try:
-                        if cleanup_path.exists() or cleanup_path.is_symlink():
-                            cleanup_path.unlink()
-                            logger.debug("Cleaned up intermediate file: %s", cleanup_path.name)
-                            if session is not None:
-                                session.add_cleaned_file(cleanup_path)
-                    except OSError as cleanup_error:
-                        cleanup_errors.append(f"Cleanup failed: {cleanup_error}")
-
-                if slice_dir is not None:
-                    try:
-                        if slice_dir.exists():
-                            shutil.rmtree(slice_dir)
-                            if session is not None:
-                                for created_path in session.files_created:
-                                    if created_path.is_relative_to(slice_dir):
-                                        session.add_cleaned_file(created_path)
-                    except OSError as cleanup_error:
-                        cleanup_errors.append(f"Cleanup failed: {cleanup_error}")
-
-                for cleanup_issue in cleanup_errors:
-                    _add_music_issue(terminal_result, cleanup_issue)
-                    logger.warning(cleanup_issue)
-                    console.print(f"  [yellow]{escape(cleanup_issue)}[/yellow]")
-
-                if session is not None:
-                    _persist_music_session(session, terminal_result, config.output_folder)
-
-            if not continue_on_error and terminal_result["status"] in {"partial", "failed"}:
-                break
-
-        # Print summary
-        console.print()
-        console.print("[bold]Summary:[/bold]")
-        success_count = sum(1 for r in results if r["status"] == "success")
-        instrumental_count = sum(1 for r in results if r["status"] == "instrumental")
-        partial_count = sum(1 for r in results if r["status"] == "partial")
-        failed_count = sum(1 for r in results if r["status"] == "failed")
-
-        console.print(f"  [green]With Lyrics:[/green] {success_count}")
-        console.print(f"  [yellow]Instrumental:[/yellow] {instrumental_count}")
-        console.print(f"  [yellow]Partial:[/yellow] {partial_count}")
-        console.print(f"  [red]Failed:[/red] {failed_count}")
-        console.print()
-
-        if partial_count > 0 or failed_count > 0:
-            console.print("[yellow]Incomplete files:[/yellow]")
-            for result in results:
-                if result["status"] in {"partial", "failed"}:
-                    console.print(
-                        f"  - {result['file']} ({result['status']}): "
-                        f"{result.get('error', 'Unknown error')}"
-                    )
-            console.print()
-        incomplete_run = partial_count > 0 or failed_count > 0
-
-    except typer.Exit:
-        raise
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        exit_on_cli_error(e)
-    if incomplete_run:
-        raise typer.Exit(1)
+    from scribe.cli.music_cmd import MusicCommandDeps, MusicCommandRequest, run_music_command
+
+    run_music_command(
+        MusicCommandRequest(
+            audio_files=audio_files,
+            method=method,
+            openrouter_max_spend=openrouter_max_spend,
+            model=model,
+            quality=quality,
+            verification=verification,
+            verification_model=verification_model,
+            language=language,
+            continue_on_error=continue_on_error,
+        ),
+        MusicCommandDeps(
+            console=console,
+            load_config=_load_transcription_config,
+            setup_logging=setup_logging,
+            get_current_log_file=get_current_log_file,
+            session_factory=TranscriptionSession.create,
+            transcriber_factory=Transcriber,
+            persist_music_session=_persist_music_session,
+            exit_on_cli_error=exit_on_cli_error,
+        ),
+    )
 
 
 @app.command(name="rec")
@@ -3177,100 +2624,22 @@ def joke(
 
     Example: scribe joke transcript.txt
     """
-    try:
-        # Validate file is a text file
-        if not is_supported_transcript_file(transcript_file):
-            console.print(
-                "[bold red]Error:[/bold red] File must be a text file (.txt, .md, or .docx transcript)"
-            )
-            raise typer.Exit(1)
+    from scribe.cli.extras_cmd import ExtrasCommandDeps, run_joke_command
 
-        # Display header
-        _show_command_banner(console)
-        panel_lines = [f"[white]{transcript_file.name}[/white]"]
-        panel_lines.append("[dim]joke[/dim]")
-
-        console.print(Panel.fit("\n".join(panel_lines), border_style="cyan", padding=(0, 1)))
-        console.print()
-
-        # Create humor config with spice level
-        from scribe.utils.joke_generator import HumorConfig
-
-        humor_config = HumorConfig.from_env()
-
-        if spice is not None:
-            if 0 <= spice <= 10:
-                humor_config.spice_level = spice
-            else:
-                console.print(
-                    f"[bold yellow]Warning:[/bold yellow] Invalid spice level {spice} (must be 0-10), using default"
-                )
-
-        if archetype is not None:
-            humor_config.archetype = archetype
-
-        # Determine if bakeoff is enabled
-        import os
-
-        enable_bakeoff = (
-            bakeoff
-            if bakeoff is not None
-            else os.getenv("SCRIBE_ENABLE_JOKE_BAKEOFF", "false").lower() == "true"
-        )
-
-        # Generate joke with progress
-        from rich.progress import Progress, SpinnerColumn, TextColumn
-
-        with Progress(
-            SpinnerColumn(), TextColumn("[cyan]{task.description}"), console=console, transient=True
-        ) as progress:
-            progress.add_task("Generating joke...", total=None)
-
-            if enable_bakeoff:
-                # Run bake-off
-                from scribe.utils.joke_bakeoff import run_joke_bakeoff
-
-                # Read transcript
-                transcript = load_transcript_text(transcript_file)
-
-                try:
-                    bakeoff_result = run_joke_bakeoff(transcript, humor_config)
-                    joke_text = bakeoff_result["joke"]
-
-                    console.print()
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
-                    console.print()
-                    return
-
-                except Exception as e:
-                    console.print(
-                        f"[yellow]Bake-off failed: {e}, falling back to single provider[/yellow]"
-                    )
-                    enable_bakeoff = False
-
-            if not enable_bakeoff:
-                # Standard single-provider approach
-                result = generate_transcript_joke(
-                    transcript_file, humor_config, provider_name=provider
-                )
-
-                console.print()
-
-                if result:
-                    joke_text, _comedy_style = result
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
-                    console.print()
-                else:
-                    console.print("[bold yellow]Warning:[/bold yellow] Failed to generate joke")
-                    console.print("[dim]Check the selected provider and its API key[/dim]")
-                    raise typer.Exit(1)
-
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except typer.Exit:
-        raise
-    except Exception as e:
-        exit_on_cli_error(e)
+    run_joke_command(
+        transcript_file,
+        spice=spice,
+        archetype=archetype,
+        provider=provider,
+        bakeoff=bakeoff,
+        deps=ExtrasCommandDeps(
+            console=console,
+            show_banner=_show_command_banner,
+            config_factory=ScribeConfig,
+            generate_transcript_joke=generate_transcript_joke,
+            exit_on_cli_error=exit_on_cli_error,
+        ),
+    )
 
 
 @app.command()
@@ -3312,121 +2681,23 @@ def meme(
     Example: scribe meme transcript.txt --output ./memes/meeting.png
     Example: scribe meme transcript.txt --show-reasoning
     """
-    try:
-        # Validate file is a text file
-        if not is_supported_transcript_file(transcript_file):
-            console.print(
-                "[bold red]Error:[/bold red] File must be a text file (.txt, .md, or .docx transcript)"
-            )
-            raise typer.Exit(1)
+    from scribe.cli.extras_cmd import ExtrasCommandDeps, run_meme_command
 
-        # Display header
-        _show_command_banner(console)
-        panel_lines = [f"[white]{transcript_file.name}[/white]"]
-        panel_lines.append("[dim]meme[/dim]")
-
-        console.print(Panel.fit("\n".join(panel_lines), border_style="cyan", padding=(0, 1)))
-        console.print()
-
-        # Generate meme with progress
-        from rich.progress import Progress, SpinnerColumn, TextColumn
-
-        from scribe.utils.meme_generator import MemeConfig, generate_meeting_meme
-
-        # Create meme config with spice level
-        meme_config = MemeConfig.from_env()
-        if spice is not None:
-            if 0 <= spice <= 10:
-                meme_config.spice_level = spice
-            else:
-                console.print(
-                    f"[bold yellow]Warning:[/bold yellow] Invalid spice level {spice} (must be 0-10), using default"
-                )
-
-        with Progress(
-            SpinnerColumn(), TextColumn("[cyan]{task.description}"), console=console, transient=True
-        ) as progress:
-            progress.add_task("Generating meme...", total=None)
-
-            # Determine if bakeoff is enabled
-            import os
-
-            enable_bakeoff = (
-                bakeoff
-                if bakeoff is not None
-                else os.getenv("SCRIBE_ENABLE_MEME_BAKEOFF", "false").lower() == "true"
-            )
-
-            if output:
-                # Use specified output path
-                meme_result = generate_meeting_meme(
-                    transcript_file,
-                    output_dir=output.parent if output.parent != Path(".") else None,
-                    api_key=None,  # Let provider system choose the right key
-                    config=meme_config,
-                    show_reasoning=show_reasoning,
-                    provider_name=provider,
-                    enable_bakeoff=enable_bakeoff,
-                )
-                if meme_result:
-                    meme_path = (
-                        meme_result["final_path"] if isinstance(meme_result, dict) else meme_result
-                    )
-                    if output != meme_path:
-                        # Rename to desired output name
-                        import shutil
-
-                        shutil.move(str(meme_path), str(output))
-                        meme_path = output
-                else:
-                    meme_path = None
-            else:
-                # Use default output location
-                meme_result = generate_meeting_meme(
-                    transcript_file,
-                    api_key=None,  # Let provider system choose the right key
-                    config=meme_config,
-                    show_reasoning=show_reasoning,
-                    provider_name=provider,
-                    enable_bakeoff=enable_bakeoff,
-                )
-                meme_path = (
-                    meme_result["final_path"]
-                    if (meme_result and isinstance(meme_result, dict))
-                    else meme_result
-                )
-
-        console.print()
-
-        if not meme_path:
-            console.print("[bold yellow]Warning:[/bold yellow] Failed to generate meme")
-            console.print("[dim]Check the configured concept and image providers[/dim]")
-            raise typer.Exit(1)
-
-        # Extract attempts info
-        attempts = meme_result.get("attempts", []) if isinstance(meme_result, dict) else []
-
-        # Display results
-        console.print()
-        from scribe.utils.theme import file_link
-
-        console.print(file_link("Meme:", str(meme_path)))
-
-        # Show all attempts if multiple were generated
-        if len(attempts) > 1:
-            console.print(f"\n[{ScribeTheme.ACCENT}]All Attempts:[/{ScribeTheme.ACCENT}]")
-            for attempt in attempts:
-                score_str = f"{attempt['score']:.1f}/10" if attempt["score"] is not None else "N/A"
-                attempt_path = attempt["path"]
-                console.print(
-                    f"  Attempt {attempt['attempt']} (score: {score_str}): [link={file_uri(attempt_path)}]{attempt_path}[/link]"
-                )
-        console.print()
-
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        exit_on_cli_error(e)
+    run_meme_command(
+        transcript_file,
+        output=output,
+        spice=spice,
+        show_reasoning=show_reasoning,
+        provider=provider,
+        bakeoff=bakeoff,
+        deps=ExtrasCommandDeps(
+            console=console,
+            show_banner=_show_command_banner,
+            config_factory=ScribeConfig,
+            generate_transcript_joke=generate_transcript_joke,
+            exit_on_cli_error=exit_on_cli_error,
+        ),
+    )
 
 
 @app.command()
@@ -3482,112 +2753,34 @@ def notes(
       scribe notes transcript.txt --provider openai
       scribe notes transcript.txt --compare openai,ollama --judge openai
     """
-    try:
-        # Validate file is a text file
-        if not is_supported_transcript_file(transcript_file):
-            console.print(
-                "[bold red]Error:[/bold red] File must be a text file (.txt, .md, or .docx transcript)"
-            )
-            raise typer.Exit(1)
+    from scribe.cli.extras_cmd import ExtrasCommandDeps, run_notes_command
 
-        config = ScribeConfig()
-
-        # Display header
-        _show_command_banner(console)
-        panel_lines = [f"[white]{transcript_file.name}[/white]"]
-        panel_lines.append("[dim]notes | compare[/dim]" if compare else "[dim]notes[/dim]")
-
-        console.print(Panel.fit("\n".join(panel_lines), border_style="cyan", padding=(0, 1)))
-        console.print()
-
-        # Comparison / eval mode: score providers side by side and return.
-        if compare:
-            _run_notes_comparison(transcript_file, compare, judge)
-            return
-
-        # Generate notes with progress
-        from scribe.utils.notes_generator import NotesGenerator
-
-        notes_model = model or config.notes_model
-        notes_generator = NotesGenerator(
-            api_key=None,  # Let provider factory get the right key
-            model=notes_model,
-            provider_name=provider,
-        )
-
-        with notes_progress(console) as report_phase:
-            notes_path = notes_generator.generate_notes(
-                transcript_file,
-                output,
-                progress_callback=report_phase,
-                evidence=evidence,
-            )
-
-        console.print()
-
-        abs_path = notes_path.absolute()
-        console.print(f"[bold cyan]Notes:[/bold cyan] [link={file_uri(abs_path)}]{abs_path}[/link]")
-        console.print()
-
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        exit_on_cli_error(e)
+    run_notes_command(
+        transcript_file,
+        output=output,
+        model=model,
+        provider=provider,
+        compare=compare,
+        judge=judge,
+        evidence=evidence,
+        deps=ExtrasCommandDeps(
+            console=console,
+            show_banner=_show_command_banner,
+            config_factory=ScribeConfig,
+            generate_transcript_joke=generate_transcript_joke,
+            exit_on_cli_error=exit_on_cli_error,
+        ),
+        comparison_runner=_run_notes_comparison,
+    )
 
 
 def _run_notes_comparison(
     transcript_file: Path, providers_arg: str | None, judge_arg: str | None
 ) -> None:
     """Shared comparison runner for `scribe compare` and `scribe notes --compare`."""
-    from rich.progress import Progress, SpinnerColumn, TextColumn
+    from scribe.cli.extras_cmd import run_notes_comparison
 
-    from scribe.utils.notes_eval import (
-        detect_availability,
-        format_scorecard,
-        resolve_compare_plan,
-        run_notes_eval,
-        summarize_verdict,
-    )
-    from scribe.utils.transcript_loader import load_transcript_text
-
-    avail = detect_availability()
-    specs, judge = resolve_compare_plan(providers_arg, judge_arg, avail)
-    if not specs:
-        console.print(
-            "[bold red]Error:[/bold red] nothing to compare - no cloud API keys and "
-            "no local Ollama models found."
-        )
-        console.print(
-            f"[dim]Pull a local model (e.g. `ollama pull {DEFAULT_OLLAMA_MODEL}`) or set an API key.[/dim]"
-        )
-        raise typer.Exit(1)
-
-    transcript_text = load_transcript_text(transcript_file)
-    if judge:
-        plan_suffix = f"   judge={judge}"
-    else:
-        plan_suffix = "   (shape only; factual quality not assessed)"
-    plan = ", ".join(specs) + plan_suffix
-    console.print(f"[dim]comparing:[/dim] {plan}")
-    console.print()
-
-    with Progress(
-        SpinnerColumn(), TextColumn("[cyan]{task.description}"), console=console, transient=True
-    ) as progress:
-        progress.add_task("Scoring providers...", total=None)
-        results = run_notes_eval(transcript_text, specs, judge_spec=judge)
-
-    console.print(format_scorecard(results))
-    console.print()
-
-    verdict = summarize_verdict(results)
-    if verdict:
-        console.print(f"[bold cyan]->[/bold cyan] {verdict}")
-        console.print()
-
-    for r in results:
-        if not r.ok:
-            console.print(f"[yellow]{r.spec} failed:[/yellow] {r.error}")
+    run_notes_comparison(transcript_file, providers_arg, judge_arg, console=console)
 
 
 @app.command()
@@ -3622,29 +2815,21 @@ def compare(
         scribe compare meeting.md all             # everything you have keys/models for
         scribe compare meeting.md openai,ollama:gemma4:26b --judge openai
     """
-    try:
-        if not is_supported_transcript_file(transcript_file):
-            console.print(
-                "[bold red]Error:[/bold red] File must be a text file (.txt, .md, or .docx)"
-            )
-            raise typer.Exit(1)
+    from scribe.cli.extras_cmd import ExtrasCommandDeps, run_compare_command
 
-        _show_command_banner(console)
-        console.print(
-            Panel.fit(
-                f"[white]{transcript_file.name}[/white]\n[dim]compare[/dim]",
-                border_style="cyan",
-                padding=(0, 1),
-            )
-        )
-        console.print()
-
-        _run_notes_comparison(transcript_file, providers, judge)
-
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        exit_on_cli_error(e)
+    run_compare_command(
+        transcript_file,
+        providers=providers,
+        judge=judge,
+        deps=ExtrasCommandDeps(
+            console=console,
+            show_banner=_show_command_banner,
+            config_factory=ScribeConfig,
+            generate_transcript_joke=generate_transcript_joke,
+            exit_on_cli_error=exit_on_cli_error,
+        ),
+        comparison_runner=_run_notes_comparison,
+    )
 
 
 @app.command()
@@ -3817,6 +3002,8 @@ def clean(
             analyze_only,
             trim_to,
         )
+    except typer.Exit:
+        raise
     except ScribeError as error:
         exit_on_cli_error(error, log_unexpected=False)
     except (FileNotFoundError, RuntimeError) as error:
@@ -3913,51 +3100,9 @@ def vocab_command(
     misrecognitions to the canonical form. Use one with `--vocab <name>` on
     transcribe/url/batch. User vocabulary follows XDG data paths on Linux.
     """
-    from scribe.utils.theme import ScribeTheme
-    from scribe.utils.vocabulary import CustomVocabulary, _bundled_glossary_dir
+    from scribe.cli.extras_cmd import run_vocab_command
 
-    if name:
-        try:
-            vocab = CustomVocabulary.load(name)
-        except FileNotFoundError as e:
-            console.print(f"[{ScribeTheme.ERROR}]{e}[/{ScribeTheme.ERROR}]")
-            raise typer.Exit(1)
-        console.print(
-            f"[bold {ScribeTheme.PRIMARY_BRIGHT}]{name}[/bold {ScribeTheme.PRIMARY_BRIGHT}] "
-            f"[{ScribeTheme.TEXT_MUTED}]{len(vocab)} terms, "
-            f"{len(vocab.aliases)} with aliases[/{ScribeTheme.TEXT_MUTED}]"
-        )
-        for term in vocab.words:
-            variants = vocab.aliases.get(term)
-            if variants:
-                console.print(
-                    f"  [{ScribeTheme.TEXT_PRIMARY}]{term}[/{ScribeTheme.TEXT_PRIMARY}] "
-                    f"[{ScribeTheme.TEXT_MUTED}]<- {', '.join(variants)}[/{ScribeTheme.TEXT_MUTED}]"
-                )
-            else:
-                console.print(f"  [{ScribeTheme.TEXT_PRIMARY}]{term}[/{ScribeTheme.TEXT_PRIMARY}]")
-        return
-
-    console.print(f"[bold {ScribeTheme.SECONDARY}]glossaries[/bold {ScribeTheme.SECONDARY}]")
-    found = False
-    from scribe.paths import vocabulary_dirs
-
-    sources = [("user", root) for root in vocabulary_dirs()]
-    sources.append(("bundled", _bundled_glossary_dir()))
-    for label, root in sources:
-        if not root.exists():
-            continue
-        for path in sorted(root.glob("*.txt")) + sorted(root.glob("*.json")):
-            found = True
-            console.print(
-                f"  [{ScribeTheme.PRIMARY}]{path.stem}[/{ScribeTheme.PRIMARY}] "
-                f"[{ScribeTheme.TEXT_MUTED}]({label})[/{ScribeTheme.TEXT_MUTED}]"
-            )
-    if not found:
-        console.print(
-            f"  [{ScribeTheme.TEXT_MUTED}]none; add .txt/.json files under "
-            f"{vocabulary_dirs()[0]}/[/{ScribeTheme.TEXT_MUTED}]"
-        )
+    run_vocab_command(name, console=console)
 
 
 @app.command(name="listen")
