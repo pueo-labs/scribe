@@ -1731,7 +1731,7 @@ def record(
 
             # Convert audio to optimal format based on transcription method
             if chosen_method == "local":
-                if transcriber._uses_bounded_faster_whisper():
+                if transcriber._uses_bounded_faster_whisper() is True:
                     audio_file = recording_path
                     console.print()
                     console.print(
