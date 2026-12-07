@@ -1731,28 +1731,34 @@ def record(
 
             # Convert audio to optimal format based on transcription method
             if chosen_method == "local":
-                # Local GPU transcription requires 16kHz mono WAV with normalized audio
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-
-                    # Convert with timeout protection (won't hang indefinitely)
-                    # Uses dynaudnorm for proper audio normalization
-                    audio_file = converter.convert_to_wav(
-                        recording_path,
-                        output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
-                    )
-
+                if transcriber._uses_bounded_faster_whisper():
+                    audio_file = recording_path
                     console.print()
-                    console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
-                except ProcessError as e:
                     console.print(
-                        "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
+                        "[cyan]Transcribing locally (bounded raw PyAV front end)...[/cyan]"
                     )
-                    raise TranscriptionError(f"Recording conversion failed: {e}") from e
-                except Exception as e:
-                    raise TranscriptionError(f"Recording conversion failed: {e}") from e
+                else:
+                    # Non-max local transcription uses a uniform 16kHz mono WAV front end.
+                    try:
+                        from scribe.core.converter import Converter
+
+                        converter = Converter()
+
+                        audio_file = converter.convert_to_wav(
+                            recording_path,
+                            output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
+                            normalize=config.audio_frontend != "raw",
+                        )
+
+                        console.print()
+                        console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
+                    except ProcessError as e:
+                        console.print(
+                            "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
+                        )
+                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
+                    except Exception as e:
+                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
             elif chosen_method == "openai":
                 # OpenAI API accepts multiple formats but has 25MB limit
                 try:

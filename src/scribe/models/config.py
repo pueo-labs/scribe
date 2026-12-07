@@ -14,6 +14,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 from scribe.exceptions import ValidationError
 from scribe.models.options import (
+    AudioFrontend,
     FileQuality,
     LocalComputeType,
     ModelSize,
@@ -155,6 +156,15 @@ class ScribeConfig(BaseSettings):
     verification_model: ModelSize | None = Field(
         default=None,
         description="Cached local review checkpoint; unset chooses turbo, or full large-v3 for a turbo primary.",
+    )
+
+    audio_frontend: AudioFrontend = Field(
+        default="conditioned",
+        description=(
+            "Local non-max audio front end: conditioned (two-pass loudnorm + acompressor + "
+            "alimiter) or raw (16 kHz mono PCM decode/resample with no dynamic filters). "
+            "max always uses the raw streamed PyAV front end. Env: SCRIBE_AUDIO_FRONTEND."
+        ),
     )
 
     default_language: str | None = Field(

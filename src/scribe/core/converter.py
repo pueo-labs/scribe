@@ -39,6 +39,15 @@ from scribe.utils.terminal_ui import get_terminal_ui_config
 
 logger = get_logger(__name__)
 
+# Explicit audio front-end provenance identities recorded on transcripts (issue #111).
+FRONTEND_PYAV_RAW = "pyav:decode-mono-16k:filter=none"
+FRONTEND_FFMPEG_CONDITIONED = "ffmpeg:pcm_s16le-mono-16k:filter=loudnorm+acompressor+alimiter"
+FRONTEND_FFMPEG_RAW = "ffmpeg:pcm_s16le-mono-16k:filter=none"
+FRONTEND_OPENAI_DIRECT = "openai:direct-upload:filter=none"
+FRONTEND_OPENAI_MP3 = "ffmpeg:mp3-48k:filter=none"
+FRONTEND_OPENAI_CHUNKED = "pydub+ffmpeg:mp3-48k-mono-16k:filter=normalize"
+FRONTEND_OPENROUTER_CHUNKED = "pydub+ffmpeg:mp3-48k-mono-16k:filter=normalize"
+
 
 def _show_rich_progress(requested: bool = True) -> bool:
     """Only animate where the shared terminal policy says rendering is safe."""
@@ -257,6 +266,36 @@ class Converter:
             str(output_file),
         ]
 
+    def _build_raw_conversion_command(
+        self,
+        input_file: Path,
+        output_file: Path,
+        sample_rate: int,
+        channels: int,
+    ) -> list[str]:
+        """Build ffmpeg command for raw decode/downmix/resample with no dynamic filters."""
+        return [
+            str(self.ffmpeg_path),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-threads",
+            "0",
+            "-y",
+            "-i",
+            str(input_file),
+            "-vn",
+            "-map",
+            "0:a:0?",
+            "-ac",
+            str(channels),
+            "-ar",
+            str(sample_rate),
+            "-c:a",
+            "pcm_s16le",
+            str(output_file),
+        ]
+
     def _execute_conversion_with_progress(
         self,
         command: list[str],
@@ -364,20 +403,24 @@ class Converter:
         channels: int = 1,
         show_progress: bool = True,
         progress_callback: Callable[[float], None] | None = None,
+        *,
+        normalize: bool = True,
     ) -> Path:
         """
-        Convert audio/video to optimized WAV for transcription.
+        Convert audio/video to 16 kHz mono PCM WAV for transcription.
 
-        Creates a 16kHz mono PCM WAV file optimized for Whisper models with
-        two-pass loudness normalization for maximum quality.
+        When ``normalize=True`` (the conditioned front end), applies two-pass
+        loudnorm, acompressor, and alimiter. When ``normalize=False`` (the raw
+        front end), decodes, downmixes, and resamples with no dynamic filters.
 
         Args:
-            input_file: Path to input file (MP4, MP3, etc.)
+            input_file: Path to input file (MP4, MP3, WAV, etc.)
             output_file: Optional output path (auto-generated if None)
             sample_rate: Target sample rate (default: 16000 Hz)
             channels: Number of channels (default: 1 for mono)
             show_progress: Show progress indicators
             progress_callback: Optional callback for progress updates
+            normalize: Whether to apply two-pass loudnorm + compressor + limiter
 
         Returns:
             Path to converted WAV file
@@ -400,7 +443,11 @@ class Converter:
                 else input_file.with_name(f"{input_file.stem}_16k_mono.wav")
             )
 
-        logger.info(f"Converting {input_file.name} to 16kHz mono WAV...")
+        logger.info(
+            "Converting %s to 16kHz mono WAV (%s)...",
+            input_file.name,
+            "conditioned" if normalize else "raw",
+        )
 
         # Get duration for progress estimation
         duration = get_audio_duration(input_file)
@@ -411,15 +458,17 @@ class Converter:
 
         staged_output: Path | None = None
         try:
-            # Pass 1: Analyze audio for optimal normalization
-            loudness_params = self._analyze_audio_loudness(
-                input_file, duration, show_progress, progress_callback
-            )
+            loudness_params: dict[str, str] | None = None
+            if normalize:
+                # Pass 1: Analyze audio for optimal normalization
+                loudness_params = self._analyze_audio_loudness(
+                    input_file, duration, show_progress, progress_callback
+                )
 
-            # Pass 2: Apply normalization and convert
-            if show_progress:
-                console.print()
-            logger.info("Applying normalization and processing...")
+                # Pass 2: Apply normalization and convert
+                if show_progress:
+                    console.print()
+                logger.info("Applying normalization and processing...")
 
             fd, staged_name = tempfile.mkstemp(
                 prefix=f".{output_file.stem}.",
@@ -440,9 +489,14 @@ class Converter:
                     )
                 raise close_error
 
-            command = self._build_conversion_command(
-                input_file, staged_output, sample_rate, channels, loudness_params
-            )
+            if loudness_params is not None:
+                command = self._build_conversion_command(
+                    input_file, staged_output, sample_rate, channels, loudness_params
+                )
+            else:
+                command = self._build_raw_conversion_command(
+                    input_file, staged_output, sample_rate, channels
+                )
 
             self._execute_conversion_with_progress(
                 command, input_file, duration, show_progress, progress_callback
