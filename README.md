@@ -132,7 +132,7 @@ provider records are tracked in
 [issue #80](https://github.com/pueo-labs/scribe/issues/80), and Python 3.15
 wheel readiness is tracked in
 [issue #76](https://github.com/pueo-labs/scribe/issues/76). CI enforces Ruff,
-strict mypy, an 83 percent combined statement-and-branch coverage floor,
+strict mypy, an 85 percent combined statement-and-branch coverage floor,
 dependency and release-artifact audits, and native source checks.
 
 ## Responsible use, security, and license

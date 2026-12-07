@@ -15,6 +15,12 @@ milestones that predate this repository's Git history.
 - Prevented `scribe meme`, `scribe notes`, `scribe compare`, and `scribe clean`
   from reporting expected `typer.Exit` exits (such as unsupported file
   extensions or unavailable comparison providers) as unexpected CLI crashes.
+- Fixed a Windows race condition in `place_transcript_in_output_dir` where
+  concurrent runs archiving into a newly created output directory could trigger
+  a false path-escape error due to pre-`mkdir` vs post-`mkdir` path resolution.
+- Enforced the compressed MP3 size guard in `scribe batch --method openai` so
+  oversized compressed files fail locally instead of uploading past the API
+  limit.
 
 ### Changed
 
@@ -28,6 +34,15 @@ milestones that predate this repository's Git history.
   cross-platform launch, crash-sentinel cleanup, and terminal stop listeners
   out of `src/scribe/core/recorder.py` into `src/scribe/core/obs_lifecycle.py`
   with deterministic fault-injection tests.
+- Extracted `scribe transcribe`, `scribe url`, and `scribe batch` out of
+  `src/scribe/cli/main.py` into `src/scribe/cli/transcribe_cmd.py`, and
+  extracted OBS WebSocket discovery/startup proof and live recording monitoring
+  out of `src/scribe/core/recorder.py` into `src/scribe/core/obs_websocket.py`
+  and `src/scribe/core/obs_monitor.py` with deterministic fault-injection tests
+  for CLI pipelines, OBS monitoring, providers, and voice status projection.
+- Raised the enforced combined statement-and-branch coverage floor from 83
+  percent to 85 percent and updated `docs/ARCHITECTURE.md` to match the modular
+  CLI and recorder layout.
 
 ## [2.15.0] - 2026-12-07
 
