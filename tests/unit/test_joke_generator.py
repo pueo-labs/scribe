@@ -341,7 +341,7 @@ class TestHumorConfig:
         """Test default configuration values."""
         cfg = HumorConfig()
 
-        assert cfg.model == "gpt-6.1-sol"
+        assert cfg.model == "gpt-6.2-sol"
         assert cfg.min_words == 10
         assert cfg.max_words == 18
         assert cfg.reasoning_effort == "low"
@@ -351,10 +351,10 @@ class TestHumorConfig:
     def test_custom_config(self):
         """Test custom configuration values."""
         cfg = HumorConfig(
-            model="gpt-6.1-sol", min_words=5, max_words=10, api_key="test-key", spice_level=8
+            model="gpt-6.2-sol", min_words=5, max_words=10, api_key="test-key", spice_level=8
         )
 
-        assert cfg.model == "gpt-6.1-sol"
+        assert cfg.model == "gpt-6.2-sol"
         assert cfg.min_words == 5
         assert cfg.max_words == 10
         assert cfg.api_key == "test-key"

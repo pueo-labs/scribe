@@ -220,6 +220,7 @@ class SystemDiagnostics:
             self.check_gpu,
             self.check_gpu_memory,
             self.check_local_readiness,
+            self.check_acoustic_review_cache,
         ]
         if live:
             checks += [
@@ -284,6 +285,74 @@ class SystemDiagnostics:
             else None,
             fix_suggestion=readiness.transcribe_fix,
         )
+        self.results.append(result)
+        return result
+
+    def check_acoustic_review_cache(self) -> DiagnosticResult:
+        """Report whether the configured acoustic review verifier model is cached locally."""
+        from scribe.models.config import ScribeConfig
+        from scribe.utils.model_selection import (
+            resolve_local_model,
+            resolve_verification,
+            resolve_verifier_model,
+        )
+        from scribe.utils.review_checkpoint import verifier_cache_status
+
+        try:
+            config = ScribeConfig()
+        except Exception as exc:
+            result = DiagnosticResult(
+                name="Acoustic Review",
+                status="warn",
+                message="Could not inspect configured acoustic review policy",
+                details=str(exc),
+            )
+            self.results.append(result)
+            return result
+
+        effective_model, _ = resolve_local_model(
+            config.default_model,
+            config.model_fields_set,
+            config.transcription_quality,
+        )
+        verification = resolve_verification(
+            config.transcription_quality,
+            config.transcription_verification,
+        )
+        verifier = resolve_verifier_model(effective_model, config.verification_model)
+
+        if verification == "off":
+            result = DiagnosticResult(
+                name="Acoustic Review",
+                status="pass",
+                message="Off (one-pass local transcription configured)",
+            )
+            self.results.append(result)
+            return result
+
+        cache_status = verifier_cache_status(verifier)
+        if cache_status.cached:
+            result = DiagnosticResult(
+                name="Acoustic Review",
+                status="pass",
+                message=f"{verifier} cached locally ({verification})",
+            )
+        else:
+            consequence = (
+                f"default {config.transcription_quality} transcriptions will be partial"
+                if verification == "required"
+                else "best-effort acoustic review will be skipped"
+            )
+            result = DiagnosticResult(
+                name="Acoustic Review",
+                status="warn",
+                message=f"{verifier} not cached; {consequence}",
+                details=cache_status.reason,
+                fix_suggestion=(
+                    f"Cache it in Scribe's Python environment: {cache_status.populate_command} "
+                    "(or use --quality accurate / --verification off for one-pass output)"
+                ),
+            )
         self.results.append(result)
         return result
 

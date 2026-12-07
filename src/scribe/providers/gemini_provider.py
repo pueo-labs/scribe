@@ -2,9 +2,10 @@
 Google Gemini provider implementation.
 
 Current text default is ``gemini-3.8-flash``. Pro roles use ``gemini-4-carbon``.
-``gemini-4-argon`` is the efficient Gemini 4 model, and the budget model is
-``gemini-3.5-flash-lite``. Image generation defaults to
-``gemini-nano-banana-2.1``. Retired ids fail with the replacement name.
+``gemini-4-argon`` is deprecated and routes to ``gemini-4-carbon`` starting
+2026-12-15; the budget model is ``gemini-3.5-flash-lite``. Image generation
+defaults to ``gemini-nano-banana-2.1``. Retired ids fail with the replacement
+name.
 """
 
 from __future__ import annotations

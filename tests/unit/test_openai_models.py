@@ -58,7 +58,16 @@ def test_retired_text_model_names_the_current_quality_model():
 
 def test_image_default_is_the_current_detailed_model():
     assert IMAGE_MODEL == "gpt-image-2.6-sunburst"
-    assert CHAT_MODEL == "gpt-6.1-sol"
+    assert CHAT_MODEL == "gpt-6.2-sol"
+
+
+def test_gpt5_scheduled_shutdown_points_to_gpt62_sol():
+    notice = ensure_usable("gpt-5", today=date(2026, 12, 6))
+    assert notice is not None
+    assert notice.retired is False
+    assert notice.replacement == CHAT_MODEL
+    with pytest.raises(RetiredModelError, match=r"gpt-6\.2-sol"):
+        ensure_usable("gpt-5", today=date(2026, 12, 11))
 
 
 def test_deprecated_image_override_remains_usable_until_shutdown():
@@ -116,6 +125,8 @@ def test_openai_ids_are_not_forwarded_to_another_provider():
     assert catalog_model_or_none("gpt-4-turbo") is None
     assert catalog_model_or_none("gpt-4o") is None
     assert catalog_model_or_none("gpt-5.6-sol") is None
+    assert catalog_model_or_none("gpt-6.1-sol") is None
+    assert catalog_model_or_none("gpt-6.2-astra") is None
     assert catalog_model_or_none(VISION_MODEL) is None
     assert catalog_model_or_none(CHAT_MODEL) is None
     assert catalog_model_or_none(QUALITY_MODEL) is None

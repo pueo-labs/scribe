@@ -12,6 +12,7 @@ from scribe.models.transcription_review import AcousticPass, ReviewReceipt
 from scribe.utils.logging import get_logger
 from scribe.utils.model_selection import resolve_verification, resolve_verifier_model
 from scribe.utils.review_audio import source_hash
+from scribe.utils.review_checkpoint import is_missing_cache_error, verifier_populate_command
 from scribe.utils.transcript_review import compare_passes, primary_flags, publish_review
 
 logger = get_logger(__name__)
@@ -150,11 +151,21 @@ def complete_review(
         receipt.status = "partial"
         receipt.requires_review = True
         receipt.source_retention = "required_for_review"
-        receipt.error = (
-            f"Local review incomplete ({type(error).__name__}: {error}). Primary and source retained. "
-            "The verifier must already be cached; no download or cloud fallback was attempted. "
-            "Use --quality accurate or --verification off for deliberate one-pass output."
-        )
+        if is_missing_cache_error(error):
+            populate_cmd = verifier_populate_command(verifier)
+            receipt.error = (
+                f"Local acoustic review skipped: verifier model '{verifier}' is not cached locally "
+                "(no download or cloud fallback was attempted). "
+                "Primary transcript and source audio retained. "
+                f"Cache it in Scribe's Python environment with: {populate_cmd} "
+                "(or use --quality accurate or --verification off for deliberate one-pass output)."
+            )
+        else:
+            receipt.error = (
+                f"Local review incomplete ({type(error).__name__}: {error}). Primary and source retained. "
+                "The verifier must already be cached; no download or cloud fallback was attempted. "
+                "Use --quality accurate or --verification off for deliberate one-pass output."
+            )
         receipt.elapsed_seconds = time.monotonic() - started
         try:
             if folder.is_dir():

@@ -142,18 +142,26 @@ def run_wizard(console: Console | None = None, *, force: bool = False) -> Path:
         "Agreement is not proof of accuracy; listen to the source audio.[/dim]"
     )
 
-    # Defensive: non-interactive runs should not hang on Prompts/Confirms.
-    # Use defaults and write a minimal usable config (or refuse unless --force + explicit).
-    if not sys.stdin.isatty() and not force:
-        if config_read_path(CONFIG_PATH).is_file():
+    # Defensive: non-interactive runs must never block or abort on Prompts/Confirms.
+    # Leave existing config untouched unless --force is passed, and always write safe defaults.
+    if not sys.stdin.isatty():
+        if config_read_path(CONFIG_PATH).is_file() and not force:
             console.print(
-                "[dim]Non-interactive and config exists; leaving as-is (use --force to overwrite).[/dim]"
+                "[dim]Non-interactive terminal detected and config exists; leaving as-is. "
+                "Use `scribe init --force` to overwrite with safe defaults, or re-run in an "
+                "interactive terminal for the full wizard.[/dim]"
             )
             return config_read_path(CONFIG_PATH)
         console.print("[yellow]Non-interactive terminal detected.[/yellow]")
-        console.print(
-            "[dim]Writing safe defaults. Re-run interactively or with `scribe init --force` for full wizard.[/dim]"
-        )
+        if force and config_read_path(CONFIG_PATH).is_file():
+            console.print(
+                "[dim]Overwriting config with safe defaults. Re-run in an interactive terminal "
+                "for the full wizard.[/dim]"
+            )
+        else:
+            console.print(
+                "[dim]Writing safe defaults. Re-run in an interactive terminal for the full wizard.[/dim]"
+            )
         safe_defaults: dict[str, Any] = {
             "output": {"folder": _default_output_folder()},
             "transcription": {

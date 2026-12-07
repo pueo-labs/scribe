@@ -1,7 +1,7 @@
 """OpenAI model ids Scribe will send, and the shutdown dates that constrain them.
 
 Dates were checked against https://developers.openai.com/api/docs/deprecations
-on 2026-11-14. A scheduled id stays available as an explicit override until its
+on 2026-12-06. A scheduled id stays available as an explicit override until its
 shutdown date. A retired id is refused. Local Whisper is unaffected.
 
 ``gpt-transcribe`` is the file-transcription default. It does not return
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 TRANSCRIBE_MODEL = "gpt-transcribe"
 VISION_MODEL = "gpt-6-luna"
-CHAT_MODEL = "gpt-6.1-sol"
+CHAT_MODEL = "gpt-6.2-sol"
 QUALITY_MODEL = "gpt-6.1-terra"
 IMAGE_MODEL = "gpt-image-2.6-sunburst"
 
@@ -50,6 +50,8 @@ FACTORY_IGNORED_MODELS = frozenset(
         "gpt-6-luna",
         "gpt-6.1-sol",
         "gpt-6.1-terra",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
         "gpt-image-1",
         "gpt-image-2",
         "gpt-image-2-2026-04-21",
@@ -64,6 +66,18 @@ FACTORY_IGNORED_MODELS = frozenset(
 _FILE_TRANSCRIPTION_MODELS = frozenset({"gpt-transcribe", "gpt-live-transcribe"})
 
 _SCHEDULED: dict[str, tuple[date, str]] = {
+    "gpt-5": (date(2026, 12, 11), CHAT_MODEL),
+    "gpt-5-2025-08-07": (date(2026, 12, 11), CHAT_MODEL),
+    "gpt-5-mini": (date(2026, 12, 11), QUALITY_MODEL),
+    "gpt-5-mini-2025-08-07": (date(2026, 12, 11), QUALITY_MODEL),
+    "gpt-5-nano": (date(2026, 12, 11), VISION_MODEL),
+    "gpt-5-nano-2025-08-07": (date(2026, 12, 11), VISION_MODEL),
+    "gpt-5-pro": (date(2026, 12, 11), CHAT_MODEL),
+    "gpt-5-pro-2025-10-06": (date(2026, 12, 11), CHAT_MODEL),
+    "o3": (date(2026, 12, 11), CHAT_MODEL),
+    "o3-2025-04-16": (date(2026, 12, 11), CHAT_MODEL),
+    "o3-pro": (date(2026, 12, 11), CHAT_MODEL),
+    "o3-pro-2025-06-10": (date(2026, 12, 11), CHAT_MODEL),
     "gpt-4o": (date(2027, 1, 14), VISION_MODEL),
     "gpt-4o-2024-08-06": (date(2027, 1, 14), VISION_MODEL),
     "gpt-4o-2024-11-20": (date(2027, 1, 14), VISION_MODEL),

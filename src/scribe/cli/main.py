@@ -83,6 +83,19 @@ def _validate_openrouter_max_spend(value: float | None) -> float | None:
     return value
 
 
+def _validate_output_format(value: str | None) -> str | None:
+    """Reject unknown --format names up front before any audio work starts."""
+    if value is None:
+        return None
+    from scribe.utils.transcript_writers import validate_output_formats
+
+    try:
+        validate_output_formats(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    return value
+
+
 def _load_transcription_config(openrouter_max_spend: float | None) -> ScribeConfigType:
     """Load validated configuration with an optional per-run spend override."""
     if openrouter_max_spend is None:
@@ -172,7 +185,7 @@ def _write_structured_outputs(
     config: ScribeConfigType,
     format_override: str | None,
     session: TranscriptionSessionType | None = None,
-) -> None:
+) -> list[tuple[str, Path]]:
     """Write each format independently and record failures alongside saved artifacts."""
     from scribe.models.transcript import Transcript
     from scribe.utils.transcript_writers import write_formats
@@ -181,6 +194,7 @@ def _write_structured_outputs(
     raw = format_override if format_override is not None else config.output_formats
     formats = dict.fromkeys(item.strip().lower() for item in str(raw).split(","))
     transcript = transcriber.last_transcript
+    written: list[tuple[str, Path]] = []
     for fmt in formats:
         if fmt in {"", "txt"}:
             continue
@@ -193,14 +207,48 @@ def _write_structured_outputs(
             paths = write_formats(transcript, transcript_path, [fmt])
             if not paths:
                 raise ValueError("unknown format, choose json, vtt, srt or md")
-            if session is not None:
-                for path in paths:
+            for path in paths:
+                written.append((fmt, path))
+                if session is not None:
                     session.add_file(path, fmt)
         except (OSError, TypeError, ValueError, KeyError) as exc:
             reason = f"Could not write {fmt.upper()} transcript: {exc}"
             logger.warning(reason)
             if session is not None:
                 session.artifact_errors.append(reason)
+    return written
+
+
+def _display_output_files(
+    transcript_path: Path | None,
+    *,
+    docx_path: Path | None,
+    structured_outputs: list[tuple[str, Path]],
+    notes_path: Path | None,
+    meme_path: Path | None,
+) -> None:
+    """Print every saved transcript, document, structured output, notes, and meme file."""
+    from scribe.utils.transcript_writers import STRUCTURED_FORMAT_LABELS
+
+    rows: list[tuple[str, Path]] = []
+    if transcript_path:
+        rows.append(("Transcript", transcript_path))
+    if docx_path:
+        rows.append(("Document", docx_path))
+    for fmt, path in structured_outputs:
+        label = STRUCTURED_FORMAT_LABELS.get(fmt, fmt.upper())
+        rows.append((label, path))
+    if notes_path:
+        rows.append(("Notes", notes_path))
+    if meme_path:
+        rows.append(("Meme", meme_path))
+
+    for label, path in rows:
+        padded = f"{label}:".ljust(11)
+        console.print(
+            f"  [green]-[/green] [white]{padded}[/white] [link={file_uri(path)}]{path}[/link]",
+            soft_wrap=True,
+        )
 
 
 def _show_command_banner(console: Any) -> None:
@@ -575,6 +623,7 @@ def transcribe_command(
     output_format: str | None = typer.Option(
         None,
         "--format",
+        callback=_validate_output_format,
         help="Structured outputs alongside the .txt: json,vtt,srt,md (default: json)",
     ),
     diarize: bool | None = typer.Option(
@@ -889,7 +938,9 @@ def transcribe_command(
         )
 
         # Write structured outputs (JSON/VTT/SRT/Markdown) alongside the .txt.
-        _write_structured_outputs(transcriber, transcript_path, config, output_format, session)
+        structured_outputs = _write_structured_outputs(
+            transcriber, transcript_path, config, output_format, session
+        )
 
         # Phase 3: Finishing (85-100%)
         unified_progress.update_phase("finishing", 0.0, "Creating DOCX")
@@ -1021,25 +1072,13 @@ def transcribe_command(
         console.print()
 
         # Show files with clickable links (works in Windows Terminal, iTerm2, VS Code terminal, etc.)
-        if transcript_path:
-            console.print(
-                f"  [green]-[/green] [white]Transcript:[/white] [link={file_uri(transcript_path)}]{transcript_path}[/link]"
-            )
-
-        if not no_docx and session.docx_file:
-            console.print(
-                f"  [green]-[/green] [white]Document:[/white]   [link={file_uri(session.docx_file)}]{session.docx_file}[/link]"
-            )
-
-        if notes_path:
-            console.print(
-                f"  [green]-[/green] [white]Notes:[/white]      [link={file_uri(notes_path)}]{notes_path}[/link]"
-            )
-
-        if session.meme_file:
-            console.print(
-                f"  [green]-[/green] [white]Meme:[/white]       [link={file_uri(session.meme_file)}]{session.meme_file}[/link]"
-            )
+        _display_output_files(
+            transcript_path,
+            docx_path=session.docx_file if not no_docx else None,
+            structured_outputs=structured_outputs,
+            notes_path=notes_path,
+            meme_path=session.meme_file,
+        )
 
         console.print()
 
@@ -1160,6 +1199,7 @@ def url_command(
     output_format: str | None = typer.Option(
         None,
         "--format",
+        callback=_validate_output_format,
         help="Structured outputs alongside the .txt: json,vtt,srt,md (default: json)",
     ),
     diarize: bool | None = typer.Option(
@@ -1503,7 +1543,9 @@ def url_command(
         archive_pending = False
 
         # Write structured outputs (JSON/VTT/SRT/Markdown) alongside the .txt.
-        _write_structured_outputs(transcriber, transcript_path, config, output_format, session)
+        structured_outputs = _write_structured_outputs(
+            transcriber, transcript_path, config, output_format, session
+        )
 
         # Phase 3: Finishing (85-100%)
         unified_progress.update_phase("finishing", 0.0, "Creating DOCX")
@@ -1629,25 +1671,13 @@ def url_command(
         console.print("[bold cyan]Output Files:[/bold cyan]")
         console.print()
 
-        if transcript_path:
-            console.print(
-                f"  [green]-[/green] [white]Transcript:[/white] [link={file_uri(transcript_path)}]{transcript_path}[/link]"
-            )
-
-        if not no_docx and session.docx_file:
-            console.print(
-                f"  [green]-[/green] [white]Document:[/white]   [link={file_uri(session.docx_file)}]{session.docx_file}[/link]"
-            )
-
-        if notes_path:
-            console.print(
-                f"  [green]-[/green] [white]Notes:[/white]      [link={file_uri(notes_path)}]{notes_path}[/link]"
-            )
-
-        if session.meme_file:
-            console.print(
-                f"  [green]-[/green] [white]Meme:[/white]       [link={file_uri(session.meme_file)}]{session.meme_file}[/link]"
-            )
+        _display_output_files(
+            transcript_path,
+            docx_path=session.docx_file if not no_docx else None,
+            structured_outputs=structured_outputs,
+            notes_path=notes_path,
+            meme_path=session.meme_file,
+        )
 
         console.print()
 
@@ -2197,7 +2227,10 @@ def batch_transcribe(
         None, "--output-dir", "-o", help="Output directory (overrides configuration)"
     ),
     output_format: str | None = typer.Option(
-        None, "--format", help="Additional output formats: json,vtt,srt,md (comma-separated)"
+        None,
+        "--format",
+        callback=_validate_output_format,
+        help="Additional output formats: json,vtt,srt,md (comma-separated)",
     ),
     method: TranscriptionMethod = typer.Option(
         "auto",

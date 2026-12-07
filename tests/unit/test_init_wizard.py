@@ -106,6 +106,7 @@ def test_run_wizard_writes_expected_config(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(init_wizard, "_resolve_env_conflicts", Mock())
 
+    monkeypatch.setattr(init_wizard.sys.stdin, "isatty", lambda: True)
     with (
         patch(
             "scribe.cli.init.Prompt.ask",
@@ -171,6 +172,7 @@ def test_run_wizard_defaults_to_local_first_auto(
     monkeypatch.setattr(init_wizard, "_maybe_setup_voice", Mock())
 
     console = _console()
+    monkeypatch.setattr(init_wizard.sys.stdin, "isatty", lambda: True)
     with (
         patch("scribe.cli.init.Prompt.ask", side_effect=answer_with_default),
         patch("scribe.cli.init.Confirm.ask", side_effect=[False, False, False, False, False]),

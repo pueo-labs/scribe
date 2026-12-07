@@ -25,6 +25,27 @@ milestones that predate this repository's Git history.
   build).
 - Adopted the shared `AGENTS.md` working-agreement baseline and disabled CI run
   cancellation (`cancel-in-progress: false`).
+- Updated the OpenAI chat default to `gpt-6.2-sol` (checked 2026-12-06), added
+  December 11, 2026 shutdown notices for legacy `gpt-5`/`o3` ids, and updated
+  the `gemini-4-argon` deprecation note (`gemini-4-carbon` routing from
+  2026-12-15).
+
+### Fixed
+
+- `scribe doctor` and `scribe info` now report whether the configured local
+  acoustic review verifier checkpoint is cached and include the explicit
+  cache-population command; missing-verifier partial transcripts show a plain
+  explanation and populate command instead of raw `LocalEntryNotFoundError` text.
+- `scribe transcribe`, `scribe url`, and `scribe batch` validate `--format` up
+  front (exiting 2 before any audio or download work on unknown formats), and
+  `Output Files` now lists every written structured output (`JSON`, `VTT`,
+  `SRT`, `Markdown`) alongside `.txt` and `.docx`.
+- `scribe notes` no longer retries refused loopback connections (such as an
+  unstarted local Ollama server) and unwraps retry errors so final error lines
+  show the underlying cause rather than a raw `RetryError` repr.
+- `scribe init` without a TTY no longer suggests `scribe init --force` for the
+  interactive wizard; `--force` without a TTY cleanly overwrites with safe
+  defaults instead of aborting on EOF.
 
 ## [2.13.5] - 2026-12-02
 

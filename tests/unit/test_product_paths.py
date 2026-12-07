@@ -198,6 +198,7 @@ def test_explicit_wizard_save_keeps_unknown_legacy_toml_and_legacy_file(
         "_default_obs_settings",
         lambda: {"host": "localhost", "port": "4455", "password": ""},
     )
+    monkeypatch.setattr(init_wizard.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(init_wizard.Prompt, "ask", lambda _prompt, **kw: str(kw["default"]))
     monkeypatch.setattr(init_wizard.Confirm, "ask", lambda *_args, **_kw: False)
     result = init_wizard.run_wizard(Console(file=io.StringIO()), force=True)

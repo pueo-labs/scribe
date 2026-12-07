@@ -8,7 +8,7 @@ two services from importing each other.
 from scribe.providers.openai_models import CHAT_MODEL, IMAGE_MODEL, TRANSCRIBE_MODEL
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
 
-# Checked 2026-11-14 against the provider model pages.
+# Checked 2026-12-06 against the provider model pages.
 XAI_CHAT_MODEL = "grok-4.7"
 XAI_IMAGE_MODEL = "grok-imagine-image-2.0"
 ANTHROPIC_CHAT_MODEL = "claude-sonnet-5-5"
