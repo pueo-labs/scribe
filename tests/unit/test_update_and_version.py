@@ -290,7 +290,7 @@ def test_update_to_explicit_tag_runs_exact_uv_argv_without_network() -> None:
     )
 
 
-def test_update_non_uv_install_prints_guidance_and_changes_nothing() -> None:
+def test_update_non_uv_install_prints_guidance_exits_one_and_changes_nothing() -> None:
     runner = CliRunner()
     release = update_mod.ReleaseInfo(
         tag="v2.14.0",
@@ -312,8 +312,31 @@ def test_update_non_uv_install_prints_guidance_and_changes_nothing() -> None:
         patch.object(update_mod.subprocess, "run", run_mock),
     ):
         res_edit = runner.invoke(app, ["update", "--yes"])
-    assert res_edit.exit_code == 0
+    assert res_edit.exit_code == 1
     assert "git pull" in res_edit.output
+    run_mock.assert_not_called()
+
+    virtualenv = update_mod.InstallInfo(
+        version="2.14.0",
+        install_method="virtualenv",
+        source_ref=None,
+        python_version="3.14.10",
+        platform="Linux 6.12 (x86_64)",
+    )
+    with (
+        patch.object(update_mod, "detect_install_info", return_value=virtualenv),
+        patch.object(update_mod, "fetch_latest_release", return_value=release),
+        patch.object(update_mod.subprocess, "run", run_mock),
+    ):
+        res_venv = runner.invoke(app, ["update", "--yes"])
+        res_venv_to = runner.invoke(app, ["update", "--to", "v2.13.5", "--yes"])
+        res_venv_check = runner.invoke(app, ["update", "--check"])
+    assert res_venv.exit_code == 1
+    assert "virtualenv" in res_venv.output
+    assert res_venv_to.exit_code == 1
+    assert "v2.13.5" in res_venv_to.output
+    assert res_venv_check.exit_code == 0
+    assert "up to date" in res_venv_check.output.lower()
     run_mock.assert_not_called()
 
     unknown = update_mod.InstallInfo(
@@ -329,7 +352,7 @@ def test_update_non_uv_install_prints_guidance_and_changes_nothing() -> None:
         patch.object(update_mod.subprocess, "run", run_mock),
     ):
         res_unk = runner.invoke(app, ["update", "--yes"])
-    assert res_unk.exit_code == 0
+    assert res_unk.exit_code == 1
     assert "docs/DEPLOYMENT.md" in res_unk.output
     run_mock.assert_not_called()
 

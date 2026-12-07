@@ -54,6 +54,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # google-genai 3.7.0 constrains tenacity<9.2.0; unblock daily uv updates
+    # until google-genai accepts tenacity 9.2+.
+    ignore:
+      - dependency-name: "tenacity"
+        versions:
+          - ">= 9.2.0"
   - package-ecosystem: "gomod"
     directory: "/cmd/scribe-tray"
     schedule:

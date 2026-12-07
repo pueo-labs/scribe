@@ -599,6 +599,11 @@ class Transcriber:
                 )
                 raise
 
+            # Preserve a confirmed partial cloud transcript rather than masking it
+            # with an unexpected local fallback or a generic failure outcome.
+            if e.context.get("outcome") == "partial":
+                raise
+
             # Attempt fallback
             try:
                 transcript_path = self._attempt_fallback_transcription(
@@ -1022,11 +1027,23 @@ class Transcriber:
             initial_prompt = custom_vocabulary.to_prompt()
             logger.info(f"Using custom vocabulary with {len(custom_vocabulary)} terms")
 
-        transcript_path = transcriber.transcribe(
-            audio_path,
-            cleanup_temp=not self.config.keep_intermediate_files,
-            initial_prompt=initial_prompt,
-        )
+        try:
+            transcript_path = transcriber.transcribe(
+                audio_path,
+                cleanup_temp=not self.config.keep_intermediate_files,
+                initial_prompt=initial_prompt,
+            )
+        except TranscriptionError as exc:
+            self.last_transcript = transcriber.last_transcript
+            if session:
+                session.transcription_method = "openai"
+                session.model_used = self.config.openai_model
+                raw_partial = exc.context.get("partial_transcript")
+                if isinstance(raw_partial, str) and raw_partial not in {"", "none"}:
+                    partial_path = Path(raw_partial)
+                    if partial_path.exists():
+                        session.add_file(partial_path, "partial_transcript")
+            raise
         self.last_transcript = transcriber.last_transcript
 
         if session:

@@ -10,6 +10,25 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- `scribe update` and `scribe update --to` now exit with code 1 instead of 0
+  when invoked on a non-`uv tool` installation (virtualenv, editable checkout,
+  or unknown install), while keeping update instructions and leaving files
+  unchanged (#105).
+- OpenAI client-side chunked transcription now preserves confirmed chunk text
+  in a labeled `.partial.txt` file with missing time ranges, sets session
+  outcome to `partial`, exits 1, and stops early on authentication failures
+  instead of silently skipping failed chunks and reporting success (#106).
+- Balanced OpenAI chunk splitting in both Python and `scribe-audio-core` so
+  long recordings no longer produce 1 ms tail chunks, rejected `cap_ms < 2`,
+  capped silence-cut padding to half the minimum silence window, deduplicated
+  hard-cut boundary words when joining chunks, and switched `scribe-audio-core`
+  dBFS accumulation to `f64`/`u64` to prevent multi-dB drift on long audio
+  (#110).
+- Ignored `tenacity >= 9.2.0` in Dependabot `uv` updates while `google-genai`
+  constrains `tenacity < 9.2.0`, restoring daily `uv` dependency runs.
+
 ## [2.14.0] - 2026-12-06
 
 This minor release ships `scribe update` and expanded `scribe version` output,

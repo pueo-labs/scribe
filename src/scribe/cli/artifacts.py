@@ -203,6 +203,19 @@ def failure_message(error: BaseException) -> str:
     )
 
 
+def _is_partial_error(error: BaseException) -> bool:
+    """Return True when an exception represents a preserved partial transcription outcome."""
+    candidate: BaseException | None = error.__cause__ if isinstance(error, typer.Exit) else error
+    while candidate is not None:
+        if (
+            isinstance(candidate, TranscriptionError)
+            and candidate.context.get("outcome") == "partial"
+        ):
+            return True
+        candidate = candidate.__cause__
+    return False
+
+
 def persist_failed_session(
     session: TranscriptionSession | None,
     output_dir: Path | None,
@@ -211,14 +224,16 @@ def persist_failed_session(
     console: Console,
     logger: logging.Logger,
 ) -> Path | None:
-    """Persist a started failed session without masking the original command error."""
+    """Persist a started failed or partial session without masking the original command error."""
     if session is None or output_dir is None:
         return None
+    outcome: SessionOutcome = "partial" if _is_partial_error(error) else "failed"
+    label = "Partial summary" if outcome == "partial" else "Failure summary"
     try:
-        session.complete(success=False, error_message=failure_message(error))
+        session.complete(success=False, error_message=failure_message(error), outcome=outcome)
         summary_path = session.save_summary(output_dir)
     except Exception as persistence_error:
-        issue = f"Failure summary could not be saved: {failure_message(persistence_error)}"
+        issue = f"{label} could not be saved: {failure_message(persistence_error)}"
         with suppress(Exception):
             logger.warning(
                 "Could not persist failed session summary: %s", persistence_error, exc_info=True
@@ -228,11 +243,12 @@ def persist_failed_session(
         return None
 
     try:
-        console.print(f"Failure summary: {escape(str(summary_path))}", soft_wrap=True)
+        console.print(f"{label}: {escape(str(summary_path))}", soft_wrap=True)
     except Exception as notification_error:
         with suppress(Exception):
             logger.warning(
-                "Failure summary was saved to %s but could not be shown: %s",
+                "%s was saved to %s but could not be shown: %s",
+                label,
                 summary_path,
                 notification_error,
             )
