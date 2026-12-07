@@ -11,6 +11,10 @@ Status: Canonical documentation map for Scribe 2.14.1.
 **User Documentation**:
 - **README.md** - Documentation index and navigation
 - **CLI.md** - User workflows, current flags, exit behavior, and evidence
+- **RECORDING.md** - OBS setup, normal/emergency control paths, monitoring, and recovery
+- **ACOUSTIC_REVIEW.md** - `max` profile, verifier cache setup, language windows, and limits
+- **CLOUD_TRANSCRIPTION.md** - OpenAI and OpenRouter setup, spend guards, and partial output
+- **STORAGE.md** - Config precedence, XDG directories, legacy compatibility, and logs
 - **VOICE.md** - Resident voice setup, platform status, and recovery
 - **TROUBLESHOOTING.md** - Common issues and solutions
 - **API_REFERENCE.md** - Supported programmatic entry points and internal API status
