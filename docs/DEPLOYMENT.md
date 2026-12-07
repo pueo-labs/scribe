@@ -28,7 +28,7 @@ Not supported as product surfaces:
 Use a global uv tool install when you want `scribe` available from any folder:
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.1
 uv tool update-shell
 scribe init
 scribe info
@@ -97,7 +97,7 @@ is 3.14, which is inside Scribe's `>=3.11,<3.15` range.
 
 ```bash
 omarchy pkg add uv
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.1
 uv tool update-shell
 scribe init
 scribe doctor
@@ -137,7 +137,7 @@ this release was not demonstrated on Omarchy hardware.
 
 ```bash
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 scribe voice check
 scribe voice omarchy-install
 ```
@@ -198,13 +198,13 @@ Install tool extras from the Git repository, for example:
 
 ```bash
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
+  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
+  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 uv tool install --force --python 3.14 --torch-backend auto \
-  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
+  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 ```
 
 The current base install includes the PyTorch and faster-whisper stack, so it is

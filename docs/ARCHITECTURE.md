@@ -200,4 +200,4 @@ coverage floor, dependency audits, native source checks, and package build check
 
 These constraints are prioritized in [ROADMAP.md](../ROADMAP.md).
 
-Version baseline: Scribe 2.10.0.
+Version baseline: Scribe 2.15.1.

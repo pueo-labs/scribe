@@ -4,11 +4,23 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.1 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.1] - 2026-12-07
+
+This maintenance and reliability patch completes the CLI and OBS recorder
+modularization waves, fixes expected exit handling, a Windows concurrent
+archive race, and batch OpenAI compressed-size guarding, raises the enforced
+combined statement-and-branch coverage floor from 83 percent to 85 percent,
+refreshes locked Python dependencies, and aligns architecture, security, and
+contributor documentation. It does not claim completion of the clean-machine,
+real OBS, or desktop hardware records; operational proof moves from `2.15.1`
+to `2.15.2`, desktop validation stays `2.16.0`, and the maintainability
+milestone moves from `2.17.0` into shipped `2.15.1`.
 
 ### Fixed
 
@@ -41,8 +53,12 @@ milestones that predate this repository's Git history.
   and `src/scribe/core/obs_monitor.py` with deterministic fault-injection tests
   for CLI pipelines, OBS monitoring, providers, and voice status projection.
 - Raised the enforced combined statement-and-branch coverage floor from 83
-  percent to 85 percent and updated `docs/ARCHITECTURE.md` to match the modular
-  CLI and recorder layout.
+  percent to 85 percent, refreshed locked Python dependencies (`openai` 3.66,
+  `anthropic` 2.18, `transformers` 5.27, `mlx-audio` 0.6.10, `httpx`/`httpcore`
+  stack, `hypothesis`, `regex`, and `nvidia-nvjitlink`), configured
+  `asyncio_default_fixture_loop_scope = "function"`, and synchronized
+  `docs/ARCHITECTURE.md`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/README.md`,
+  `tests/README.md`, and `tests/TEST_PLAN.md`.
 
 ## [2.15.0] - 2026-12-07
 
