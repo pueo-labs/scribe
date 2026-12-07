@@ -88,7 +88,7 @@ diarize = [
     "pyannote.audio>=4.1.1",
     # Keep these floors in package metadata as well as the universal lock.
     "Mako>=1.4.2",
-    "multidict>=6.9.1,<7",
+    "multidict>=7.2.1,<8",
     "lightning>=2.6.6",
     "pytorch-lightning>=2.6.6",
 ]

@@ -15,7 +15,7 @@ from scripts import audit_lock
 ROOT = Path(__file__).resolve().parents[2]
 SECURITY_RELEASES = {
     "mako": ("1.4.1", "1.4.2"),
-    "multidict": ("6.9.0", "6.9.1"),
+    "multidict": ("6.9.0", "7.2.1"),
     "lightning": ("2.6.5", "2.6.6"),
     "pytorch-lightning": ("2.6.5", "2.6.6"),
 }
@@ -49,7 +49,7 @@ def test_published_optional_metadata_excludes_vulnerable_releases():
         assert requirement.marker is None  # The security floor covers every platform.
         assert vulnerable not in requirement.specifier
         assert fixed in requirement.specifier
-    assert "7.0.0" not in requirements["multidict"].specifier
+    assert "8.0.0" not in requirements["multidict"].specifier
     base_names = {canonicalize_name(Requirement(item).name) for item in project["dependencies"]}
     assert base_names.isdisjoint(SECURITY_RELEASES)
 
@@ -106,7 +106,7 @@ def test_every_locked_variant_meets_primary_advisory_floors():
         versions = [Version(version) for package, version in packages if package == name]
         assert versions
         assert all(version >= Version(fixed) for version in versions)
-    assert all(Version(version) < Version("7") for name, version in packages if name == "multidict")
+    assert all(Version(version) < Version("8") for name, version in packages if name == "multidict")
 
 
 def test_registry_inventory_keeps_inactive_markers_and_reports_vcs(tmp_path):
