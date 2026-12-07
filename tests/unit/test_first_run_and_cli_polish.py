@@ -22,7 +22,6 @@ from scribe.utils.diagnostics import SystemDiagnostics
 from scribe.utils.notes_generator import NotesGenerationError, NotesGenerator
 from scribe.utils.review_checkpoint import (
     VerifierCacheStatus,
-    VerifierNotCachedError,
     resolve_cached_checkpoint,
     verifier_cache_status,
     verifier_populate_command,
@@ -118,22 +117,21 @@ def test_missing_verifier_checkpoint_reports_plain_message_and_populate_command(
         "faster_whisper.utils.download_model",
         side_effect=LocalEntryNotFoundError("Cannot find an appropriate cached snapshot folder"),
     ) as mock_download:
-        with pytest.raises(VerifierNotCachedError) as caught:
+        with pytest.raises(LocalEntryNotFoundError):
             resolve_cached_checkpoint("large-v3-turbo")
 
     mock_download.assert_called_once_with("turbo", local_files_only=True)
-    assert "download_model" in caught.value.populate_command
 
-    status = verifier_cache_status("large-v3-turbo")
     # Also test verifier_cache_status directly with patched download_model.
     with patch(
         "faster_whisper.utils.download_model",
-        side_effect=LocalEntryNotFoundError("not cached"),
+        side_effect=LocalEntryNotFoundError("Cannot find an appropriate cached snapshot folder"),
     ):
         uncached = verifier_cache_status("large-v3-turbo")
     assert uncached.cached is False
     assert uncached.populate_command == verifier_populate_command("large-v3-turbo")
-    assert status.model == "large-v3-turbo"
+    assert uncached.reason is not None
+    assert "LocalEntryNotFoundError" not in uncached.reason
 
     source = tmp_path / "clip.wav"
     source.write_bytes(b"RIFF0000WAVEfmt ")
@@ -155,7 +153,9 @@ def test_missing_verifier_checkpoint_reports_plain_message_and_populate_command(
 
     with patch(
         "scribe.core.transcription_review.bounded_pass",
-        side_effect=VerifierNotCachedError("large-v3-turbo"),
+        side_effect=LocalEntryNotFoundError(
+            "Cannot find an appropriate cached snapshot folder for the specified revision"
+        ),
     ):
         receipt, _artifacts = complete_review(config, gpu, source, primary, None)
 

@@ -18,11 +18,14 @@ def verifier_download_name(model: str) -> str:
 def verifier_populate_command(model: str) -> str:
     """Return the explicit cache-population command documented in docs/ACOUSTIC_REVIEW.md."""
     download_key = verifier_download_name(model)
-    return f"python -c 'from faster_whisper.utils import download_model; download_model(\"{download_key}\")'"
+    return (
+        "python -c 'from faster_whisper.utils import download_model; "
+        f'download_model("{download_key}")\''
+    )
 
 
 class VerifierNotCachedError(TranscriptionError):
-    """Raised when the required local acoustic verifier checkpoint is not cached."""
+    """Raised when a local acoustic verifier checkpoint is missing or incomplete."""
 
     def __init__(self, model: str, reason: str | None = None) -> None:
         self.model = model
@@ -32,6 +35,19 @@ class VerifierNotCachedError(TranscriptionError):
             f"Acoustic review verifier '{model}' is not cached locally{detail}. "
             f"Populate it in Scribe's Python environment with: {self.populate_command}"
         )
+
+
+def is_missing_cache_error(error: BaseException) -> bool:
+    """Return True when ``error`` indicates a missing or incomplete local verifier cache."""
+    if isinstance(error, VerifierNotCachedError):
+        return True
+    exc_name = type(error).__name__
+    if exc_name == "LocalEntryNotFoundError":
+        return True
+    if isinstance(error, FileNotFoundError):
+        return True
+    text = str(error).lower()
+    return "cached snapshot" in text or "local_files_only" in text
 
 
 @dataclass(frozen=True)
@@ -51,15 +67,7 @@ def resolve_cached_checkpoint(model: str) -> Path:
 
     candidate = Path(model).expanduser()
     if not candidate.is_dir():
-        try:
-            candidate = Path(download_model(verifier_download_name(model), local_files_only=True))
-        except Exception as exc:
-            exc_name = type(exc).__name__
-            if exc_name == "LocalEntryNotFoundError" or isinstance(
-                exc, FileNotFoundError | OSError
-            ):
-                raise VerifierNotCachedError(model) from exc
-            raise
+        candidate = Path(download_model(verifier_download_name(model), local_files_only=True))
     missing = [name for name in _REQUIRED_CHECKPOINT_FILES if not (candidate / name).is_file()]
     if missing:
         raise VerifierNotCachedError(
@@ -73,21 +81,18 @@ def verifier_cache_status(model: str) -> VerifierCacheStatus:
     populate = verifier_populate_command(model)
     try:
         resolved = resolve_cached_checkpoint(model)
-    except VerifierNotCachedError as exc:
-        return VerifierCacheStatus(
-            model=model,
-            cached=False,
-            path=None,
-            populate_command=populate,
-            reason=str(exc),
-        )
     except Exception as exc:
+        reason = (
+            f"Verifier '{model}' is not cached locally."
+            if is_missing_cache_error(exc) and not isinstance(exc, VerifierNotCachedError)
+            else str(exc)
+        )
         return VerifierCacheStatus(
             model=model,
             cached=False,
             path=None,
             populate_command=populate,
-            reason=f"{type(exc).__name__}: {exc}",
+            reason=reason,
         )
     return VerifierCacheStatus(
         model=model,
