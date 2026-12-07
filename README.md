@@ -28,6 +28,14 @@ scribe doctor
 scribe meeting.mp4
 ```
 
+To check for or install a newer release later (preserving tool extras recorded
+by `uv`):
+
+```bash
+scribe update --check
+scribe update
+```
+
 For a local checkout, `bash packaging/linux/omarchy/install.sh` provides the
 Linux installation path.
 

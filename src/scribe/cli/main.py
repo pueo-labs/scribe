@@ -15,7 +15,7 @@ import time
 import warnings
 from contextlib import suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.markup import escape
@@ -40,14 +40,12 @@ from scribe.cli.transcription_review import (
     apply_review_options,
     review_errors,
     review_requires_source,
-    show_review_summary,
 )
 from scribe.cli.voice_session import voice_app
 from scribe.exceptions import ProcessError, ScribeError, TranscriptionError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.logging import console, get_current_log_file, get_logger, setup_logging
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
-from scribe.utils.safe_write import atomic_write
 from scribe.utils.theme import ScribeTheme, file_uri
 from scribe.utils.transcript_loader import is_supported_transcript_file, load_transcript_text
 from scribe.utils.validation import sanitize_meeting_name, validate_file_path
@@ -55,9 +53,6 @@ from scribe.utils.validation import sanitize_meeting_name, validate_file_path
 if TYPE_CHECKING:
     from scribe.core.transcriber import Transcriber as TranscriberType
     from scribe.models.config import ScribeConfig as ScribeConfigType
-    from scribe.models.session import (
-        SessionOutcome,
-    )
     from scribe.models.session import (
         TranscriptionSession as TranscriptionSessionType,
     )
@@ -103,80 +98,55 @@ def _load_transcription_config(openrouter_max_spend: float | None) -> ScribeConf
     return ScribeConfig(openrouter_max_spend_usd=openrouter_max_spend)
 
 
+from scribe.cli.artifacts import (
+    BatchResult,
+    MusicResult,
+)
+from scribe.cli.artifacts import (
+    add_music_issue as _add_music_issue,
+)
+from scribe.cli.artifacts import (
+    display_output_files as _display_output_files_impl,
+)
+from scribe.cli.artifacts import (
+    notify_saved_summary as _notify_saved_summary_impl,
+)
+from scribe.cli.artifacts import (
+    persist_failed_session as _persist_failed_session_impl,
+)
+from scribe.cli.artifacts import (
+    persist_music_session as _persist_music_session_impl,
+)
+from scribe.cli.artifacts import (
+    persist_terminal_session_error as _persist_terminal_session_error_impl,
+)
+from scribe.cli.artifacts import (
+    place_transcript_in_output_dir as _place_transcript_in_output_dir_impl,
+)
+from scribe.cli.artifacts import (
+    require_music_transcript_output as _require_music_transcript_output,
+)
+from scribe.cli.artifacts import (
+    warn_saved_outcome_error as _warn_saved_outcome_error_impl,
+)
+from scribe.cli.artifacts import (
+    write_instrumental_marker as _write_instrumental_marker,
+)
+from scribe.cli.artifacts import (
+    write_music_lyrics as _write_music_lyrics,
+)
+from scribe.cli.artifacts import (
+    write_structured_outputs as _write_structured_outputs_impl,
+)
+
+
 def _place_transcript_in_output_dir(
     transcript_path: Path,
     output_dir: Path,
     session: TranscriptionSessionType | None,
 ) -> Path:
     """Atomically archive a transcript in the resolved output directory."""
-    from uuid import uuid4
-
-    from scribe.utils.safe_write import safe_copy
-
-    source = transcript_path.resolve()
-    resolved_output = output_dir.resolve()
-    target = (resolved_output / transcript_path.name).resolve()
-    if not target.is_relative_to(resolved_output):
-        raise TranscriptionError("Transcript output path escaped the requested output directory")
-    if source == target:
-        return transcript_path
-
-    resolved_output.mkdir(parents=True, exist_ok=True)
-    # Reserve the whole artifact stem. Existing sidecars also make a stem busy,
-    # and exclusive creation prevents concurrent runs claiming the same name.
-    while True:
-        stem = target.stem
-        if any(
-            path.name.startswith((f"{stem}.", f"{stem}_")) for path in resolved_output.iterdir()
-        ):
-            target = (
-                resolved_output
-                / f"{transcript_path.stem}_{uuid4().hex[:8]}{transcript_path.suffix}"
-            )
-            continue
-        try:
-            with target.open("xb"):
-                pass
-            break
-        except FileExistsError:
-            target = (
-                resolved_output
-                / f"{transcript_path.stem}_{uuid4().hex[:8]}{transcript_path.suffix}"
-            )
-
-    try:
-        safe_copy(source, target)
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    try:
-        source.unlink()
-        if session is not None:
-            session.add_moved_file(source, target)
-    except OSError as exc:
-        logger.warning("Copied transcript to output directory but could not remove source: %s", exc)
-
-    if session is not None:
-        session.transcript_file = target
-        session.files_created = [
-            target if path == transcript_path else path for path in session.files_created
-        ]
-    return target
-
-
-class BatchResult(TypedDict, total=False):
-    file: str
-    status: str
-    transcript: Path
-    error: str
-
-
-class MusicResult(TypedDict, total=False):
-    file: str
-    status: str
-    lyrics: Path
-    error: str
-    summary: Path
+    return _place_transcript_in_output_dir_impl(transcript_path, output_dir, session, logger=logger)
 
 
 def _write_structured_outputs(
@@ -187,36 +157,15 @@ def _write_structured_outputs(
     session: TranscriptionSessionType | None = None,
 ) -> list[tuple[str, Path]]:
     """Write each format independently and record failures alongside saved artifacts."""
-    from scribe.models.transcript import Transcript
-    from scribe.utils.transcript_writers import write_formats
-
-    show_review_summary(console, transcriber)
-    raw = format_override if format_override is not None else config.output_formats
-    formats = dict.fromkeys(item.strip().lower() for item in str(raw).split(","))
-    transcript = transcriber.last_transcript
-    written: list[tuple[str, Path]] = []
-    for fmt in formats:
-        if fmt in {"", "txt"}:
-            continue
-        if not isinstance(transcript, Transcript) and format_override is None:
-            # Legacy text-only backends can use the default output configuration.
-            continue
-        try:
-            if not isinstance(transcript, Transcript):
-                raise ValueError("backend returned only plain text")
-            paths = write_formats(transcript, transcript_path, [fmt])
-            if not paths:
-                raise ValueError("unknown format, choose json, vtt, srt or md")
-            for path in paths:
-                written.append((fmt, path))
-                if session is not None:
-                    session.add_file(path, fmt)
-        except (OSError, TypeError, ValueError, KeyError) as exc:
-            reason = f"Could not write {fmt.upper()} transcript: {exc}"
-            logger.warning(reason)
-            if session is not None:
-                session.artifact_errors.append(reason)
-    return written
+    return _write_structured_outputs_impl(
+        transcriber,
+        transcript_path,
+        config,
+        format_override,
+        session,
+        console=console,
+        logger=logger,
+    )
 
 
 def _display_output_files(
@@ -228,27 +177,14 @@ def _display_output_files(
     meme_path: Path | None,
 ) -> None:
     """Print every saved transcript, document, structured output, notes, and meme file."""
-    from scribe.utils.transcript_writers import STRUCTURED_FORMAT_LABELS
-
-    rows: list[tuple[str, Path]] = []
-    if transcript_path:
-        rows.append(("Transcript", transcript_path))
-    if docx_path:
-        rows.append(("Document", docx_path))
-    for fmt, path in structured_outputs:
-        label = STRUCTURED_FORMAT_LABELS.get(fmt, fmt.upper())
-        rows.append((label, path))
-    if notes_path:
-        rows.append(("Notes", notes_path))
-    if meme_path:
-        rows.append(("Meme", meme_path))
-
-    for label, path in rows:
-        padded = f"{label}:".ljust(11)
-        console.print(
-            f"  [green]-[/green] [white]{padded}[/white] [link={file_uri(path)}]{path}[/link]",
-            soft_wrap=True,
-        )
+    _display_output_files_impl(
+        console,
+        transcript_path,
+        docx_path=docx_path,
+        structured_outputs=structured_outputs,
+        notes_path=notes_path,
+        meme_path=meme_path,
+    )
 
 
 def _show_command_banner(console: Any) -> None:
@@ -268,74 +204,23 @@ def _resolve_feature(override: bool | None, config_default: bool) -> bool:
     return config_default if override is None else override
 
 
-def _failure_message(error: BaseException) -> str:
-    """Return the most useful nonempty message from a terminal command error."""
-    if isinstance(error, typer.Exit):
-        if error.__cause__ is None:
-            return f"Command exited with status {error.exit_code}"
-        candidate = error.__cause__
-    else:
-        candidate = error
-    message = str(candidate).strip()
-    if message:
-        return message
-    exit_code = getattr(error, "exit_code", None)
-    return (
-        f"Command exited with status {exit_code}" if exit_code is not None else type(error).__name__
-    )
-
-
 def _persist_failed_session(
     session: TranscriptionSessionType | None,
     output_dir: Path | None,
     error: BaseException,
 ) -> Path | None:
     """Persist a started failed session without masking the original command error."""
-    if session is None or output_dir is None:
-        return None
-    try:
-        session.complete(success=False, error_message=_failure_message(error))
-        summary_path = session.save_summary(output_dir)
-    except Exception as persistence_error:
-        issue = f"Failure summary could not be saved: {_failure_message(persistence_error)}"
-        with suppress(Exception):
-            logger.warning(
-                "Could not persist failed session summary: %s", persistence_error, exc_info=True
-            )
-        with suppress(Exception):
-            console.print(f"[bold red]{escape(issue)}[/bold red]", soft_wrap=True)
-        return None
-
-    try:
-        console.print(f"Failure summary: {escape(str(summary_path))}", soft_wrap=True)
-    except Exception as notification_error:
-        with suppress(Exception):
-            logger.warning(
-                "Failure summary was saved to %s but could not be shown: %s",
-                summary_path,
-                notification_error,
-            )
-    return summary_path
+    return _persist_failed_session_impl(session, output_dir, error, console=console, logger=logger)
 
 
 def _notify_saved_summary(summary_path: Path, label: str = "Session summary") -> None:
     """Show a saved evidence path without allowing terminal failure to change its outcome."""
-    try:
-        console.print(f"{label}: {escape(str(summary_path))}", soft_wrap=True)
-    except Exception as notification_error:
-        with suppress(Exception):
-            logger.warning(
-                "%s was saved to %s but could not be shown: %s",
-                label,
-                summary_path,
-                notification_error,
-            )
+    _notify_saved_summary_impl(summary_path, console=console, logger=logger, label=label)
 
 
 def _warn_saved_outcome_error(error: BaseException) -> None:
     """Log a post-save command error through the module logger without masking it."""
-    with suppress(Exception):
-        logger.warning("Session outcome was already saved before a later error: %s", error)
+    _warn_saved_outcome_error_impl(error, logger=logger)
 
 
 def _persist_terminal_session_error(
@@ -346,19 +231,14 @@ def _persist_terminal_session_error(
     summary_saved: bool,
 ) -> Path | None:
     """Persist a failure unless a durable terminal outcome already exists."""
-    if summary_saved:
-        _warn_saved_outcome_error(error)
-        return None
-    return _persist_failed_session(session, output_dir, error)
-
-
-def _add_music_issue(result: MusicResult, message: str) -> None:
-    """Make a track result incomplete while preserving its primary failure."""
-    current_error = result.get("error", "").strip()
-    if message not in current_error:
-        result["error"] = f"{current_error}; {message}" if current_error else message
-    if result.get("status") in {"success", "instrumental"}:
-        result["status"] = "partial"
+    return _persist_terminal_session_error_impl(
+        session,
+        output_dir,
+        error,
+        summary_saved=summary_saved,
+        console=console,
+        logger=logger,
+    )
 
 
 def _persist_music_session(
@@ -367,103 +247,7 @@ def _persist_music_session(
     output_dir: Path,
 ) -> Path | None:
     """Persist one terminal track result without hiding summary-write failures."""
-    lyrics_path = result.get("lyrics")
-    if lyrics_path is not None and session.transcript_file != lyrics_path:
-        session.add_file(lyrics_path, "transcript")
-
-    for issue in review_errors(session):
-        _add_music_issue(result, issue)
-    status = result.get("status", "failed")
-    outcome_by_status: dict[str, SessionOutcome] = {
-        "success": "success",
-        "instrumental": "instrumental",
-        "partial": "partial",
-        "failed": "failed",
-    }
-    outcome = outcome_by_status.get(status, "failed")
-    error_message = result.get("error")
-    session.complete(
-        success=status in {"success", "instrumental"},
-        error_message=error_message,
-        outcome=outcome,
-    )
-    try:
-        summary_path = session.save_summary(output_dir)
-    except Exception as error:
-        issue = f"Session summary could not be saved: {_failure_message(error)}"
-        _add_music_issue(result, issue)
-        failed_outcome = outcome_by_status.get(result.get("status", "failed"), "failed")
-        session.complete(
-            success=False,
-            error_message=result.get("error"),
-            outcome=failed_outcome,
-        )
-        with suppress(Exception):
-            logger.error(issue, exc_info=True)
-        with suppress(Exception):
-            console.print(f"  [yellow]{escape(issue)}[/yellow]")
-        return None
-
-    result["summary"] = summary_path
-    label = "Failure summary" if status == "failed" else "Evidence"
-    try:
-        console.print(f"  {label}: {escape(str(summary_path))}", soft_wrap=True)
-    except Exception as notification_error:
-        with suppress(Exception):
-            logger.warning(
-                "Music session summary was saved to %s but could not be shown: %s",
-                summary_path,
-                notification_error,
-            )
-    return summary_path
-
-
-def _write_instrumental_marker(audio_path: Path, metadata: dict[str, Any]) -> Path:
-    """Write the same truthful marker for every confirmed instrumental path."""
-    return _write_music_lyrics(
-        audio_path,
-        metadata,
-        "[Instrumental - No Speech Detected]",
-    )
-
-
-def _write_music_lyrics(audio_path: Path, metadata: dict[str, Any], lyrics: str) -> Path:
-    """Atomically replace a lyrics output without following an existing symlink."""
-    lines = [f"Track: {audio_path.stem}"]
-    duration_formatted = metadata.get("duration_formatted")
-    if duration_formatted:
-        lines.append(f"Duration: {duration_formatted}")
-    tempo = metadata.get("tempo")
-    if isinstance(tempo, int | float) and tempo > 0:
-        lines.append(f"Tempo: {tempo:.0f} BPM")
-    key = metadata.get("key")
-    if isinstance(key, str) and key and key != "Unknown":
-        lines.append(f"Key: {key}")
-    if lyrics == "[Instrumental - No Speech Detected]":
-        genre_hints = metadata.get("genre_hints")
-        if isinstance(genre_hints, list) and genre_hints:
-            lines.append(f"Style: {', '.join(str(hint) for hint in genre_hints)}")
-    lines.extend(["", lyrics])
-
-    lyrics_path = audio_path.parent / f"{audio_path.stem}_lyrics.txt"
-    lyrics_path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write(lyrics_path, "\n".join(lines) + "\n", encoding="utf-8")
-    return lyrics_path
-
-
-def _require_music_transcript_output(
-    transcript_path: Path | None,
-    *,
-    context: str,
-) -> Path:
-    """Reject missing transcriber output before it reaches readers or cleanup."""
-    if transcript_path is None:
-        raise TranscriptionError(f"{context} produced no transcript output")
-
-    output_path = Path(transcript_path)
-    if not output_path.is_file():
-        raise TranscriptionError(f"{context} did not create transcript output: {output_path}")
-    return output_path
+    return _persist_music_session_impl(session, result, output_dir, console=console, logger=logger)
 
 
 # Custom help formatter that's minimal and clean
@@ -3906,9 +3690,58 @@ def support_bundle(
 
 
 @app.command()
-def version() -> None:
-    """Show version information."""
-    console.print(f"Scribe {__version__}")
+def version(
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit version and installation metadata as JSON",
+    ),
+) -> None:
+    """Show version and installation metadata."""
+    from scribe.cli.update import run_version_command
+
+    run_version_command(as_json=json_output)
+
+
+@app.command()
+def update(
+    check: bool = typer.Option(
+        False,
+        "--check",
+        help="Check GitHub for a newer stable release without installing (exit 0=current, 10=update available, 1=error)",
+    ),
+    to: str | None = typer.Option(
+        None,
+        "--to",
+        help="Install or roll back to an explicit release tag (for example v2.13.5)",
+    ),
+    yes: bool = typer.Option(
+        False,
+        "--yes",
+        "-y",
+        help="Skip confirmation prompt (required when running non-interactively)",
+    ),
+    torch_backend: str = typer.Option(
+        "auto",
+        "--torch-backend",
+        help="PyTorch backend passed to uv tool install (default: auto)",
+    ),
+    python_version: str | None = typer.Option(
+        None,
+        "--python",
+        help="Python version pin passed to uv tool install (defaults to receipt or active Python)",
+    ),
+) -> None:
+    """Check for or install a tagged Scribe release from GitHub."""
+    from scribe.cli.update import run_update_command
+
+    run_update_command(
+        check_only=check,
+        to_version=to,
+        yes=yes,
+        torch_backend=torch_backend,
+        python_version=python_version,
+    )
 
 
 @app.command(name="help")

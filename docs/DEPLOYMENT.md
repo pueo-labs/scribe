@@ -53,11 +53,25 @@ The required fresh-install CI job resolves the package metadata independently
 and decodes synthetic audio through the installed faster-whisper/PyAV stack.
 It does not download a model or call a transcription API.
 
-To upgrade, rerun the versioned tool install with `--force` and the same extras.
-To return to the preceding release, use the 2.13.4 tag with the same extras.
+To check for or install a newer release on a `uv tool` install (reusing extras
+recorded in `uv-receipt.toml`):
 
 ```bash
-uv tool install --force --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.4
+scribe update --check
+scribe update
+scribe update --to v2.13.5  # explicit release or rollback
+```
+
+`scribe update --check` makes one unauthenticated HTTPS request to GitHub
+Releases and exits 0 when current, 10 when an update is available, and 1 on
+network or response errors. Scribe never runs background update checks.
+
+As a manual fallback, rerun the versioned tool install with `--force` and the
+same extras. To return to the preceding release manually, use the earlier tag
+with the same extras:
+
+```bash
+uv tool install --force --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.5
 scribe --version
 ```
 

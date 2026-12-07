@@ -14,7 +14,7 @@ _GROUPS: tuple[tuple[str, str], ...] = (
     ("Notes", "notes, compare, health"),
     ("Voice", "listen, tray, voice, say"),
     ("Extras", "joke, meme"),
-    ("Setup", "init, doctor, info, support-bundle, version, help"),
+    ("Setup", "init, doctor, info, support-bundle, update, version, help"),
 )
 
 
