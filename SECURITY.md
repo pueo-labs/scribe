@@ -39,15 +39,12 @@ audit does not make untrusted model checkpoints or executables safe.
 
 ## Dependency maintenance
 
-GitHub dependency alerts are enabled. Automated dependency and security-fix pull
-requests are intentionally disabled under the current direct-maintenance policy.
-`.github/dependabot.yml` retains the uv, pre-commit, GitHub Actions, Go, and Rust
-schedules so update pull requests can be enabled deliberately if that policy
-changes. Maintainers currently reproduce applicable updates directly on `main`,
-refresh the authoritative lockfiles, and run every required CI gate.
-
-Security updates take priority over the weekly cadence. A compatibility pin must
-name its reason, validation gap, and review trigger in an ADR or adjacent source
+GitHub dependency alerts and daily Dependabot update checks are enabled across
+`uv`, `pre-commit`, GitHub Actions, Go, and Rust (`.github/dependabot.yml`).
+Grouped minor and patch updates merge automatically only after every required
+CI gate passes; major updates open separately for maintainer review. Security
+updates take priority over the regular schedule. A compatibility pin must name
+its reason, validation gap, and review trigger in an ADR or adjacent source
 comment. Silently disabling an alert, audit, or required gate is not an accepted
 remediation.
 

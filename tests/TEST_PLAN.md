@@ -13,7 +13,7 @@ Every change to `main` must pass:
 - Ruff formatting and linting.
 - Strict mypy for `src/scribe`.
 - Python 3.11, 3.12, 3.13, and 3.14 unit tests.
-- The combined statement-and-branch coverage gate at or above 81 percent.
+- The combined statement-and-branch coverage gate at or above 85 percent.
 - Windows and macOS platform smoke tests.
 - Pre-commit repository hygiene checks.
 - A zero-exception dependency vulnerability audit.
@@ -63,7 +63,7 @@ uv run ruff format --check src tests
 uv run ruff check src tests
 uv run mypy --strict src/scribe
 uv run pytest tests/unit -m "not gpu and not slow and not e2e and not requires_openai and not requires_ffmpeg and not requires_whisperx and not requires_pillow" -q
-uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=81 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
+uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=85 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
 ```
 
 Run the smallest relevant test first, then the complete gate appropriate to the

@@ -8,7 +8,9 @@ Documentation for Scribe, a local-first transcription and recording CLI.
 - [Main README](../README.md) - Concise overview and quick start
 - [Recording Guide](RECORDING.md) - OBS setup, startup proof, defensive control, safe stop, and recovery
 - [CLI Guide](CLI.md) - User workflows, flags, exit behavior, and failure evidence
+- [Acoustic Review](ACOUSTIC_REVIEW.md) - `max` profile, verifier cache setup, language windows, and limits
 - [Cloud Transcription](CLOUD_TRANSCRIPTION.md) - OpenAI and OpenRouter setup, privacy boundaries, chunk recovery, and diagnostics
+- [Storage and Paths](STORAGE.md) - Config precedence, XDG directories, legacy compatibility, and logs
 - [Resident Voice Guide](VOICE.md) - Tray setup, experimental Omarchy compositor voice, ownership, diagnostics, and recovery
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) - Common issues and solutions
 - [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md) - Recording consent, sensitive data, cloud sharing, accuracy, and legal limits

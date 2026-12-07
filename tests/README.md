@@ -2,7 +2,7 @@
 
 ## Current Status
 
-- Enforced combined statement-and-branch coverage floor: 81 percent.
+- Enforced combined statement-and-branch coverage floor: 85 percent.
 - Quality gates: Ruff check, Ruff format, mypy strict, pytest, pytest-cov, pre-commit, and pip-audit in CI.
 
 All embedded text fixtures are synthetic. Live and manual tests must load recordings
@@ -17,7 +17,7 @@ uv run ruff check src tests
 uv run ruff format --check src tests
 uv run mypy --strict src/scribe
 uv run pytest tests/unit -m "not gpu and not slow and not e2e" -q
-uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=81 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
+uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=85 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow" -q
 ```
 
 The full tree includes integration, e2e, GPU, FFmpeg, provider, Pillow, and manual
@@ -62,7 +62,7 @@ When adding or changing behavior:
 - Prefer pure unit tests for routing, parsing, policy, and state machines.
 - Use mocks for provider, GPU, OBS, microphone, and OS integration boundaries.
 - Mark live hardware or external-service tests so CI can exclude them.
-- Keep the 81 percent gate green.
+- Keep the 85 percent gate green.
 
 Known residual risk:
 - Live GPU model execution.

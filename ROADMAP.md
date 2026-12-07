@@ -6,7 +6,7 @@ roadmap records only unfinished work and the evidence required to ship it.
 
 ## Current position
 
-Version 2.15.0 is the current GitHub release. The source repository is public.
+Version 2.15.1 is the current GitHub release. The source repository is public.
 The supported package remains the versioned GitHub wheel and
 source distribution. Scribe is not published on PyPI, and no native executable is
 an official release artifact.
@@ -78,10 +78,10 @@ The detailed version-sync and release workflow is in
 | 2.14.0 | Released | Add `scribe update` and expanded `scribe version`, resolve `filelock` advisories, fix first-run verifier/format/notes/init polish, enable daily dependency updates, adopt `AGENTS.md` baseline, and extract CLI artifact boundaries | 2.13.5 |
 | 2.14.1 | Released | Fix `scribe update` non-`uv tool` exit code, OpenAI partial chunk preservation and balanced chunk planning, Rust `f64` dBFS accumulation, Unicode combining-mark and edge-tolerant acoustic review, non-tautological music gate with major/minor key detection, and `stable_language` cleanup | 2.14.0 |
 | 2.15.0 | Released | Upgrade evaluation to `scribe.evaluation/v2` with CER, S/D/I, intervals, and `--compare`, unify audio front-end provenance and A/B mode, extract `recording_media.py` with fault-injection tests, ratchet coverage to 83 percent, and streamline README | 2.14.1 |
-| 2.15.1 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.0 |
-| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.1 evidence gate |
-| 2.17.0 | Planned | Reduce orchestration complexity and deepen failure-path verification | 2.16.0 behavior contract |
-| 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.17.0 boundaries and migration design |
+| 2.15.1 | Released | Extract remaining CLI (`music`, `extras`, `record`, `transcribe`/`url`/`batch`) and OBS recorder (`obs_lifecycle`, `obs_websocket`, `obs_monitor`) boundaries, fix expected exit handling, Windows parallel archive race, and batch OpenAI size guard, ratchet combined coverage to 85 percent, refresh locked dependencies, and align documentation | 2.15.0 |
+| 2.15.2 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.1 |
+| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.2 evidence gate |
+| 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.16.0 behavior contract and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
 
 2.10.0 shipped local speaker labels, speaker naming, and transcription quality
@@ -188,7 +188,27 @@ from `2.14.2` to `2.15.1`, desktop validation moves to `2.16.0`, and remaining
 maintainability work moves to `2.17.0`. Issue #80 tracks the outstanding
 candidate-specific checks.
 
-## Next release: 2.15.1 operational proof
+The 2.15.1 maintenance and reliability patch completes the planned
+maintainability extraction waves ahead of live hardware proof: it splits
+`music`, `extras`, `record`, and `transcribe`/`url`/`batch` command coordination
+out of `src/scribe/cli/main.py` into typed modules (`music_cmd.py`,
+`extras_cmd.py`, `record_cmd.py`, `transcribe_cmd.py`), splits OBS process
+lifecycle, WebSocket discovery/startup proof, and live stop monitoring out of
+`src/scribe/core/recorder.py` into `obs_lifecycle.py`, `obs_websocket.py`, and
+`obs_monitor.py`, fixes expected `typer.Exit` handling, a Windows concurrent
+archive path-resolution race, and the missing compressed MP3 size guard in
+`scribe batch --method openai`, adds deterministic fault-injection tests across
+CLI, OBS, providers, and voice status projection, ratchets enforced combined
+statement-and-branch coverage from 83 percent to 85 percent (measured at 86.16
+percent on CI), refreshes locked Python dependencies, and aligns architecture,
+security, and contributor docs. It does not claim completion of the
+clean-machine, real OBS, or desktop hardware records. The unchanged operational
+proof moves from `2.15.1` to `2.15.2`, desktop validation stays `2.16.0`, and
+the completed maintainability scope moves out of `2.17.0` into shipped `2.15.1`.
+Issue #80 tracks the outstanding candidate-specific live hardware and provider
+checks.
+
+## Next release: 2.15.2 operational proof
 
 ### Objective
 
@@ -269,7 +289,7 @@ These observations were made on 2026-10-20 with the published `v2.13.0` tool
 (`f3d000034c342677573fbc1cbc5f47545cd53420`) on one Windows machine. The
 interpreter was Python 3.14.7. The install command was `uv tool install --with
 "av<19" --torch-backend auto --python 3.14` from that tag. This is supporting
-evidence. The 2.15.1 gate remains open until the same checks pass on the exact
+evidence. The 2.15.2 gate remains open until the same checks pass on the exact
 release commit, from a clean install, and on macOS and Omarchy.
 
 Shown on that Windows install:
@@ -302,7 +322,7 @@ Shown on that Windows install:
   one flagged span. The published tool environment had no `scribe_audio_core`
   module, so chunking used the portable duration path. That same run logged its
   own exit as a later session error. That logging defect is fixed in 2.13.1
-  and still needs to be shown on the 2.15.1 candidate.
+  and still needs to be shown on the 2.15.2 candidate.
 - On 2026-10-21, `scribe doctor --live` from this workspace tree exited 0 with
   22 passed checks and 2 warnings. OpenRouter was valid, and no provider hard
   cap at or below the configured $5.00 guard was reported. The guidance names
@@ -317,7 +337,7 @@ Shown on that Windows install:
   recording was preserved. ffprobe reported about 9.9 seconds. The proof media
   was deleted, OBS was left idle, and the previous record directory was restored.
 
-Still required before 2.15.1:
+Still required before 2.15.2:
 
 - A clean uninstall and reinstall from the documented tag.
 - The emergency path with an unreachable, non-recording OBS process and a
@@ -328,7 +348,7 @@ Still required before 2.15.1:
   unexpected stop are the two control results above. The duration limit's
   minimum is six minutes, so it has not been used for a short proof.
 - Request metadata beyond the CLI announcement and the session summary.
-- The Windows checks repeated on the exact 2.15.1 candidate, including
+- The Windows checks repeated on the exact 2.15.2 candidate, including
   `scribe doctor --live` and the unexpected-stop result.
 - macOS and Omarchy clean installs, with OBS evidence. The Omarchy record
   includes a Hyprland PipeWire capture.
@@ -421,38 +441,6 @@ commands work on every claimed platform, and new model/backend promotions are
 backed by measured multilingual quality and resource evidence. Current file
 profiles and [acoustic review](docs/ACOUSTIC_REVIEW.md) express an accuracy/resource preference; hermetic policy tests alone do
 not demonstrate a WER improvement on a laptop or across languages.
-
-## Planned release: 2.17.0 maintainability and verification
-
-### Objective
-
-Reduce the blast radius of future reliability work without changing established
-CLI, recording-integrity, local-first, or evidence contracts.
-
-### Order of operations
-
-1. Split transcription, recording, music, and cleanup coordination out of
-   `src/scribe/cli/main.py` behind typed command boundaries.
-2. Split OBS discovery, startup proof, monitoring, safe stop, finalization, and
-   recovery in `src/scribe/core/recorder.py` behind independently tested
-   lifecycle boundaries.
-3. Add deterministic fault-injection tests for process, filesystem, provider,
-   encoder, terminal, and cleanup failures.
-4. Ratchet combined statement-and-branch coverage toward 85 percent using useful
-   failure-path assertions rather than low-value line execution.
-5. Keep session evidence backward-compatible or publish a versioned schema and
-   migration path before changing it.
-
-### Exit criteria
-
-- Large orchestrators delegate to smaller typed units with explicit ownership and
-  cleanup contracts.
-- Success, partial, failure, interruption, and recovery behavior remains covered
-  at command and component boundaries.
-- No refactor weakens local-only enforcement, media retention, single-instance
-  ownership, or cloud opt-in behavior.
-- Performance and memory evidence shows no material regression on representative
-  workflows.
 
 ## Gated release: 3.0.0 dependency architecture
 
