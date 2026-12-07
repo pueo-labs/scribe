@@ -20,7 +20,7 @@ Torch and CTranslate2 already publish cp315 wheels.
 OBS Studio is required only for recording.
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.14.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.14.1
 uv tool update-shell
 
 scribe init
@@ -60,7 +60,7 @@ is inside Scribe's supported range. Install uv, then pin the tool to Python 3.14
 ```bash
 omarchy pkg add uv
 uv tool install --torch-backend auto --python 3.14 --force \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.14.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.14.1"
 uv tool update-shell
 scribe init
 scribe doctor
@@ -289,7 +289,7 @@ diagnostic bundle for review before sharing.
 
 ## Project status
 
-Version 2.14.0 is the current GitHub release. It is not published on PyPI.
+Version 2.14.1 is the current GitHub release. It is not published on PyPI.
 Linux compositor voice is experimental. Live Omarchy recording and microphone
 validation are tracked in [issue #80](https://github.com/pueo-labs/scribe/issues/80).
 CI enforces Ruff, strict mypy, an 81 percent combined

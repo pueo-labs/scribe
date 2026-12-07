@@ -4,11 +4,19 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.14.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.14.1 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.14.1] - 2026-12-07
+
+This reliability patch closes seven accuracy, cloud-chunking, acoustic-review,
+music-detection, and update-exit-code defects discovered on 2.14.0, and
+unblocks daily Dependabot `uv` checks. It does not claim completion of the
+clean-machine, real OBS, or desktop hardware records; operational proof moves
+from `2.14.1` to `2.14.2`.
 
 ### Fixed
 
