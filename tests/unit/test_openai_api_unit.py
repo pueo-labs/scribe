@@ -740,6 +740,7 @@ def test_cli_openai_partial_chunk_failure_exits_one_with_partial_session_outcome
             },
         )
 
+    monkeypatch.setattr("scribe.core.transcriber.Converter", Mock())
     monkeypatch.setattr("scribe.core.transcriber.validate_audio_file", lambda *_a, **_kw: None)
     monkeypatch.setattr("scribe.utils.audio.get_audio_duration", lambda *_a: 1400.0)
     monkeypatch.setattr(
