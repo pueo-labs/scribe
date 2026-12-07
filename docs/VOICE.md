@@ -159,7 +159,7 @@ Install the tray extra, then add only the marked user blocks:
 
 ```bash
 uv tool install --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.14.1"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.0"
 scribe voice check
 scribe voice omarchy-install
 ```
