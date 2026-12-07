@@ -17,10 +17,39 @@ import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from importlib import import_module
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any
 
+from scribe.core.obs_lifecycle import (
+    clean_obs_crash_sentinel as _clean_obs_crash_sentinel_impl,
+)
+from scribe.core.obs_lifecycle import (
+    is_obs_auth_error as _is_obs_auth_error_impl,
+)
+from scribe.core.obs_lifecycle import (
+    launch_obs as _launch_obs_impl,
+)
+from scribe.core.obs_lifecycle import (
+    listen_readline as _listen_readline_impl,
+)
+from scribe.core.obs_lifecycle import (
+    listen_windows as _listen_windows_impl,
+)
+from scribe.core.obs_lifecycle import (
+    obs_config_dir as _obs_config_dir_impl,
+)
+from scribe.core.obs_lifecycle import (
+    obs_process_running as _obs_process_running_impl,
+)
+from scribe.core.obs_lifecycle import (
+    obs_recording_process_running as _obs_recording_process_running_impl,
+)
+from scribe.core.obs_lifecycle import (
+    port_listening as _port_listening_impl,
+)
+from scribe.core.obs_lifecycle import (
+    start_stop_listener as _start_stop_listener_impl,
+)
 from scribe.core.recording_media import (
     confirm_recording_file_progress as _confirm_recording_file_progress_impl,
 )
@@ -76,21 +105,11 @@ from scribe.utils.platform import get_ffmpeg_path, get_obs_executable_path
 logger = get_logger(__name__)
 
 # ADR-002: typed exception groups for intentional graceful-degradation sites.
-_SUBPROCESS_PROBE_ERRORS = (OSError, subprocess.SubprocessError)
 _OBS_SOCKET_ERRORS = (ConnectionError, OSError, TimeoutError)
-_STOP_COMMANDS = frozenset({"stop", "s", "q", "quit", "exit"})
 _RECORDING_STATUS_CLEAR_WIDTH = 80
 _RECORDING_START_TIMEOUT_SECONDS = 15.0
 _RECORDING_FILE_PROOF_TIMEOUT_SECONDS = 15.0
 _RECORDING_STALL_WARNING_SECONDS = 15.0
-
-
-class _WindowsConsoleInput(Protocol):
-    """Typed boundary for the Windows-only console input API."""
-
-    def kbhit(self) -> bool: ...
-
-    def getwch(self) -> str: ...
 
 
 # NOTE ON ERROR HANDLING IN THIS MODULE
@@ -739,121 +758,29 @@ class OBSRecorder:
     @staticmethod
     def _is_obs_auth_error(error: Exception | str) -> bool:
         """Return True when OBS WebSocket rejected authentication."""
-        text = str(error).lower()
-        return any(
-            marker in text
-            for marker in (
-                "auth",
-                "password",
-                "failed to identify",
-                "identify client",
-            )
-        )
+        return _is_obs_auth_error_impl(error)
 
     def _obs_process_running(self) -> bool:
         """Check whether an OBS process is currently running."""
         from scribe.utils.platform import is_windows
 
-        try:
-            if is_windows():
-                for exe in ("obs64.exe", "obs32.exe"):
-                    result = subprocess.run(
-                        ["tasklist", "/FI", f"IMAGENAME eq {exe}", "/NH"],
-                        capture_output=True,
-                        text=True,
-                        timeout=5,
-                    )
-                    if exe in result.stdout.lower():
-                        return True
-                return False
-            else:
-                # Exact name match only. A substring match would treat unrelated
-                # processes as OBS and trigger unsafe recovery decisions.
-                for name in ("obs", "OBS"):
-                    result = subprocess.run(
-                        ["pgrep", "-x", name],
-                        capture_output=True,
-                        text=True,
-                        timeout=5,
-                    )
-                    if result.returncode == 0:
-                        return True
-                return False
-        except _SUBPROCESS_PROBE_ERRORS:
-            return False
+        return _obs_process_running_impl(is_windows_fn=is_windows, run_fn=subprocess.run)
 
     def _obs_recording_process_running(self) -> bool:
         """Check whether OBS has an active recording mux process."""
         from scribe.utils.platform import is_windows
 
-        mux_process = "obs-ffmpeg-mux.exe"
-        try:
-            if is_windows():
-                result = subprocess.run(
-                    ["tasklist", "/FI", f"IMAGENAME eq {mux_process}", "/NH"],
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-                return mux_process in result.stdout.lower()
-
-            result = subprocess.run(
-                ["pgrep", "-x", "obs-ffmpeg-mux"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            return result.returncode == 0
-        except _SUBPROCESS_PROBE_ERRORS:
-            return False
+        return _obs_recording_process_running_impl(is_windows_fn=is_windows, run_fn=subprocess.run)
 
     def _obs_config_dir(self) -> Path | None:
-        """Return OBS Studio's per-user config directory for this platform.
-
-        Windows: %APPDATA%/obs-studio
-        macOS:   ~/Library/Application Support/obs-studio
-        Linux:   ~/.config/obs-studio   (or $XDG_CONFIG_HOME)
-        """
+        """Return OBS Studio's per-user config directory for this platform."""
         from scribe.utils.platform import is_macos, is_windows
 
-        if is_windows():
-            appdata = os.environ.get("APPDATA", "")
-            return Path(appdata) / "obs-studio" if appdata else None
-        if is_macos():
-            return Path.home() / "Library" / "Application Support" / "obs-studio"
-        from scribe.paths import config_home
-
-        return config_home() / "obs-studio"
+        return _obs_config_dir_impl(is_windows_fn=is_windows, is_macos_fn=is_macos)
 
     def _clean_obs_crash_sentinel(self) -> None:
-        """Remove OBS crash/unclean-shutdown markers.
-
-        OBS writes a CrashRecovery flag in global.ini on startup and clears
-        it on clean shutdown.  If the process was killed, the flag remains and
-        triggers the safe-mode dialog on next launch.  We clear it here.
-        """
-        try:
-            config_dir = self._obs_config_dir()
-            if config_dir is None:
-                return
-            sentinel = config_dir / "global.ini"
-
-            if not sentinel.exists():
-                return
-
-            lines = sentinel.read_text(encoding="utf-8", errors="replace").splitlines()
-            cleaned = []
-            for line in lines:
-                stripped = line.strip().lower()
-                # Remove the flags that trigger safe-mode / crash recovery
-                if stripped.startswith("lastcrash") or stripped.startswith("safemode"):
-                    logger.debug(f"Removing OBS crash sentinel line: {line.strip()}")
-                    continue
-                cleaned.append(line)
-            sentinel.write_text("\n".join(cleaned) + "\n", encoding="utf-8")
-            logger.debug("Cleaned OBS crash sentinel")
-        except OSError as e:
-            logger.debug(f"Could not clean OBS crash sentinel: {e}")
+        """Remove OBS crash/unclean-shutdown markers."""
+        _clean_obs_crash_sentinel_impl(self._obs_config_dir(), logger=logger)
 
     def _launch_obs(
         self,
@@ -862,53 +789,16 @@ class OBSRecorder:
         start_recording: bool = False,
         allow_multi: bool = False,
     ) -> None:
-        """Launch OBS for the current platform.
-
-        On macOS, OBS is an app bundle that must be started via ``open`` so it
-        finds its bundle resources (Popen-ing the inner binary is unreliable),
-        and ``--minimize-to-tray`` has no meaning there. On Windows and Linux we
-        run the executable directly with the appropriate flags. ``--multi`` is
-        required for non-blocking recovery when an unreachable OBS process is
-        already present, and ``--startrecording`` is OBS's supported emergency
-        capture path when WebSocket control is unavailable.
-        """
+        """Launch OBS for the current platform."""
         from scribe.utils.platform import is_macos, is_windows
 
-        flags = ["--disable-shutdown-check"]
-        if allow_multi:
-            flags.append("--multi")
-        if start_recording:
-            flags.append("--startrecording")
-
-        if is_macos():
-            bundle = next((p for p in obs_exe.parents if p.suffix == ".app"), None)
-            app_ref = str(bundle) if bundle is not None else "OBS"
-            open_args = ["open"]
-            if allow_multi:
-                open_args.append("-n")
-            subprocess.Popen(
-                [*open_args, "-a", app_ref, "--args", *flags],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            return
-
-        if is_windows():
-            flags.insert(0, "--minimize-to-tray")
-            # Windows OBS finds its DLLs beside the executable.
-            subprocess.Popen(
-                [str(obs_exe), *flags],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                cwd=str(obs_exe.parent),
-            )
-            return
-
-        # On Linux, `/usr/bin` is the wrong working directory for OBS.
-        subprocess.Popen(
-            [str(obs_exe), *flags],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        _launch_obs_impl(
+            obs_exe,
+            start_recording=start_recording,
+            allow_multi=allow_multi,
+            is_macos_fn=is_macos,
+            is_windows_fn=is_windows,
+            popen_fn=subprocess.Popen,
         )
 
     def _try_connect_to_running_obs(self, hosts: list[str], ports: list[int]) -> Any | None:
@@ -1731,118 +1621,30 @@ class OBSRecorder:
         return None
 
     def _start_stop_listener(self) -> tuple[threading.Event, Callable[[], None]]:
-        """Start background thread listening for stop command.
-
-        Also installs a SIGINT (Ctrl-C) handler so recording can be stopped
-        even when stdin is not a TTY (piped, CI, etc.).
-
-        Returns (stop_event, restore_sigint) - caller MUST call
-        restore_sigint() when recording is done (use finally).
-        """
-        import signal
-
+        """Start background thread listening for stop command."""
         from scribe.utils.logging import console
 
-        ev = threading.Event()
-        with self._terminal_input_lock:
-            self._stop_input_buffer.clear()
-
-        # Always wire up Ctrl-C as a stop mechanism
-        _original_sigint = signal.getsignal(signal.SIGINT)
-        _restored = False
-
-        def _restore() -> None:
-            nonlocal _restored
-            if not _restored:
-                with suppress(ValueError, OSError):
-                    signal.signal(signal.SIGINT, _original_sigint)
-                _restored = True
-
-        def _sigint_handler(signum: int, frame: Any) -> None:
-            console.print("\n[yellow]Ctrl-C received - stopping recording...[/yellow]")
-            ev.set()
-            # Restore original handler so a second Ctrl-C hard-kills
-            _restore()
-
-        try:
-            signal.signal(signal.SIGINT, _sigint_handler)
-        except ValueError:
-            # Not in main thread - Ctrl-C can't be wired, but typed
-            # stop commands and the recording duration limit still work
-            logger.debug("Cannot install SIGINT handler (not main thread)")
-
-        def _listen() -> None:
-            if not sys.stdin or not sys.stdin.isatty():
-                logger.debug("stdin not available for stop listener (Ctrl-C still works)")
-                return
-
-            # Windows-specific: use msvcrt for non-blocking input
-            if sys.platform == "win32":
-                try:
-                    self._listen_windows(ev)
-                except OSError as e:
-                    logger.debug(f"Windows input error: {e}")
-                    # Fall back to readline
-                    self._listen_readline(ev)
-            else:
-                # The daemon listener thread may block safely on readline.
-                self._listen_readline(ev)
-
-        t = threading.Thread(target=_listen, daemon=True)
-        t.start()
-        return ev, _restore
+        return _start_stop_listener_impl(
+            terminal_input_lock=self._terminal_input_lock,
+            stop_input_buffer=self._stop_input_buffer,
+            listen_windows_fn=self._listen_windows,
+            listen_readline_fn=self._listen_readline,
+            console=console,
+            logger=logger,
+        )
 
     def _listen_windows(self, ev: threading.Event) -> None:
         """Echo stop input through the coordinated status-line renderer."""
-        msvcrt = cast(_WindowsConsoleInput, import_module("msvcrt"))
-
-        while not ev.is_set():
-            if msvcrt.kbhit():
-                char = msvcrt.getwch()
-                if char == "\x03":
-                    ev.set()
-                    break
-                should_stop = False
-                with self._terminal_input_lock:
-                    if char in {"\r", "\n"}:
-                        command = "".join(self._stop_input_buffer).strip().lower()
-                        if command in _STOP_COMMANDS:
-                            sys.stdout.write("\n")
-                            should_stop = True
-                        else:
-                            visible_length = len(self._stop_input_buffer)
-                            self._stop_input_buffer.clear()
-                            sys.stdout.write("\b \b" * visible_length)
-                    elif char in {"\b", "\x7f"}:
-                        if self._stop_input_buffer:
-                            self._stop_input_buffer.pop()
-                            sys.stdout.write("\b \b")
-                    elif char.isprintable() and len(self._stop_input_buffer) < 8:
-                        self._stop_input_buffer.append(char)
-                        sys.stdout.write(char)
-                    sys.stdout.flush()
-                if should_stop:
-                    ev.set()
-                    break
-            else:
-                time.sleep(0.1)
+        _listen_windows_impl(
+            ev,
+            terminal_input_lock=self._terminal_input_lock,
+            stop_input_buffer=self._stop_input_buffer,
+            sleep_fn=time.sleep,
+        )
 
     def _listen_readline(self, ev: threading.Event) -> None:
         """Fallback listener for explicit typed stop commands."""
-        try:
-            while not ev.is_set():
-                try:
-                    line = sys.stdin.readline()
-                    if not line:
-                        break
-                    if line.strip().lower() in _STOP_COMMANDS:
-                        ev.set()
-                        break
-                except (OSError, EOFError) as e:
-                    logger.debug(f"Error reading input: {e}")
-                    break
-        except OSError as e:
-            logger.debug(f"Stop listener error: {e}")
+        _listen_readline_impl(ev, logger=logger)
 
     def _get_effective_record_dir(self, client: Any, fallback: str) -> str:
         """Get effective recording directory from OBS.
@@ -1916,11 +1718,12 @@ class OBSRecorder:
 
     def _port_listening(self, host: str, port: int, timeout: float = 0.75) -> bool:
         """Check if port is listening."""
-        try:
-            with socket.create_connection((host, port), timeout=timeout):
-                return True
-        except OSError:
-            return False
+        return _port_listening_impl(
+            host,
+            port,
+            timeout=timeout,
+            create_connection_fn=socket.create_connection,
+        )
 
     def _ensure_dir_writable(self, path: Path) -> Path:
         """Ensure directory exists and is writable."""

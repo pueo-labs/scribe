@@ -23,6 +23,11 @@ milestones that predate this repository's Git history.
   typed command boundaries (`src/scribe/cli/music_cmd.py` and
   `src/scribe/cli/extras_cmd.py`) with deterministic fault-injection tests for
   CLI extras and `Converter` FFmpeg failure paths.
+- Extracted `scribe record` and OBS preflight out of `src/scribe/cli/main.py`
+  into `src/scribe/cli/record_cmd.py` and extracted OBS process probing,
+  cross-platform launch, crash-sentinel cleanup, and terminal stop listeners
+  out of `src/scribe/core/recorder.py` into `src/scribe/core/obs_lifecycle.py`
+  with deterministic fault-injection tests.
 
 ## [2.15.0] - 2026-12-07
 
