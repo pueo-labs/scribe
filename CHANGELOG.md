@@ -10,6 +10,20 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- Prevented `scribe meme`, `scribe notes`, `scribe compare`, and `scribe clean`
+  from reporting expected `typer.Exit` exits (such as unsupported file
+  extensions or unavailable comparison providers) as unexpected CLI crashes.
+
+### Changed
+
+- Extracted `scribe music`, `scribe joke`, `scribe meme`, `scribe notes`,
+  `scribe compare`, and `scribe vocab` out of `src/scribe/cli/main.py` into
+  typed command boundaries (`src/scribe/cli/music_cmd.py` and
+  `src/scribe/cli/extras_cmd.py`) with deterministic fault-injection tests for
+  CLI extras and `Converter` FFmpeg failure paths.
+
 ## [2.15.0] - 2026-12-07
 
 This minor release upgrades the evaluation suite to `scribe.evaluation/v2`,
