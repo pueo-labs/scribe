@@ -8,18 +8,15 @@ transcription, recording, and system information.
 from __future__ import annotations
 
 import math
-import os
 import sys
 import time
 import warnings
-from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.markup import escape
 from rich.panel import Panel
-from rich.table import Table
 
 from scribe import __version__
 from scribe.cli.audio_workspace import AudioWorkspace
@@ -45,7 +42,7 @@ from scribe.exceptions import ProcessError, ScribeError, TranscriptionError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.logging import console, get_current_log_file, get_logger, setup_logging
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
-from scribe.utils.theme import ScribeTheme, file_uri
+from scribe.utils.theme import ScribeTheme
 from scribe.utils.validation import sanitize_meeting_name, validate_file_path
 
 if TYPE_CHECKING:
@@ -1529,25 +1526,13 @@ def url_command(
 
 def _run_obs_preflight() -> int:
     """Run a read-only OBS WebSocket preflight for Quick Record."""
-    config = ScribeConfig()
-    recorder = OBSRecorder(config)
-    result = recorder.check_obs_preflight()
+    from scribe.cli.record_cmd import run_obs_preflight_command
 
-    status_style = {"pass": "green", "warn": "yellow", "fail": "red"}.get(result.status, "white")
-    console.print("[bold cyan]OBS preflight[/bold cyan]")
-    console.print(f"[{status_style}]{result.status.upper()}[/{status_style}] {result.message}")
-    if result.endpoint:
-        console.print(f"[dim]endpoint: {result.endpoint}[/dim]")
-    if result.recording_active is not None:
-        console.print(f"[dim]recording active: {result.recording_active}[/dim]")
-    if result.details:
-        console.print()
-        for detail in result.details:
-            console.print(f"[dim]- {escape(detail)}[/dim]")
-    if result.fix_suggestion:
-        console.print()
-        console.print(f"[yellow]{escape(result.fix_suggestion)}[/yellow]")
-    return 0 if result.ok else 1
+    return run_obs_preflight_command(
+        console=console,
+        config_factory=ScribeConfig,
+        recorder_factory=OBSRecorder,
+    )
 
 
 @app.command()
@@ -1625,391 +1610,45 @@ def record(
       # Record and also generate notes this run (extras are off by default)
       scribe record --name "Interview" --notes
     """
-    if check:
-        raise typer.Exit(_run_obs_preflight())
+    from scribe.cli.record_cmd import RecordCommandDeps, RecordCommandRequest, run_record_command
 
-    session: TranscriptionSessionType | None = None
-    session_output_dir: Path | None = None
-    summary_saved = False
-    incomplete_run = False
-    workspace = AudioWorkspace()
-    try:
-        # Load configuration
-        config = _load_transcription_config(openrouter_max_spend)
-        if model is not None:
-            config.default_model = model
-        if quality is not None:
-            config.transcription_quality = quality
-        apply_review_options(config, verification, verification_model)
-
-        session_output_dir = config.output_folder
-        workspace.keep = config.keep_intermediate_files
-
-        # Display header first
-        _show_command_banner(console)
-
-        # One-time recording-consent acknowledgement (responsible use, not legal advice)
-        from scribe.cli.consent import ensure_recording_consent
-
-        if not ensure_recording_consent(console):
-            raise typer.Exit(0)
-
-        # Show configuration settings
-        settings_table = Table(title="Recording Settings", show_header=False, box=None)
-        settings_table.add_column("Setting", style=ScribeTheme.PRIMARY, no_wrap=True)
-        settings_table.add_column("Value", style=ScribeTheme.TEXT_PRIMARY)
-
-        settings_table.add_row("Output Folder", str(config.output_folder))
-        settings_table.add_row("Transcription", "Enabled (auto)" if auto_transcribe else "Disabled")
-        settings_table.add_row("Max Recording", f"{config.max_recording_hours:.1f}h")
-        if auto_transcribe:
-            settings_table.add_row("Method", method.upper())
-            settings_table.add_row("Model", config.default_model)
-            settings_table.add_row("Language", config.default_language or "auto")
-            if method == "openrouter":
-                settings_table.add_row(
-                    "OpenRouter Guard", f"${config.openrouter_max_spend_usd:.2f} reported cost"
-                )
-
-        console.print(settings_table)
-        console.print()
-
-        # Get meeting name interactively
-        if not name:
-            console.print("[dim]Press Ctrl+C to cancel[/dim]")
-            name = typer.prompt("Meeting name", default="Meeting")
-
-        # Sanitize meeting name
-        name = sanitize_meeting_name(name)
-
-        # Setup logging
-        logger = setup_logging(name, config.log_folder)
-
-        # Start durable evidence before OBS or post-processing can fail.
-        session = TranscriptionSession.create(name)
-        session.log_file = get_current_log_file()
-
-        # Show meeting name
-        console.print(f"\n[cyan]Meeting:[/cyan] [white]{name}[/white]\n")
-
-        # Record
-        recorder = OBSRecorder(config)
-        recording_path = recorder.record(name)
-        session.add_file(recording_path, "source")
-        session.add_file(recording_path, "recording")
-
-        console.print("\n[bold green]Media capture complete[/bold green]")
-        console.print(f"File: {recording_path}\n")
-
-        if not auto_transcribe:
-            session.complete(success=True)
-            summary_path = session.save_summary(config.output_folder)
-            summary_saved = True
-            _notify_saved_summary(summary_path)
-
-            # For non-auto case on shortcut launch, pause here.
-            if sys.platform == "win32" and os.environ.get("SCRIBE_FROM_SHORTCUT"):
-                # Cosmetic "keep the window open" pause; the only ways input() can
-                # fail here are a closed/redirected stdin (EOFError) or the user
-                # pressing Ctrl-C, and in both cases we just let the window close.
-                with suppress(EOFError, KeyboardInterrupt):
-                    input("\n[Shortcut launcher] Press Enter to close this window...")
-
-        # Auto-transcribe if requested
-        # Note: Could use unified progress here, but record command shows individual
-        # progress bars for each step which provides more detail during the workflow
-        if auto_transcribe:
-            console.print("[cyan]Starting automatic transcription...[/cyan]\n")
-            artifact_errors: list[str] = review_errors(session)
-
-            # Determine method and convert
-            transcriber = Transcriber(config)
-            workspace.bind(transcriber)
-            transcriber.review_phase_callback = lambda phase: console.print(
-                f"[dim]{escape(phase)}[/dim]"
-            )
-            effective_method = config.default_method if method == "auto" else method
-            chosen_method = transcriber.choose_method(effective_method)
-
-            # Convert audio to optimal format based on transcription method
-            if chosen_method == "local":
-                if _skips_local_preconversion(transcriber):
-                    audio_file = recording_path
-                    console.print()
-                    console.print(
-                        "[cyan]Transcribing locally (bounded raw PyAV front end)...[/cyan]"
-                    )
-                else:
-                    # Non-max local transcription uses a uniform 16kHz mono WAV front end.
-                    try:
-                        from scribe.core.converter import Converter
-
-                        converter = Converter()
-
-                        audio_file = converter.convert_to_wav(
-                            recording_path,
-                            output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
-                            normalize=config.audio_frontend != "raw",
-                        )
-
-                        console.print()
-                        console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
-                    except ProcessError as e:
-                        console.print(
-                            "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
-                        )
-                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
-                    except Exception as e:
-                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
-            elif chosen_method == "openai":
-                # OpenAI API accepts multiple formats but has 25MB limit
-                try:
-                    file_size_mb = recording_path.stat().st_size / (1024 * 1024)
-                except (FileNotFoundError, OSError):
-                    raise TranscriptionError(f"Cannot access recording file: {recording_path}")
-
-                if file_size_mb > 24:
-                    # File too large - compress to MP3 with normalized audio
-                    console.print(
-                        f"[yellow]File is {file_size_mb:.0f}MB (OpenAI limit is 25MB)[/yellow]"
-                    )
-                    console.print("[cyan]Converting to compressed MP3...[/cyan]")
-                    try:
-                        from scribe.core.converter import Converter
-
-                        converter = Converter()
-
-                        # Convert with timeout protection
-                        # Uses 48kbps bitrate for good quality at small size
-                        audio_file = converter.convert_to_mp3(
-                            recording_path,
-                            output_file=workspace.output_for(recording_path, "_converted.mp3"),
-                            bitrate=48,
-                        )
-
-                        # Verify the compressed file is under the limit
-                        compressed_size_mb = audio_file.stat().st_size / (1024 * 1024)
-                        if compressed_size_mb > 24:
-                            console.print(
-                                "[yellow]Tip: Try using local GPU transcription for very long recordings[/yellow]"
-                            )
-                            raise TranscriptionError(
-                                "Compressed recording is still too large "
-                                f"({compressed_size_mb:.1f}MB)"
-                            )
-
-                        console.print(f"Converted to MP3 ({compressed_size_mb:.1f}MB)")
-                    except ProcessError as e:
-                        console.print(
-                            "[yellow]Tip: Check that ffmpeg is installed and the recording file is valid[/yellow]"
-                        )
-                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
-                    except Exception as e:
-                        if isinstance(e, TranscriptionError):
-                            raise
-                        raise TranscriptionError(f"Recording conversion failed: {e}") from e
-                else:
-                    # File size OK - use original recording
-                    audio_file = recording_path
-
-                console.print()
-                console.print("[cyan]Transcribing with OpenAI API...[/cyan]")
-            else:
-                audio_file = recording_path
-                console.print()
-                console.print("[cyan]Transcribing with OpenRouter...[/cyan]")
-
-            # Transcribe
-            transcript_path = transcriber.transcribe(
-                audio_file, method=chosen_method, session=session
-            )
-            if not transcript_path:
-                raise TranscriptionError("Recording transcription produced no output file")
-            if session.transcript_file != transcript_path:
-                session.add_file(transcript_path, "transcript")
-            transcript_path = _place_transcript_in_output_dir(
-                transcript_path, config.output_folder, session
-            )
-
-            # Structured sidecars (json/vtt/srt/md) so `scribe query` can find these too
-            _write_structured_outputs(transcriber, transcript_path, config, None, session)
-            artifact_errors.extend(review_errors(session))
-
-            # Generate DOCX
-            try:
-                docx_path = txt_to_docx(transcript_path)
-                if not docx_path:
-                    raise RuntimeError("no output file was returned")
-                session.add_file(docx_path, "docx")
-            except Exception as e:
-                reason = f"DOCX generation failed: {e}"
-                artifact_errors.append(reason)
-                console.print(f"[yellow]{escape(reason)}[/yellow]")
-
-            # Generate meeting notes if enabled
-            notes_path = None
-            notes_requested = _resolve_feature(notes, config.enable_notes)
-            if notes_requested:
-                console.print("[cyan]Generating meeting notes...[/cyan]")
-                try:
-                    from scribe.utils.notes_generator import NotesGenerator
-
-                    notes_generator = NotesGenerator(
-                        api_key=None,
-                        model=config.notes_model,
-                        provider_name=None,
-                    )
-                    with notes_progress(console) as report_phase:
-                        notes_path = notes_generator.generate_notes(
-                            transcript_path, progress_callback=report_phase
-                        )
-                    if not notes_path:
-                        raise RuntimeError("no output file was returned")
-                    session.add_file(notes_path, "notes")
-                except Exception as e:
-                    reason = f"Notes generation failed: {e}"
-                    artifact_errors.append(reason)
-                    logger.error(reason)
-                    console.print(f"[yellow]{escape(reason)}[/yellow]")
-
-            # Cleanup
-            try:
-                workspace.finish(session, None)
-            except Exception as e:
-                reason = f"Intermediate cleanup failed: {e}"
-                artifact_errors.append(reason)
-                logger.warning(reason)
-                console.print(f"[yellow]{escape(reason)}[/yellow]")
-
-            # Debug: Log the resolved feature decisions
-            logger.info(
-                "Humor flags: joke=%s meme=%s",
-                _resolve_feature(joke, config.enable_joke),
-                _resolve_feature(meme, config.enable_meme),
-            )
-
-            # Generate joke if enabled
-            if _resolve_feature(joke, config.enable_joke):
-                try:
-                    from scribe.utils.spinner import show_spinner
-
-                    with show_spinner("Generating joke"):
-                        result = generate_transcript_joke(transcript_path)
-                    if result:
-                        from scribe.utils.joke_generator import ARCHETYPE_DISPLAY_NAMES
-
-                        joke_text, comedy_style = result
-                        style_display = ARCHETYPE_DISPLAY_NAMES.get(
-                            comedy_style, comedy_style.replace("_", " ").title()
-                        )
-                        console.print()
-                        console.print(f"[bold cyan]{style_display}:[/bold cyan]")
-                        console.print(f"[white]{joke_text}[/white]")
-                        console.print()
-                        session.joke_data = {"text": joke_text, "style": comedy_style}
-                    else:
-                        reason = "Joke generation returned no result"
-                        artifact_errors.append(reason)
-                        logger.warning(reason)
-                        console.print(f"[yellow]{escape(reason)}[/yellow]")
-                except Exception as e:
-                    reason = f"Joke generation failed: {e}"
-                    artifact_errors.append(reason)
-                    logger.error(reason)
-                    console.print(f"[yellow]{escape(reason)}[/yellow]")
-
-            # Generate meme from transcript if enabled
-            if _resolve_feature(meme, config.enable_meme):
-                try:
-                    from scribe.utils.meme_generator import generate_meeting_meme
-                    from scribe.utils.spinner import show_spinner
-
-                    with show_spinner("Generating meme") as spinner:
-                        meme_result = generate_meeting_meme(
-                            transcript_path,
-                            output_dir=config.output_folder,
-                            api_key=None,
-                        )
-                        if meme_result and meme_result.get("final_path"):
-                            spinner.complete()
-                        else:
-                            spinner.error("Meme generation failed")
-                    if meme_result and meme_result.get("final_path"):
-                        meme_path = meme_result["final_path"]
-                        logger.info("Meme generated")
-                        console.print()
-                        session.add_file(meme_path, "meme")
-                    else:
-                        reason = "Meme generation returned no result"
-                        artifact_errors.append(reason)
-                        logger.warning(reason)
-                        console.print(f"[yellow]{escape(reason)}[/yellow]")
-                except Exception as e:
-                    reason = f"Meme generation failed: {e}"
-                    artifact_errors.append(reason)
-                    logger.error(reason)
-                    console.print(f"[yellow]{escape(reason)}[/yellow]")
-
-            error_message = "; ".join(artifact_errors) if artifact_errors else None
-            session.complete(
-                success=not artifact_errors,
-                error_message=error_message,
-                outcome="partial" if artifact_errors else "success",
-            )
-            summary_path = session.save_summary(config.output_folder)
-            summary_saved = True
-            incomplete_run = bool(artifact_errors)
-
-            console.print()
-            if incomplete_run:
-                console.print("[bold yellow]Recording & Transcription Partial[/bold yellow]")
-                console.print("[yellow]Incomplete requested outputs:[/yellow]")
-                for reason in artifact_errors:
-                    console.print(f"  - {escape(reason)}")
-            else:
-                console.print("[bold green]Recording & Transcription Complete[/bold green]")
-            _notify_saved_summary(summary_path)
-            console.print()
-
-            # Display output files with clickable links
-            # Order: Transcript (txt) -> Document (docx) -> Notes -> Recording -> Meme
-            console.print("[bold cyan]Output:[/bold cyan]")
-            console.print()
-
-            # Helper to format clickable file links
-            def format_file_link(label: str, path: Path) -> str:
-                return f"  {label:<11} [link={file_uri(path)}]{path}[/link]"
-
-            console.print(format_file_link("Transcript:", transcript_path))
-            if session.docx_file:
-                console.print(format_file_link("Document:", session.docx_file))
-            if notes_path:
-                console.print(format_file_link("Notes:", notes_path))
-            console.print(format_file_link("Recording:", recording_path))
-            if session.meme_file:
-                console.print(format_file_link("Meme:", session.meme_file))
-            console.print()
-
-            # For dedicated shortcut launches, pause at the end so all output is seen.
-            if sys.platform == "win32" and os.environ.get("SCRIBE_FROM_SHORTCUT"):
-                # Cosmetic "keep the window open" pause; the only ways input() can
-                # fail here are a closed/redirected stdin (EOFError) or the user
-                # pressing Ctrl-C, and in both cases we just let the window close.
-                with suppress(EOFError, KeyboardInterrupt):
-                    input("\n[Shortcut launcher] Press Enter to close this window...")
-
-    except typer.Exit:
-        raise
-    except ScribeError as e:
-        _persist_terminal_session_error(session, session_output_dir, e, summary_saved=summary_saved)
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        _persist_terminal_session_error(session, session_output_dir, e, summary_saved=summary_saved)
-        exit_on_cli_error(e)
-    finally:
-        workspace.finish(session, session_output_dir)
-    if incomplete_run:
-        raise typer.Exit(1)
+    run_record_command(
+        RecordCommandRequest(
+            name=name,
+            check=check,
+            auto_transcribe=auto_transcribe,
+            method=method,
+            openrouter_max_spend=openrouter_max_spend,
+            model=model,
+            quality=quality,
+            verification=verification,
+            verification_model=verification_model,
+            notes=notes,
+            joke=joke,
+            meme=meme,
+        ),
+        RecordCommandDeps(
+            console=console,
+            show_banner=_show_command_banner,
+            config_factory=ScribeConfig,
+            load_config=_load_transcription_config,
+            setup_logging=setup_logging,
+            get_current_log_file=get_current_log_file,
+            session_factory=TranscriptionSession.create,
+            recorder_factory=OBSRecorder,
+            transcriber_factory=Transcriber,
+            skips_local_preconversion=_skips_local_preconversion,
+            place_transcript_in_output_dir=_place_transcript_in_output_dir,
+            write_structured_outputs=_write_structured_outputs,
+            txt_to_docx=txt_to_docx,
+            generate_transcript_joke=generate_transcript_joke,
+            resolve_feature=_resolve_feature,
+            notify_saved_summary=_notify_saved_summary,
+            persist_terminal_session_error=_persist_terminal_session_error,
+            exit_on_cli_error=exit_on_cli_error,
+            run_obs_preflight=_run_obs_preflight,
+        ),
+    )
 
 
 @app.command(name="batch")
