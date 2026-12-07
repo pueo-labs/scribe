@@ -4,11 +4,23 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.14.1 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.0] - 2026-12-07
+
+This minor release upgrades the evaluation suite to `scribe.evaluation/v2`,
+unifies local audio front-end handling with explicit `audio_frontend`
+provenance and A/B control, extracts OBS media discovery, stability, remux,
+and placement out of `recorder.py` into `recording_media.py` with fault
+injection tests, ratchets combined statement-and-branch coverage from 81
+percent to 83 percent, and streamlines `README.md`. It does not claim
+completion of the clean-machine, real OBS, or desktop hardware records;
+operational proof moves from `2.14.2` to `2.15.1`, desktop validation moves
+to `2.16.0`, and maintainability moves to `2.17.0`.
 
 ### Added
 
