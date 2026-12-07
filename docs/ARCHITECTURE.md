@@ -52,13 +52,16 @@ the roadmap.
 ### Recording and input
 
 `src/scribe/core/recorder.py` coordinates OBS-based recording and applies the
-limits from `recording_policy.py`. URL ingestion is isolated in `downloader.py`.
-Media conversion and validation occur before transcription. Scribe records only
-after the user accepts the consent prompt or supplies the explicit consent flag.
-The recorder treats OBS control state as necessary but not sufficient: startup
-requires advancing OBS output counters and a fresh growing media file. Recovery
-never stops an existing recording, and finalization never moves a file that is
-still growing.
+limits from `recording_policy.py`, delegating media discovery, growing-file
+verification, stability waits, bounded MKV remux, and cross-device file moves
+to `src/scribe/core/recording_media.py`. URL ingestion is isolated in
+`downloader.py`. Media conversion and validation occur before transcription
+when required by the active audio front end. Scribe records only after the user
+accepts the consent prompt or supplies the explicit consent flag. The recorder
+treats OBS control state as necessary but not sufficient: startup requires
+advancing OBS output counters and a fresh growing media file. Recovery never
+stops an existing recording, and finalization never moves a file that is still
+growing.
 
 ### Transcription
 
@@ -70,8 +73,10 @@ Nemotron requires its extra but no token; pyannote requires its extra and a
 Hugging Face token. `diarizer.py` preserves the legacy interface.
 
 OpenAI transcription is implemented in `openai_api.py`. Large files can use
-provider-side chunking or temporary local preparation, depending on the active
-configuration. Temporary files are cleaned unless preservation was requested.
+bounded client-side chunking with temporary local preparation. Confirmed chunks
+are preserved in an explicitly incomplete `.partial.txt` artifact naming missing
+time ranges if a later chunk fails, and temporary files are cleaned unless
+preservation was requested.
 
 OpenRouter transcription is implemented in `openrouter_api.py` against the
 provider's dedicated speech-to-text JSON contract. Streaming FFmpeg normalization

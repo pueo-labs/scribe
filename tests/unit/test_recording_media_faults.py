@@ -1,0 +1,298 @@
+"""Deterministic fault-injection and property tests for OBS recording media boundaries."""
+
+from __future__ import annotations
+
+import logging
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+
+from scribe.core.recording_media import (
+    confirm_recording_file_progress,
+    discover_recorded_media,
+    ensure_dir_writable,
+    finalize_recording_media,
+    newest_media_since,
+    normalized_media_path,
+    recording_media_snapshot,
+    remux_mkv_to_mp4,
+    safe_recording_filename,
+    usable_reported_media,
+    wait_until_file_finalized,
+)
+from scribe.exceptions import ProcessError
+
+
+def test_usable_reported_media_filters_missing_stale_and_non_media(tmp_path: Path) -> None:
+    now = time.time()
+    fresh_mp4 = tmp_path / "fresh.mp4"
+    fresh_mp4.write_bytes(b"mp4")
+    stale_mkv = tmp_path / "stale.mkv"
+    stale_mkv.write_bytes(b"mkv")
+    os.utime(stale_mkv, (now - 120, now - 120))
+    text_file = tmp_path / "notes.txt"
+    text_file.write_text("not video", encoding="utf-8")
+
+    assert usable_reported_media(None, now) is None
+    assert usable_reported_media(str(tmp_path / "missing.mp4"), now) is None
+    assert usable_reported_media(str(stale_mkv), now) is None
+    assert usable_reported_media(str(text_file), now) is None
+    assert usable_reported_media(str(fresh_mp4), now) == (str(fresh_mp4), ".mp4")
+
+
+def test_snapshot_and_newest_media_since_handle_unreadable_dirs(tmp_path: Path) -> None:
+    now = time.time()
+    old_file = tmp_path / "old.mp4"
+    old_file.write_bytes(b"old")
+    os.utime(old_file, (now - 60, now - 60))
+    new_mkv = tmp_path / "new.mkv"
+    new_mkv.write_bytes(b"new")
+
+    snap = recording_media_snapshot(tmp_path, temp_obs_dir=tmp_path / "absent")
+    assert normalized_media_path(old_file) in snap
+    assert normalized_media_path(new_mkv) in snap
+
+    mp4, mkv = newest_media_since(str(tmp_path), now)
+    assert mp4 is None
+    assert mkv == str(new_mkv)
+    assert newest_media_since(str(tmp_path / "does-not-exist"), now) == (None, None)
+
+
+def test_confirm_recording_file_progress_requires_strict_growth_and_respects_exclusions(
+    tmp_path: Path,
+) -> None:
+    now = time.time()
+    existing = tmp_path / "existing.mp4"
+    existing.write_bytes(b"already there")
+    fresh = tmp_path / "capture.mkv"
+    fresh.write_bytes(b"a")
+
+    ticks = iter([0.0, 0.1, 0.2, 0.3, 10.0])
+    grew = {"done": False}
+
+    def fake_sleep(_seconds: float) -> None:
+        if not grew["done"]:
+            fresh.write_bytes(b"a" * 64)
+            grew["done"] = True
+
+    result = confirm_recording_file_progress(
+        str(tmp_path),
+        now,
+        timeout=5.0,
+        exclude={normalized_media_path(existing)},
+        sleep_fn=fake_sleep,
+        monotonic_fn=lambda: next(ticks),
+        logger=logging.getLogger(__name__),
+    )
+    assert result == (str(fresh), ".mkv")
+
+    # Stop event terminates proof polling immediately.
+    stop_event = threading.Event()
+    stop_event.set()
+    assert (
+        confirm_recording_file_progress(
+            str(tmp_path),
+            now,
+            timeout=5.0,
+            stop_event=stop_event,
+            sleep_fn=lambda _s: None,
+            monotonic_fn=lambda: 0.0,
+        )
+        is None
+    )
+
+
+def test_discover_recorded_media_excludes_snapshot_and_raises_when_missing(tmp_path: Path) -> None:
+    now = time.time()
+    existing = tmp_path / "old_capture.mp4"
+    existing.write_bytes(b"preexisting")
+
+    with pytest.raises(ProcessError, match="Could not locate recorded media"):
+        discover_recorded_media(
+            str(tmp_path),
+            now,
+            phase_value="awaiting_media",
+            max_attempts=2,
+            exclude={normalized_media_path(existing)},
+            sleep_fn=lambda _s: None,
+        )
+
+    fresh = tmp_path / "new_capture.mkv"
+    fresh.write_bytes(b"fresh")
+    found_path, found_ext = discover_recorded_media(
+        str(tmp_path),
+        now,
+        phase_value="awaiting_media",
+        max_attempts=2,
+        exclude={normalized_media_path(existing)},
+        sleep_fn=lambda _s: None,
+        logger=logging.getLogger(__name__),
+    )
+    assert found_path == str(fresh)
+    assert found_ext == ".mkv"
+
+
+def test_wait_until_file_finalized_handles_transient_missing_growth_and_timeout(
+    tmp_path: Path,
+) -> None:
+    media = tmp_path / "clip.mp4"
+    sizes = iter([FileNotFoundError("not flushed yet"), 10, 20, 20, 20, 20])
+
+    def fake_getsize(_path: str) -> int:
+        val = next(sizes)
+        if isinstance(val, BaseException):
+            raise val
+        return val
+
+    with patch("scribe.core.recording_media.os.path.getsize", side_effect=fake_getsize):
+        assert wait_until_file_finalized(
+            str(media),
+            idle_seconds=1.0,
+            max_wait=10.0,
+            sleep_fn=lambda _s: None,
+        )
+
+    warnings: list[str] = []
+    growing = iter([10, 20, 30, 40])
+    with patch("scribe.core.recording_media.os.path.getsize", side_effect=lambda _p: next(growing)):
+        assert not wait_until_file_finalized(
+            str(media),
+            idle_seconds=3.0,
+            max_wait=1.5,
+            sleep_fn=lambda _s: None,
+            logger=logging.getLogger(__name__),
+            warn_timeout=warnings.append,
+        )
+    assert warnings and "still be writing" in warnings[0]
+
+
+def test_remux_mkv_to_mp4_fault_paths_preserve_source(tmp_path: Path) -> None:
+    mkv = tmp_path / "source.mkv"
+    mkv.write_bytes(b"mkv-data")
+    mp4 = tmp_path / "target.mp4"
+
+    # Missing ffmpeg returns False cleanly.
+    assert not remux_mkv_to_mp4(str(mkv), str(mp4), ffmpeg_path_fn=lambda: None)
+
+    # Nonzero exit returns False.
+    bad_proc = subprocess.CompletedProcess(args=["ffmpeg"], returncode=1, stdout=b"", stderr=b"err")
+    assert not remux_mkv_to_mp4(
+        str(mkv),
+        str(mp4),
+        ffmpeg_path_fn=lambda: Path("ffmpeg"),
+        run_fn=lambda *_a, **_kw: bad_proc,
+        logger=logging.getLogger(__name__),
+    )
+
+    # Timeout returns False.
+    def raise_timeout(*_a: object, **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        raise subprocess.TimeoutExpired(cmd=["ffmpeg"], timeout=600)
+
+    assert not remux_mkv_to_mp4(
+        str(mkv),
+        str(mp4),
+        ffmpeg_path_fn=lambda: Path("ffmpeg"),
+        run_fn=raise_timeout,
+        logger=logging.getLogger(__name__),
+    )
+
+    # OSError returns False.
+    def raise_oserror(*_a: object, **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        raise OSError("exec failed")
+
+    assert not remux_mkv_to_mp4(
+        str(mkv),
+        str(mp4),
+        ffmpeg_path_fn=lambda: Path("ffmpeg"),
+        run_fn=raise_oserror,
+        logger=logging.getLogger(__name__),
+    )
+
+    # Success creates non-empty mp4 and returns True.
+    def succeed(*_a: object, **_kw: object) -> subprocess.CompletedProcess[bytes]:
+        mp4.write_bytes(b"mp4-remuxed")
+        return subprocess.CompletedProcess(args=["ffmpeg"], returncode=0, stdout=b"", stderr=b"")
+
+    assert remux_mkv_to_mp4(
+        str(mkv),
+        str(mp4),
+        ffmpeg_path_fn=lambda: Path("ffmpeg"),
+        run_fn=succeed,
+    )
+    assert mkv.exists()
+
+
+def test_finalize_recording_media_handles_mkv_fallback_and_cross_device_copy(
+    tmp_path: Path,
+) -> None:
+    capture_dir = tmp_path / "capture"
+    out_dir = tmp_path / "out"
+    capture_dir.mkdir()
+    out_dir.mkdir()
+
+    # 1. MKV remux failure preserves MKV and falls back to copy2 when os.replace raises EXDEV.
+    mkv = capture_dir / "raw.mkv"
+    mkv.write_bytes(b"original-mkv")
+    notices: list[str] = []
+    with patch("scribe.core.recording_media.os.replace", side_effect=OSError("cross-device link")):
+        final_mkv = finalize_recording_media(
+            mkv,
+            ".mkv",
+            "Board: Call?",
+            1_700_000_000.0,
+            out_dir,
+            ffmpeg_path_fn=lambda: Path("ffmpeg"),
+            remux_fn=lambda _src, _dst: False,
+            notify_fn=notices.append,
+            logger=logging.getLogger(__name__),
+        )
+    assert final_mkv.suffix == ".mkv"
+    assert final_mkv.read_bytes() == b"original-mkv"
+    assert any("keeping MKV" in msg for msg in notices)
+
+    # 2. MKV remux success removes redundant source MKV and places MP4.
+    mkv2 = capture_dir / "raw2.mkv"
+    mkv2.write_bytes(b"original-mkv-2")
+
+    def fake_remux(_src: str, dst: str) -> bool:
+        Path(dst).write_bytes(b"remuxed-mp4-2")
+        return True
+
+    final_mp4 = finalize_recording_media(
+        mkv2,
+        ".mkv",
+        "Standup",
+        1_700_000_000.0,
+        out_dir,
+        ffmpeg_path_fn=lambda: Path("ffmpeg"),
+        remux_fn=fake_remux,
+        logger=logging.getLogger(__name__),
+    )
+    assert final_mp4.suffix == ".mp4"
+    assert final_mp4.read_bytes() == b"remuxed-mp4-2"
+    assert not mkv2.exists()
+
+    # 3. Unwritable output dir surfaces ProcessError cleanly.
+    with (
+        patch("scribe.core.recording_media.Path.write_bytes", side_effect=OSError("read-only")),
+        pytest.raises(ProcessError, match="Directory not writable"),
+    ):
+        ensure_dir_writable(out_dir)
+
+
+@given(
+    label=st.text(max_size=40),
+    ext=st.sampled_from([".mp4", ".mkv"]),
+)
+def test_safe_recording_filename_never_contains_forbidden_path_chars(label: str, ext: str) -> None:
+    name = safe_recording_filename(label, 1_700_000_000.0, ext)
+    assert name.endswith(ext)
+    assert not any(ch in name for ch in r'<>:"/\|?*')
+    assert len(name) > len(ext)

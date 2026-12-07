@@ -30,6 +30,13 @@ milestones that predate this repository's Git history.
   `.mp3`, etc.) within every quality profile and skipped the unused FFmpeg
   two-pass conversion in `max` when bounded faster-whisper reads the original
   media directly (#111).
+- Extracted OBS recording media discovery, growing-file startup proof, stability
+  waits, bounded MKV remuxing, and final placement from
+  `src/scribe/core/recorder.py` into `src/scribe/core/recording_media.py` with
+  deterministic fault-injection and property tests, and raised the enforced
+  combined statement-and-branch coverage floor from 81 percent to 83 percent.
+- Streamlined `README.md` for scannability while keeping deep operational
+  details in the linked `docs/` guides.
 
 ## [2.14.1] - 2026-12-07
 

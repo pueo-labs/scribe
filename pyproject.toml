@@ -219,6 +219,7 @@ allowed-confusables = ["×"]
 # docs/adr/ADR-002-exception-taxonomy-and-graceful-degradation.md. They are not
 # network attack surface.
 "src/scribe/core/recorder.py" = ["S110", "S112", "S603", "S607"]
+"src/scribe/core/recording_media.py" = ["S603"]
 "src/scribe/core/converter.py" = ["S603"]
 "src/scribe/utils/platform.py" = ["S603", "S606", "S607"]
 "src/scribe/utils/audio.py" = ["S110", "S603"]
@@ -342,7 +343,7 @@ addopts = [
     "--strict-markers",
     "--strict-config",
     # NOTE: Coverage flags are deliberately omitted here.
-    # The dedicated "Coverage (Python 3.14)" CI job passes --cov + --cov-fail-under=81 explicitly.
+    # The dedicated "Coverage (Python 3.14)" CI job passes --cov + --cov-fail-under=83 explicitly.
     # Keeping them out of global addopts ensures the lightweight matrix "Tests (Python X)" jobs
     # (which run only tests/unit with limited markers) stay fast and do not incorrectly enforce
     # the full-suite coverage gate on a partial run. Local developers can still pass --cov manually.
@@ -370,7 +371,7 @@ omit = [
 ]
 
 [tool.coverage.report]
-fail_under = 81  # Current enforced floor; target 90%+ as more pure logic gets property tests
+fail_under = 83  # Current enforced floor; target 90%+ as more pure logic gets property tests
 exclude_lines = [
     "pragma: no cover",
     "def __repr__",

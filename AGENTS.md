@@ -58,7 +58,7 @@ uv run pre-commit run --all-files
 uv run ruff format --check src tests
 uv run ruff check src tests
 uv run mypy --strict src/scribe
-uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=81 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow"
+uv run pytest --cov=scribe --cov-report=term-missing --cov-fail-under=83 -m "not gpu and not slow and not requires_openai and not requires_whisperx and not requires_pillow"
 uv run pip-audit --local --progress-spinner off --desc on
 uv run python scripts/audit_lock.py
 uv build --clear --package scribe --out-dir .agent/build

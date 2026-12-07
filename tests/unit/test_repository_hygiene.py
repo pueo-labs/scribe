@@ -165,10 +165,10 @@ def test_combined_coverage_floor_is_synchronized() -> None:
     with (REPOSITORY_ROOT / "pyproject.toml").open("rb") as pyproject:
         configuration = tomllib.load(pyproject)
 
-    assert configuration["tool"]["coverage"]["report"]["fail_under"] == 81
+    assert configuration["tool"]["coverage"]["report"]["fail_under"] == 83
     workflow = (REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "--cov-fail-under=81" in workflow
-    assert "--cov-fail-under=80" not in workflow
+    assert "--cov-fail-under=83" in workflow
+    assert "--cov-fail-under=81" not in workflow
 
 
 def test_mutation_testing_uses_current_schema_and_does_not_mask_crashes() -> None:
