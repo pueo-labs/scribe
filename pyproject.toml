@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scribe"
-version = "2.13.5"
+version = "2.14.0"
 description = "Local-first speech transcription, meeting notes, and recording tools"
 readme = "README.md"
 # ONNX Runtime still lacks cp315 wheels required by faster-whisper.

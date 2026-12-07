@@ -4,11 +4,20 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.13.5 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.14.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.14.0] - 2026-12-06
+
+This minor release ships `scribe update` and expanded `scribe version` output,
+resolves the `filelock` 4.2.4 security advisories, refreshes dependencies and
+CI automation, fixes first-run verifier/format/notes/init usability issues, and
+begins modularizing CLI artifact coordination with deterministic fault-injection
+tests. Operational proof moves from `2.13.6` to `2.14.1`, desktop hardware
+validation moves to `2.15.0`, and maintainability moves to `2.16.0`.
 
 ### Added
 
@@ -18,6 +27,8 @@ milestones that predate this repository's Git history.
   `uv-receipt.toml`.
 - Expanded `scribe version` with install method, recorded source ref, Python
   version, platform, and `--json` output while keeping the first line identical.
+- Enabled daily Dependabot dependency checks with grouped minor/patch
+  auto-merge and tracking issues for major updates.
 
 ### Security
 
@@ -28,16 +39,21 @@ milestones that predate this repository's Git history.
 
 - Refreshed locked Python dependencies (including OpenAI 3.65, Anthropic 2.17,
   Google GenAI 3.7, Transformers 5.26, pyannote.audio 4.2, CTranslate2 4.9.2,
-  ONNX Runtime 1.32, PyAV 18.1.1, and yt-dlp 2026.12.6), updated Rust
-  `symphonia` to `0.6.1`, and bumped CI tooling (`uv` 0.13.13, `setup-uv`
-  v10.4.2, `ruff-pre-commit` v0.17.6, and the November 2026 static FFmpeg
-  build).
+  ONNX Runtime 1.32, PyAV 18.1.1, multidict 7.2.1, maturin `>=1.16.0,<2.0`,
+  and yt-dlp 2026.12.6), updated Rust `symphonia` to `0.6.1`, updated Go
+  `golang.design/x/hotkey` to `0.6.4`, and bumped CI tooling (`uv` 0.13.13,
+  `setup-uv` v10.4.2, `ruff-pre-commit` v0.17.6, and the November 2026 static
+  FFmpeg build).
 - Adopted the shared `AGENTS.md` working-agreement baseline and disabled CI run
   cancellation (`cancel-in-progress: false`).
 - Updated the OpenAI chat default to `gpt-6.2-sol` (checked 2026-12-06), added
   December 11, 2026 shutdown notices for legacy `gpt-5`/`o3` ids, and updated
   the `gemini-4-argon` deprecation note (`gemini-4-carbon` routing from
   2026-12-15).
+- Extracted CLI artifact placement, structured output rendering, failure-summary
+  persistence, and music artifact writers from `src/scribe/cli/main.py` into
+  `src/scribe/cli/artifacts.py` with deterministic fault-injection and property
+  tests.
 
 ### Fixed
 
@@ -48,7 +64,7 @@ milestones that predate this repository's Git history.
 - `scribe transcribe`, `scribe url`, and `scribe batch` validate `--format` up
   front (exiting 2 before any audio or download work on unknown formats), and
   `Output Files` now lists every written structured output (`JSON`, `VTT`,
-  `SRT`, `Markdown`) alongside `.txt` and `.docx`.
+  `SRT`, `Markdown`) alongside `.txt` and `.docx` without mid-path wrapping.
 - `scribe notes` no longer retries refused loopback connections (such as an
   unstarted local Ollama server) and unwraps retry errors so final error lines
   show the underlying cause rather than a raw `RetryError` repr.
