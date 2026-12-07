@@ -52,7 +52,11 @@ def test_helper_finite_number_and_progress_safety(monkeypatch: pytest.MonkeyPatc
         "get_terminal_ui_config",
         lambda: SimpleNamespace(animation_mode="on"),
     )
-    monkeypatch.setattr(converter_mod.console, "file", SimpleNamespace(encoding="ascii"))
+    monkeypatch.setattr(
+        converter_mod,
+        "console",
+        SimpleNamespace(file=SimpleNamespace(encoding="ascii")),
+    )
     assert not _show_rich_progress(True)
 
     class _BrokenProgress:
