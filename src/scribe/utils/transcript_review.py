@@ -2,8 +2,8 @@
 
 import json
 import math
-import re
 import unicodedata
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from hashlib import file_digest
 from pathlib import Path
@@ -14,39 +14,259 @@ from scribe.utils.review_timeline import TimedTextIndex
 from scribe.utils.safe_write import atomic_write, safe_copy
 from scribe.utils.transcript_writers import transcript_to_dict
 
+_BUCKET_SECONDS = 15.0
+_COMPARISON_TOKEN_LIMIT = 2048
+_EDGE_TOLERANCE_SECONDS = 1.0
+
+
+def _is_word_char(ch: str) -> bool:
+    category = unicodedata.category(ch)
+    return category[0] in {"L", "N", "M"} or ch == "_"
+
+
+def _is_unspaced_script_char(ch: str) -> bool:
+    code = ord(ch)
+    if (
+        0x0E00 <= code <= 0x0E7F  # Thai
+        or 0x0E80 <= code <= 0x0EFF  # Lao
+        or 0x1000 <= code <= 0x109F  # Myanmar
+        or 0x1780 <= code <= 0x17FF  # Khmer
+        or 0x19E0 <= code <= 0x19FF  # Khmer Symbols
+        or 0xA9E0 <= code <= 0xA9FF  # Myanmar Extended-B
+        or 0xAA60 <= code <= 0xAA7F  # Myanmar Extended-A
+    ):
+        return True
+    name = unicodedata.name(ch, "")
+    return "CJK" in name or "HIRAGANA" in name or "KATAKANA" in name
+
+
+def _split_base_plus_marks(word: str) -> list[str]:
+    """Split an unspaced-script word into base-character plus combining-mark clusters."""
+    clusters: list[str] = []
+    for ch in word:
+        if unicodedata.category(ch).startswith("M") and clusters:
+            clusters[-1] += ch
+        else:
+            clusters.append(ch)
+    return clusters
+
 
 def _tokens(text: str) -> list[str]:
+    """Tokenize text for bounded acoustic comparison without dropping combining marks.
+
+    Unicode combining marks (category ``M*``) stay attached to their base characters
+    so vowel signs and diacritics (Devanagari matras, Thai/Lao/Khmer/Myanmar marks,
+    and Arabic harakat) are never dropped or split into spurious token fragments.
+    Optional Arabic harakat are intentionally preserved on their base letters so an
+    Arabic word with and without harakat remains a single-token comparison.
+    Unspaced scripts (CJK, Hiragana, Katakana, Thai, Lao, Khmer, Myanmar) are split
+    into base-plus-combining-marks clusters; numeric signs, currency symbols, and
+    percent markers remain attached to numeric tokens.
+    """
     text = unicodedata.normalize("NFKC", text).casefold()
-    words = []
-    for match in re.finditer(r"\w+(?:[.,]\d+)*", text):
-        word = match.group()
+    n = len(text)
+    words: list[str] = []
+    i = 0
+    while i < n:
+        if not _is_word_char(text[i]):
+            i += 1
+            continue
+        start = i
+        i += 1
+        while i < n:
+            ch = text[i]
+            if _is_word_char(ch) or (
+                ch in ".," and text[i - 1].isdigit() and i + 1 < n and text[i + 1].isdigit()
+            ):
+                i += 1
+            else:
+                break
+        end = i
+        word = text[start:end]
         if word[0].isdigit():
-            start = match.start()
-            while start and (
-                text[start - 1] in "+-±\u2212" or unicodedata.category(text[start - 1]) == "Sc"
+            prefix_start = start
+            while prefix_start > 0 and (
+                text[prefix_start - 1] in "+-±\u2212"
+                or unicodedata.category(text[prefix_start - 1]) == "Sc"
             ):
-                start -= 1
-            end = match.end()
-            while end < len(text) and (
-                text[end] in "%‰‱\u066a" or unicodedata.category(text[end]) == "Sc"
+                prefix_start -= 1
+            suffix_end = end
+            while suffix_end < n and (
+                text[suffix_end] in "%‰‱\u066a" or unicodedata.category(text[suffix_end]) == "Sc"
             ):
-                end += 1
-            word = text[start:end].replace("\u2212", "-")
+                suffix_end += 1
+            word = text[prefix_start:suffix_end].replace("\u2212", "-")
+            i = suffix_end
         words.append(word)
-    return [
-        piece
-        for word in words
-        for piece in (
-            list(word)
-            if any(
-                "CJK" in unicodedata.name(c, "")
-                or "HIRAGANA" in unicodedata.name(c, "")
-                or "KATAKANA" in unicodedata.name(c, "")
-                for c in word
-            )
-            else [word]
+
+    tokens: list[str] = []
+    for word in words:
+        if any(_is_unspaced_script_char(ch) for ch in word):
+            tokens.extend(_split_base_plus_marks(word))
+        else:
+            tokens.append(word)
+    return tokens
+
+
+@dataclass(frozen=True)
+class _BucketData:
+    index: int
+    start: float
+    end: float
+    first: str
+    second: str
+    left: list[str]
+    right: list[str]
+
+
+@dataclass(frozen=True)
+class _TimedToken:
+    token: str
+    bucket_idx: int
+    start: float
+    end: float
+    raw_text: str
+
+
+def _intervals_near(left: _TimedToken, right: _TimedToken, tolerance: float) -> bool:
+    return left.start - tolerance <= right.end and right.start - tolerance <= left.end
+
+
+def _timed_tokens_for_bucket(
+    index: TimedTextIndex, bucket_idx: int, start: float, end: float
+) -> list[_TimedToken]:
+    timed: list[_TimedToken] = []
+    for item_start, item_end, _, text in index.items_at(start, end):
+        stripped = text.strip()
+        for tok in _tokens(text):
+            timed.append(_TimedToken(tok, bucket_idx, item_start, item_end, stripped))
+    return timed
+
+
+def _single_bucket_span(bucket: _BucketData) -> ReviewSpan:
+    matcher = SequenceMatcher(None, bucket.left, bucket.right, autojunk=False)
+    reasons: tuple[str, ...] = tuple(
+        sorted({tag for tag, *_ in matcher.get_opcodes() if tag != "equal"})
+    )
+    if [token for token in bucket.left if any(c.isdigit() for c in token)] != [
+        token for token in bucket.right if any(c.isdigit() for c in token)
+    ]:
+        reasons += ("numeric disagreement",)
+    if not bucket.left or not bucket.right:
+        reasons += ("speech coverage disagreement",)
+    return ReviewSpan(bucket.start, bucket.end, reasons, bucket.first, bucket.second)
+
+
+def _reconcile_bucket_run(
+    run: list[_BucketData],
+    primary_index: TimedTextIndex,
+    secondary_index: TimedTextIndex,
+) -> list[ReviewSpan]:
+    """Align adjacent disagreeing buckets so words shifting across 15 s edges do not double-flag."""
+    if len(run) == 1:
+        return [_single_bucket_span(run[0])]
+
+    left_items: list[_TimedToken] = []
+    right_items: list[_TimedToken] = []
+    bucket_by_idx = {bucket.index: bucket for bucket in run}
+    for bucket in run:
+        left_items.extend(
+            _timed_tokens_for_bucket(primary_index, bucket.index, bucket.start, bucket.end)
         )
-    ]
+        right_items.extend(
+            _timed_tokens_for_bucket(secondary_index, bucket.index, bucket.start, bucket.end)
+        )
+
+    left_seq = [item.token for item in left_items]
+    right_seq = [item.token for item in right_items]
+    matcher = SequenceMatcher(None, left_seq, right_seq, autojunk=False)
+
+    edits_by_bucket: dict[int, list[tuple[str, list[_TimedToken], list[_TimedToken]]]] = {}
+    matched_left_buckets: set[int] = set()
+    matched_right_buckets: set[int] = set()
+
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            for offset in range(i2 - i1):
+                left_tok = left_items[i1 + offset]
+                right_tok = right_items[j1 + offset]
+                if _intervals_near(left_tok, right_tok, _EDGE_TOLERANCE_SECONDS):
+                    matched_left_buckets.add(left_tok.bucket_idx)
+                    matched_right_buckets.add(right_tok.bucket_idx)
+                else:
+                    edits_by_bucket.setdefault(left_tok.bucket_idx, []).append(
+                        ("delete", [left_tok], [])
+                    )
+                    edits_by_bucket.setdefault(right_tok.bucket_idx, []).append(
+                        ("insert", [], [right_tok])
+                    )
+            continue
+
+        left_slice = left_items[i1:i2]
+        right_slice = right_items[j1:j2]
+        owner = left_slice[0].bucket_idx if left_slice else right_slice[0].bucket_idx
+        edits_by_bucket.setdefault(owner, []).append((tag, left_slice, right_slice))
+
+    emitted: list[ReviewSpan] = []
+    for bucket in run:
+        bucket_edits = edits_by_bucket.get(bucket.index)
+        if not bucket_edits:
+            continue
+        reason_tags = sorted({tag for tag, _, _ in bucket_edits})
+        reasons: tuple[str, ...] = tuple(reason_tags)
+        left_nums = [
+            tok.token
+            for _, l_slice, _ in bucket_edits
+            for tok in l_slice
+            if any(c.isdigit() for c in tok.token)
+        ]
+        right_nums = [
+            tok.token
+            for _, _, r_slice in bucket_edits
+            for tok in r_slice
+            if any(c.isdigit() for c in tok.token)
+        ]
+        if left_nums != right_nums:
+            reasons += ("numeric disagreement",)
+
+        has_primary_coverage = bool(bucket.left) or bucket.index in matched_right_buckets
+        has_secondary_coverage = bool(bucket.right) or bucket.index in matched_left_buckets
+        if (not has_primary_coverage) or (not has_secondary_coverage):
+            reasons += ("speech coverage disagreement",)
+
+        primary_text = bucket.first
+        secondary_text = bucket.second
+        # Include cross-edge counterpart text involved in this bucket's edits so review
+        # output shows both sides when a replacement straddles a 15 s boundary.
+        extra_primary = [
+            tok.raw_text
+            for _, l_slice, _ in bucket_edits
+            for tok in l_slice
+            if tok.bucket_idx != bucket.index and tok.raw_text
+        ]
+        extra_secondary = [
+            tok.raw_text
+            for _, _, r_slice in bucket_edits
+            for tok in r_slice
+            if tok.bucket_idx != bucket.index and tok.raw_text
+        ]
+        if extra_primary:
+            unique_primary = list(dict.fromkeys(extra_primary))
+            primary_text = " ".join(part for part in (primary_text, *unique_primary) if part)
+        if extra_secondary:
+            unique_secondary = list(dict.fromkeys(extra_secondary))
+            secondary_text = " ".join(part for part in (secondary_text, *unique_secondary) if part)
+
+        emitted.append(
+            ReviewSpan(
+                bucket_by_idx[bucket.index].start,
+                bucket_by_idx[bucket.index].end,
+                reasons,
+                primary_text,
+                secondary_text,
+            )
+        )
+    return emitted
 
 
 def _shared_speech_gaps(
@@ -100,29 +320,50 @@ def compare_passes(primary: Transcript, secondary: AcousticPass) -> list[ReviewS
     if primary.duration is not None and abs(primary.duration - duration) > 1:
         spans.append(ReviewSpan(0, duration, ("primary duration differs from decoded source",)))
     start = 0.0
+    bucket_idx = 0
+    pending_run: list[_BucketData] = []
+    run_left_tokens = 0
+    run_right_tokens = 0
+
+    def _flush_run() -> None:
+        nonlocal pending_run, run_left_tokens, run_right_tokens
+        if pending_run:
+            spans.extend(_reconcile_bucket_run(pending_run, primary_index, secondary_index))
+            pending_run = []
+            run_left_tokens = 0
+            run_right_tokens = 0
+
     while start < duration:
-        end = min(duration, start + 15)
+        end = min(duration, start + _BUCKET_SECONDS)
         first = primary_index.text_at(start, end)
         second = secondary_index.text_at(start, end)
         left, right = _tokens(first), _tokens(second)
-        if left != right:
-            reasons: tuple[str, ...]
+        if left == right:
+            _flush_run()
+        elif max(len(left), len(right)) > _COMPARISON_TOKEN_LIMIT:
+            _flush_run()
             # Never align an unbounded transcript or pathological model output.
-            if max(len(left), len(right)) > 2048:
-                reasons = ("comparison token limit; requires source review",)
-            else:
-                matcher = SequenceMatcher(None, left, right, autojunk=False)
-                reasons = tuple(
-                    sorted({tag for tag, *_ in matcher.get_opcodes() if tag != "equal"})
+            spans.append(
+                ReviewSpan(
+                    start,
+                    end,
+                    ("comparison token limit; requires source review",),
+                    first,
+                    second,
                 )
-                if [token for token in left if any(c.isdigit() for c in token)] != [
-                    token for token in right if any(c.isdigit() for c in token)
-                ]:
-                    reasons += ("numeric disagreement",)
-                if not left or not right:
-                    reasons += ("speech coverage disagreement",)
-            spans.append(ReviewSpan(start, end, reasons, first, second))
+            )
+        else:
+            if pending_run and (
+                run_left_tokens + len(left) > _COMPARISON_TOKEN_LIMIT
+                or run_right_tokens + len(right) > _COMPARISON_TOKEN_LIMIT
+            ):
+                _flush_run()
+            pending_run.append(_BucketData(bucket_idx, start, end, first, second, left, right))
+            run_left_tokens += len(left)
+            run_right_tokens += len(right)
         start = end
+        bucket_idx += 1
+    _flush_run()
     for window in secondary.windows:
         if window.stable_language is None and window.status != "no_speech":
             spans.append(ReviewSpan(window.start, window.end, ("uncertain language",)))

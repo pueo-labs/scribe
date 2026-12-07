@@ -61,7 +61,7 @@ silently selects a smaller primary or cloud processing.
 The local faster-whisper review path samples overlapping 15-second windows every
 7.5 seconds, including the recording's end. Speech activity and up to five model
 language scores are recorded per window. Scores are not calibrated correctness
-probabilities. Consensus above the fixed confidence and margin thresholds permits
+probabilities. Consensus above the fixed 0.80 confidence threshold permits
 same-language regions of up to five minutes. Uncertain regions are decoded
 separately with previous-text conditioning disabled. A language change resets
 context. One second of audio context overlaps boundaries; each timed word is

@@ -298,7 +298,7 @@ class LocalWhisperTranscriber:
             segments_iter, info = model.transcribe(
                 str(audio_path),
                 language=None,  # Auto-detect
-                beam_size=5,  # Faster for detection
+                beam_size=5,  # Match transcription beam width for reliable detection
                 best_of=5,
                 vad_filter=True,
                 vad_parameters={"min_silence_duration_ms": 400},
