@@ -2,21 +2,19 @@
 OBS Studio recording integration (migrated from working record.py).
 
 This module provides OBS WebSocket integration for automated recording
-with fallback to CLI control. The original implementation worked well,
-so it's been preserved with minimal changes.
+with fallback to CLI control, delegating lifecycle, WebSocket discovery,
+live monitoring, and media finalization to typed core modules.
 """
 
 import logging
-import os
+import os  # noqa: F401  # Preserved for monkeypatches targeting scribe.core.recorder.os.path
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +47,78 @@ from scribe.core.obs_lifecycle import (
 )
 from scribe.core.obs_lifecycle import (
     start_stop_listener as _start_stop_listener_impl,
+)
+from scribe.core.obs_monitor import (
+    RECORDING_STALL_WARNING_SECONDS as _RECORDING_STALL_WARNING_SECONDS,
+)
+from scribe.core.obs_monitor import (
+    RECORDING_STATUS_CLEAR_WIDTH as _RECORDING_STATUS_CLEAR_WIDTH,
+)
+from scribe.core.obs_monitor import (
+    RecordingStopResult,
+)
+from scribe.core.obs_monitor import (
+    check_recording_duration_limit as _check_recording_duration_limit_impl,
+)
+from scribe.core.obs_monitor import (
+    clear_recording_status as _clear_recording_status_impl,
+)
+from scribe.core.obs_monitor import (
+    format_recording_status as _format_recording_status_impl,
+)
+from scribe.core.obs_monitor import (
+    wait_for_stop_cli as _wait_for_stop_cli_impl,
+)
+from scribe.core.obs_monitor import (
+    wait_for_stop_with_input as _wait_for_stop_with_input_impl,
+)
+from scribe.core.obs_monitor import (
+    write_recording_status as _write_recording_status_impl,
+)
+from scribe.core.obs_websocket import (
+    OBS_SOCKET_ERRORS as _OBS_SOCKET_ERRORS,
+)
+from scribe.core.obs_websocket import (
+    RECORDING_START_TIMEOUT_SECONDS as _RECORDING_START_TIMEOUT_SECONDS,
+)
+from scribe.core.obs_websocket import (
+    OBSPreflightResult,
+)
+from scribe.core.obs_websocket import (
+    candidate_obs_hosts as _candidate_obs_hosts_impl,
+)
+from scribe.core.obs_websocket import (
+    candidate_obs_ports as _candidate_obs_ports_impl,
+)
+from scribe.core.obs_websocket import (
+    check_obs_preflight as _check_obs_preflight_impl,
+)
+from scribe.core.obs_websocket import (
+    get_effective_record_dir as _get_effective_record_dir_impl,
+)
+from scribe.core.obs_websocket import (
+    numeric_status_value as _numeric_status_value_impl,
+)
+from scribe.core.obs_websocket import (
+    obs_password_fix_suggestion as _obs_password_fix_suggestion_impl,
+)
+from scribe.core.obs_websocket import (
+    obs_port_fix_suggestion as _obs_port_fix_suggestion_impl,
+)
+from scribe.core.obs_websocket import (
+    reconnect_obs_client as _reconnect_obs_client_impl,
+)
+from scribe.core.obs_websocket import (
+    set_record_dir_if_possible as _set_record_dir_if_possible_impl,
+)
+from scribe.core.obs_websocket import (
+    start_recording_if_needed as _start_recording_if_needed_impl,
+)
+from scribe.core.obs_websocket import (
+    try_connect_to_running_obs as _try_connect_to_running_obs_impl,
+)
+from scribe.core.obs_websocket import (
+    wait_for_obs_startup as _wait_for_obs_startup_impl,
 )
 from scribe.core.recording_media import (
     confirm_recording_file_progress as _confirm_recording_file_progress_impl,
@@ -94,7 +164,6 @@ from scribe.core.recording_policy import (
     recording_media_candidate_dirs,
     recording_warning_seconds,
     should_fallback_websocket_to_cli,
-    step_recording_duration_limit,
 )
 from scribe.exceptions import ProcessError
 from scribe.models.config import ScribeConfig
@@ -104,96 +173,48 @@ from scribe.utils.platform import get_ffmpeg_path, get_obs_executable_path
 
 logger = get_logger(__name__)
 
-# ADR-002: typed exception groups for intentional graceful-degradation sites.
-_OBS_SOCKET_ERRORS = (ConnectionError, OSError, TimeoutError)
-_RECORDING_STATUS_CLEAR_WIDTH = 80
-_RECORDING_START_TIMEOUT_SECONDS = 15.0
 _RECORDING_FILE_PROOF_TIMEOUT_SECONDS = 15.0
-_RECORDING_STALL_WARNING_SECONDS = 15.0
 
-
-# NOTE ON ERROR HANDLING IN THIS MODULE
-# --------------------------------------
-# This module intentionally uses broader exception handling (catching Exception
-# in specific places) + explicit fallbacks for the following reasons:
-#   - OBS Studio is external desktop software that may or may not be running,
-#     may use WebSocket or CLI control, and can be in any state.
-#   - Hardware variability (Windows primary target, multiple OBS versions,
-#     permission differences, path differences) requires graceful degradation.
-#   - The design prioritizes "recording still succeeds" over "fail fast on any
-#     unexpected state".
-# All such sites log at appropriate levels (debug/warning) and either:
-#   - Fall back to a secondary strategy (WebSocket -> CLI), or
-#   - Raise a typed ScribeError (ProcessError) with context for the caller.
-# See ADR-002 for the exception taxonomy and recovery rationale.
-# This is NOT a violation of defensive programming - it is a deliberate
-# reliability choice for local-first desktop tools interacting with flaky
-# external processes.
+obs_error: Any = None
+obs_reqs: Any = None
 
 # Try to import OBS WebSocket library
 try:
-    from obsws_python import error as obs_error
-    from obsws_python import reqs as obs_reqs
+    from obsws_python import error as _obs_error
+    from obsws_python import reqs as _obs_reqs
 
+    obs_error = _obs_error
+    obs_reqs = _obs_reqs
     OBS_AVAILABLE = True
 
-    # obsws_python logs expected, scribe-handled failures via logger.exception(),
-    # e.g. the code 207 "OBS not ready" retries during startup and the IPv6
-    # "hostname is invalid" probe. Because scribe's handlers live on the "scribe"
-    # logger tree, these records propagate to the root logger and get dumped raw
-    # to stderr by logging's last-resort handler, scaring users about conditions
-    # scribe already recovers from. Silence the library; genuine failures are
-    # surfaced by scribe's own typed errors with actionable guidance.
+    # Silence obsws_python's root-propagating logger.exception() chatter for
+    # scribe-handled startup retries and IPv6 probes.
     logging.getLogger("obsws_python").setLevel(logging.CRITICAL)
 except ImportError:
     OBS_AVAILABLE = False
     logger.warning("obsws_python not installed. OBS integration will use CLI fallback only.")
 
-
-@dataclass(frozen=True)
-class OBSPreflightResult:
-    """Read-only OBS WebSocket validation result."""
-
-    status: str
-    message: str
-    details: tuple[str, ...] = ()
-    fix_suggestion: str | None = None
-    endpoint: str | None = None
-    recording_active: bool | None = None
-
-    @property
-    def ok(self) -> bool:
-        """Whether Quick Record can use OBS WebSocket."""
-        return self.status == "pass"
-
-
-@dataclass(frozen=True)
-class RecordingStopResult:
-    """Outcome reported by the live recording monitor."""
-
-    output_path: str | None = None
-    unexpected_stop: bool = False
+__all__ = [
+    "OBS_AVAILABLE",
+    "_OBS_SOCKET_ERRORS",
+    "_RECORDING_STALL_WARNING_SECONDS",
+    "_RECORDING_START_TIMEOUT_SECONDS",
+    "_RECORDING_STATUS_CLEAR_WIDTH",
+    "OBSPreflightResult",
+    "OBSRecorder",
+    "RecordingStopResult",
+]
 
 
 class OBSRecorder:
     """
     OBS Studio recording integration with WebSocket and CLI fallback.
 
-    This class handles:
-    - OBS WebSocket connection with retry
-    - Automatic OBS launch if not running
-    - Interactive stop listener
-    - MKV to MP4 remuxing
-    - File detection and finalization
+    Coordinates OBS connection, startup proof, live stop monitoring,
+    MKV-to-MP4 remuxing, and atomic recording finalization.
     """
 
     def __init__(self, config: ScribeConfig) -> None:
-        """
-        Initialize OBS recorder.
-
-        Args:
-            config: System configuration
-        """
         self.config = config
         self.obs_host = config.obs_host
         self.obs_port = config.obs_port
@@ -206,27 +227,15 @@ class OBSRecorder:
         self._stop_input_buffer: list[str] = []
 
     def record(self, meeting_name: str) -> Path:
-        """
-        Start OBS recording and wait for completion.
-
-        Args:
-            meeting_name: Name of the meeting/recording
-
-        Returns:
-            Path to recorded file
-
-        Raises:
-            ProcessError: If recording fails
-        """
+        """Start OBS recording and wait for completion."""
         logger.info(f"Starting OBS recording: {meeting_name}")
         self._session = RecordingSessionTracker()
         self._session.advance(RecordingEvent.BEGIN)
 
-        # Ensure output directory is writable
         try:
             self._ensure_dir_writable(self.output_folder)
-        except (ProcessError, OSError) as e:
-            logger.warning(f"Cannot use configured output folder: {e}")
+        except (ProcessError, OSError) as exc:
+            logger.warning(f"Cannot use configured output folder: {exc}")
             fallback = Path(tempfile.gettempdir()) / "obs_recordings"
             logger.warning(f"Falling back to: {fallback}")
             self.output_folder = self._ensure_dir_writable(fallback)
@@ -234,35 +243,30 @@ class OBSRecorder:
         stop_event, restore_sigint = self._start_stop_listener()
 
         try:
-            # Try WebSocket control first
             if OBS_AVAILABLE:
                 return self._record_with_websocket(meeting_name, stop_event)
-            else:
-                logger.info("Using CLI fallback (obsws_python not available)")
-                return self._record_with_cli(meeting_name, stop_event)
-
+            logger.info("Using CLI fallback (obsws_python not available)")
+            return self._record_with_cli(meeting_name, stop_event)
         except ProcessError:
-            # Already a ProcessError - don't double-wrap, but retain truthful
-            # lifecycle evidence for session summaries.
             with suppress(ValueError):
                 self._session.advance(RecordingEvent.CANCEL)
             raise
-        except OSError as e:
-            logger.error("Recording failed (OS error): %s", e)
+        except OSError as exc:
+            logger.error("Recording failed (OS error): %s", exc)
             with suppress(ValueError):
                 self._session.advance(RecordingEvent.CANCEL)
             raise ProcessError(
-                f"OBS recording failed: {e}",
+                f"OBS recording failed: {exc}",
                 context={"meeting": meeting_name, "phase": self._session.phase.value},
-            ) from e
-        except Exception as e:
-            logger.error(f"Recording failed: {e}")
+            ) from exc
+        except Exception as exc:
+            logger.error(f"Recording failed: {exc}")
             with suppress(ValueError):
                 self._session.advance(RecordingEvent.CANCEL)
             raise ProcessError(
-                f"OBS recording failed: {e}",
+                f"OBS recording failed: {exc}",
                 context={"meeting": meeting_name, "phase": self._session.phase.value},
-            )
+            ) from exc
         finally:
             restore_sigint()
 
@@ -272,20 +276,13 @@ class OBSRecorder:
             self._session.advance(RecordingEvent.BEGIN)
 
     def _record_with_websocket(self, meeting_name: str, stop_event: threading.Event) -> Path:
-        """Record using OBS WebSocket.
-
-        Falls back to CLI mode only when the WebSocket *connection* cannot be
-        established.  Errors during an active recording (start/stop/file
-        detection) are raised so the user gets clear feedback.
-        """
+        """Record using OBS WebSocket, falling back to CLI only on connection failure."""
         self._ensure_recording_session_started()
         try:
             with self._connect_obs() as client:
                 self._set_record_dir_if_possible(client, str(self.output_folder))
                 eff_dir = self._get_effective_record_dir(client, str(self.output_folder))
 
-                # Timestamp before StartRecord so a file created immediately by OBS
-                # cannot fall just outside the discovery window.
                 media_baseline = self._recording_media_snapshot(eff_dir)
                 start_ts = time.time()
                 self._start_recording_if_needed(client)
@@ -339,34 +336,29 @@ class OBSRecorder:
                 self._session.advance(RecordingEvent.FINALIZED)
                 return final_path
 
-        except (OBSActiveRecordingError, OBSAuthenticationError) as e:
-            # Don't spam console with "blocked fallback" for auth errors; the
-            # raised ProcessError already gives the user clear guidance.
+        except (OBSActiveRecordingError, OBSAuthenticationError) as exc:
             logger.debug(
                 "OBS WebSocket %s: %s",
-                "auth failed" if isinstance(e, OBSAuthenticationError) else "busy",
-                e,
+                "auth failed" if isinstance(exc, OBSAuthenticationError) else "busy",
+                exc,
             )
             with suppress(ValueError):
                 self._session.advance(
                     RecordingEvent.CONNECT_BUSY
-                    if isinstance(e, OBSActiveRecordingError)
+                    if isinstance(exc, OBSActiveRecordingError)
                     else RecordingEvent.CONNECT_AUTH_FAIL
                 )
-            raise ProcessError(str(e), context={"phase": self._session.phase.value}) from e
-        except ConnectionError as e:
-            # An existing OBS process already had its one idle relaunch. Starting
-            # --startrecording on another instance can leave a capture whose only
-            # stop is a manual request, so that fallback is refused.
-            if should_fallback_websocket_to_cli(e) and not self._obs_process_running():
+            raise ProcessError(str(exc), context={"phase": self._session.phase.value}) from exc
+        except ConnectionError as exc:
+            if should_fallback_websocket_to_cli(exc) and not self._obs_process_running():
                 logger.warning("WebSocket connection failed, falling back to CLI mode")
                 return self._record_with_cli(meeting_name, stop_event)
             with suppress(ValueError):
                 self._session.advance(RecordingEvent.CANCEL)
             raise ProcessError(
-                f"OBS WebSocket connection failed: {e}",
+                f"OBS WebSocket connection failed: {exc}",
                 context={"phase": self._session.phase.value},
-            ) from e
+            ) from exc
 
     @staticmethod
     def _usable_reported_media(path: str | None, start_ts: float) -> tuple[str, str] | None:
@@ -425,14 +417,7 @@ class OBSRecorder:
         )
 
     def _record_with_cli(self, meeting_name: str, stop_event: threading.Event) -> Path:
-        """Start emergency capture only when Scribe can stop it, or the user owns it.
-
-        An OBS process that is already running is left untouched. A second
-        ``--startrecording`` instance has no guaranteed stop. CLI mode can launch
-        OBS only when nothing is running, then reconnect through WebSocket for
-        the stop. If that client never appears, the user stops the capture they
-        can see. Scribe does not terminate OBS.
-        """
+        """Start emergency capture only when Scribe can stop it, or the user owns it."""
         from scribe.utils.logging import console
 
         self._ensure_recording_session_started()
@@ -459,8 +444,8 @@ class OBSRecorder:
             console.print("[cyan]Starting OBS emergency capture...[/cyan]")
             try:
                 self._launch_obs(obs_exe, start_recording=True, allow_multi=False)
-            except OSError as e:
-                raise ProcessError(f"Could not launch OBS emergency capture: {e}") from e
+            except OSError as exc:
+                raise ProcessError(f"Could not launch OBS emergency capture: {exc}") from exc
         else:
             console.print(
                 "[yellow]OBS executable was not found. Open OBS and click Start "
@@ -472,9 +457,9 @@ class OBSRecorder:
         console.print("[dim]Looking for new media files in:[/dim]")
 
         candidate_dirs = recording_media_candidate_dirs(self.output_folder)
-        for d in candidate_dirs:
-            if d.exists():
-                console.print(f"[dim]  - {d}[/dim]")
+        for directory in candidate_dirs:
+            if directory.exists():
+                console.print(f"[dim]  - {directory}[/dim]")
 
         confirmed_media = self._confirm_recording_file_progress(
             str(self.output_folder),
@@ -559,201 +544,29 @@ class OBSRecorder:
         return final_path
 
     def check_obs_preflight(self, timeout: float = 0.75) -> OBSPreflightResult:
-        """Fast, read-only OBS WebSocket preflight.
-
-        This intentionally does not launch OBS, kill OBS, start recording, stop
-        recording, set folders, or transcribe. It is safe to run before a meeting
-        and useful during debugging because it tests the same lightweight status
-        request Quick Record needs before it can control OBS.
-        """
-        hosts = self._candidate_obs_hosts()
-        ports = self._candidate_obs_ports()
-        details: list[str] = [
-            f"configured host={self.obs_host}",
-            f"configured port={self.obs_port}",
-            f"password={'set' if self.obs_password else 'not set'}",
-        ]
-
-        obs_running = self._obs_process_running()
-        details.append(f"obs process={'running' if obs_running else 'not detected'}")
-        recording_mux_running = self._obs_recording_process_running()
-        details.append(f"recording mux={'running' if recording_mux_running else 'not detected'}")
-        obs_config = read_obs_websocket_config()
-        if obs_config.path is not None:
-            details.append(f"obs config={obs_config.path}")
-        if obs_config.error:
-            details.append(f"obs config status={obs_config.error}")
-        if obs_config.server_enabled is not None:
-            details.append(f"obs websocket enabled={obs_config.server_enabled}")
-        if obs_config.server_port is not None:
-            details.append(f"obs websocket port={obs_config.server_port}")
-        if obs_config.auth_required is not None:
-            details.append(f"obs websocket auth required={obs_config.auth_required}")
-
-        if obs_config.exists and not obs_config.error and obs_config.server_enabled is False:
-            return OBSPreflightResult(
-                status="fail",
-                message="OBS WebSocket server is disabled",
-                details=tuple(details),
-                fix_suggestion=(
-                    "Open OBS, enable Tools > WebSocket Server Settings, then rerun "
-                    "`scribe rec --check`."
-                ),
-            )
-
-        if (
-            obs_config.exists
-            and not obs_config.error
-            and obs_config.server_port is not None
-            and obs_config.server_port != self.obs_port
-        ):
-            return OBSPreflightResult(
-                status="fail",
-                message="OBS WebSocket port mismatch",
-                details=tuple(details),
-                fix_suggestion=self._obs_port_fix_suggestion(obs_config.server_port),
-            )
-
-        if (
-            obs_config.exists
-            and not obs_config.error
-            and obs_config.auth_required
-            and not self.obs_password
-        ):
-            return OBSPreflightResult(
-                status="fail",
-                message="OBS WebSocket requires a password",
-                details=tuple(details),
-                fix_suggestion=self._obs_password_fix_suggestion(),
-            )
-
-        if not OBS_AVAILABLE:
-            return OBSPreflightResult(
-                status="fail",
-                message="obsws_python is not installed",
-                details=tuple(details),
-                fix_suggestion="Install Scribe with OBS WebSocket support and rerun this check.",
-            )
-
-        any_listening = False
-        request_failures: list[str] = []
-        for host in hosts:
-            for port in ports:
-                endpoint = f"{host}:{port}"
-                if not self._port_listening(host, port, timeout=timeout):
-                    details.append(f"{endpoint}: tcp closed")
-                    continue
-
-                any_listening = True
-                details.append(f"{endpoint}: tcp open")
-                client = None
-                try:
-                    client = obs_reqs.ReqClient(
-                        host=host,
-                        port=port,
-                        password=self.obs_password,
-                        timeout=max(1.0, timeout),
-                    )
-                    status = client.get_record_status()
-                    active = bool(getattr(status, "output_active", False))
-                    details.append(f"{endpoint}: get_record_status ok")
-                    return OBSPreflightResult(
-                        status="pass",
-                        message=(
-                            "OBS WebSocket is ready; recording is active"
-                            if active
-                            else "OBS WebSocket is ready; recording is inactive"
-                        ),
-                        details=tuple(details),
-                        endpoint=endpoint,
-                        recording_active=active,
-                    )
-                except ValueError as e:
-                    failure = f"{endpoint}: invalid host for WebSocket client ({e})"
-                    details.append(failure)
-                    request_failures.append(failure)
-                except obs_error.OBSSDKRequestError as e:
-                    failure = f"{endpoint}: OBS request failed ({e})"
-                    details.append(failure)
-                    request_failures.append(failure)
-                    if self._is_obs_auth_error(e):
-                        return OBSPreflightResult(
-                            status="fail",
-                            message="OBS WebSocket authentication failed",
-                            details=tuple(details),
-                            fix_suggestion=self._obs_password_fix_suggestion(wrong=True),
-                            endpoint=endpoint,
-                        )
-                except Exception as e:
-                    failure = f"{endpoint}: WebSocket status request failed ({e})"
-                    details.append(failure)
-                    request_failures.append(failure)
-                    if self._is_obs_auth_error(e):
-                        return OBSPreflightResult(
-                            status="fail",
-                            message="OBS WebSocket authentication failed",
-                            details=tuple(details),
-                            fix_suggestion=self._obs_password_fix_suggestion(wrong=True),
-                            endpoint=endpoint,
-                        )
-                finally:
-                    if client is not None:
-                        with suppress(Exception):
-                            client.disconnect()
-
-        if not any_listening:
-            if recording_mux_running:
-                return OBSPreflightResult(
-                    status="fail",
-                    message="OBS appears to be recording, but WebSocket is not reachable",
-                    details=tuple(details),
-                    fix_suggestion=(
-                        "Do not restart OBS during this recording. Finish the recording "
-                        "manually, then run `scribe rec --check` before the next one."
-                    ),
-                )
-            return OBSPreflightResult(
-                status="fail",
-                message="OBS WebSocket port is not listening",
-                details=tuple(details),
-                fix_suggestion=(
-                    "Open OBS, enable Tools > WebSocket Server Settings, then rerun "
-                    "`scribe rec --check`. If OBS uses a different port, run "
-                    "`scribe init --force` and set that port."
-                ),
-            )
-
-        return OBSPreflightResult(
-            status="fail",
-            message="OBS WebSocket port is open, but the status request failed",
-            details=tuple(details),
-            fix_suggestion=(
-                "Check OBS WebSocket authentication and wait until OBS startup is complete, "
-                "then rerun `scribe rec --check`."
-            ),
-            endpoint=None,
+        """Fast, read-only OBS WebSocket preflight."""
+        return _check_obs_preflight_impl(
+            obs_host=self.obs_host,
+            obs_port=self.obs_port,
+            obs_password=self.obs_password,
+            obs_available=OBS_AVAILABLE,
+            obs_reqs_mod=obs_reqs,
+            obs_error_mod=obs_error,
+            hosts=self._candidate_obs_hosts(),
+            ports=self._candidate_obs_ports(),
+            obs_process_running_fn=self._obs_process_running,
+            obs_recording_process_running_fn=self._obs_recording_process_running,
+            read_obs_websocket_config_fn=read_obs_websocket_config,
+            port_listening_fn=self._port_listening,
+            timeout=timeout,
         )
 
     def _obs_port_fix_suggestion(self, obs_port: int) -> str:
-        return (
-            f"Run `scribe init --force` and set OBS port {obs_port}, or set CMD "
-            f"`set SCRIBE_OBS_PORT={obs_port}` or PowerShell "
-            f"`$env:SCRIBE_OBS_PORT='{obs_port}'`. On a Linux shell, "
-            f"`export SCRIBE_OBS_PORT={obs_port}`."
-        )
+        return _obs_port_fix_suggestion_impl(obs_port)
 
     @staticmethod
     def _obs_password_fix_suggestion(*, wrong: bool = False) -> str:
-        prefix = (
-            "OBS rejected the configured password. "
-            if wrong
-            else "OBS requires a WebSocket password. "
-        )
-        return (
-            f"{prefix}In OBS, open Tools > WebSocket Server Settings > Show Connect Info, "
-            "copy the Server Password, then run `scribe init --force` or update "
-            "[obs].password in your Scribe config file."
-        )
+        return _obs_password_fix_suggestion_impl(wrong=wrong)
 
     @staticmethod
     def _is_obs_auth_error(error: Exception | str) -> bool:
@@ -802,170 +615,44 @@ class OBSRecorder:
         )
 
     def _try_connect_to_running_obs(self, hosts: list[str], ports: list[int]) -> Any | None:
-        """
-        Attempt to connect to already-running OBS instance.
-
-        Returns client if successful, None otherwise.
-        Handles the case where OBS is starting up and not yet ready.
-        """
-        for h in hosts:
-            for p in ports:
-                is_listening = self._port_listening(h, p, timeout=0.3)
-                logger.debug(f"Port check {h}:{p} = {is_listening}")
-                if is_listening:
-                    client = None
-                    try:
-                        client = obs_reqs.ReqClient(
-                            host=h, port=p, password=self.obs_password, timeout=3.0
-                        )
-                        # Try to verify OBS is ready with retries
-                        for retry in range(5):
-                            try:
-                                client.get_record_status()
-                                logger.info(f"Connected to OBS at ws://{h}:{p}")
-                                return client
-                            except obs_error.OBSSDKRequestError as e:
-                                # OBS is connected but not ready yet (code 207)
-                                if "not ready" in str(e).lower():
-                                    logger.debug(f"OBS not ready yet, retry {retry + 1}/5")
-                                    time.sleep(0.5)
-                                    continue
-                                # Other OBS errors - connection works but request failed
-                                raise
-                        # Exhausted retries - OBS still not ready
-                        logger.debug(f"OBS at {h}:{p} not ready after retries")
-                        if client:
-                            with suppress(Exception):
-                                client.disconnect()
-                    except ValueError as e:
-                        if "hostname is invalid" in str(e).lower() or "invalid" in str(e).lower():
-                            logger.debug(f"Hostname validation failed for {h}:{p}")
-                        else:
-                            logger.debug(f"ValueError during connection to {h}:{p}")
-                        if client:
-                            with suppress(Exception):
-                                client.disconnect()
-                    except obs_error.OBSSDKRequestError as e:
-                        if self._is_obs_auth_error(e):
-                            logger.debug(
-                                f"OBS authentication failed at {h}:{p} - "
-                                "check SCRIBE_OBS_PASSWORD or [obs].password"
-                            )
-                            raise OBSAuthenticationError(
-                                self._obs_password_fix_suggestion(wrong=True)
-                            ) from e
-                        else:
-                            logger.debug(f"OBS SDK error at {h}:{p}: {e}")
-                        if client:
-                            with suppress(Exception):
-                                client.disconnect()
-                    except Exception as e:
-                        if self._is_obs_auth_error(e):
-                            if client:
-                                with suppress(Exception):
-                                    client.disconnect()
-                            raise OBSAuthenticationError(
-                                self._obs_password_fix_suggestion(wrong=True)
-                            ) from e
-                        # Connection failed - try next host/port
-                        logger.debug(f"Connection to {h}:{p} failed: {e}")
-                        if client:
-                            with suppress(Exception):
-                                client.disconnect()
-        return None
+        """Attempt to connect to already-running OBS instance."""
+        return _try_connect_to_running_obs_impl(
+            hosts=hosts,
+            ports=ports,
+            obs_password=self.obs_password,
+            obs_reqs_mod=obs_reqs,
+            obs_error_mod=obs_error,
+            port_listening_fn=self._port_listening,
+            sleep_fn=time.sleep,
+            logger=logger,
+        )
 
     def _wait_for_obs_startup(
         self, hosts: list[str], ports: list[int], max_wait_seconds: int
     ) -> Any | None:
-        """
-        Wait for OBS to start and attempt connection with retry.
-
-        Returns client if successful, None otherwise.
-        """
-        # Wait a bit before first connection attempt to let OBS initialize
-        time.sleep(1.0)
-
-        for attempt in range(int(max_wait_seconds * 2)):
-            for h in hosts:
-                for p in ports:
-                    if self._port_listening(h, p, timeout=0.2):
-                        client = None
-                        try:
-                            client = obs_reqs.ReqClient(
-                                host=h, port=p, password=self.obs_password, timeout=3.0
-                            )
-                            # Try to verify OBS is ready
-                            try:
-                                client.get_record_status()
-                                logger.info(f"Connected to OBS at ws://{h}:{p}")
-                                return client
-                            except obs_error.OBSSDKRequestError as e:
-                                # OBS connected but not ready yet (code 207)
-                                if "not ready" in str(e).lower():
-                                    logger.debug(f"OBS not ready yet (attempt {attempt + 1})")
-                                    if client:
-                                        with suppress(Exception):
-                                            client.disconnect()
-                                    # Don't continue inner loops, wait and retry
-                                    break
-                                raise
-
-                        except ValueError as e:
-                            if (
-                                "hostname is invalid" in str(e).lower()
-                                or "invalid" in str(e).lower()
-                            ):
-                                logger.debug(f"Hostname validation failed for {h}:{p}")
-                            if client:
-                                with suppress(Exception):
-                                    client.disconnect()
-                        except obs_error.OBSSDKRequestError as e:
-                            if self._is_obs_auth_error(e):
-                                if client:
-                                    with suppress(Exception):
-                                        client.disconnect()
-                                raise OBSAuthenticationError(
-                                    self._obs_password_fix_suggestion(wrong=True)
-                                ) from e
-                            logger.debug(f"OBS SDK error during startup at {h}:{p}: {e}")
-                            if client:
-                                with suppress(Exception):
-                                    client.disconnect()
-                        except Exception as e:
-                            if self._is_obs_auth_error(e):
-                                if client:
-                                    with suppress(Exception):
-                                        client.disconnect()
-                                raise OBSAuthenticationError(
-                                    self._obs_password_fix_suggestion(wrong=True)
-                                ) from e
-                            logger.debug(f"Connection to {h}:{p} failed: {e}")
-                            if client:
-                                with suppress(Exception):
-                                    client.disconnect()
-            time.sleep(0.5)
-        return None
+        """Wait for OBS to start and attempt connection with retry."""
+        return _wait_for_obs_startup_impl(
+            hosts=hosts,
+            ports=ports,
+            max_wait_seconds=max_wait_seconds,
+            obs_password=self.obs_password,
+            obs_reqs_mod=obs_reqs,
+            obs_error_mod=obs_error,
+            port_listening_fn=self._port_listening,
+            sleep_fn=time.sleep,
+            logger=logger,
+        )
 
     @contextmanager
     def _connect_obs(self, max_wait_seconds: int = 15) -> Generator[Any, None, None]:
-        """
-        Connect to OBS WebSocket with conservative recovery.
-
-        Strategy:
-        1. Try connecting to already-running OBS
-        2. If OBS is recording, refuse recovery
-        3. Launch OBS without terminating an unreachable existing process
-        """
+        """Connect to OBS WebSocket with conservative non-destructive recovery."""
         from scribe.utils.logging import console
 
-        # Prioritize IPv4 - WebSocket libraries have better IPv4 support
-        # Deduplicate while preserving order
         hosts = self._candidate_obs_hosts()
         ports = self._candidate_obs_ports()
 
         console.print(f"[cyan]Connecting to OBS (checking {hosts[0]}:{ports[0]})...[/cyan]")
 
-        # Phase 1: try connecting to a healthy running OBS.
         client = self._try_connect_to_running_obs(hosts, ports)
         if client:
             console.print("[green]Connected to OBS[/green]")
@@ -994,8 +681,6 @@ class OBSRecorder:
                 "another instance without terminating the existing process"
             )
 
-        # Phase 2: launch without terminating anything. This also recovers from an
-        # OBS process that completed shutdown but remained in the process table.
         obs_exe = get_obs_executable_path()
         max_launch_attempts = 1 if obs_was_running else 2
 
@@ -1008,15 +693,15 @@ class OBSRecorder:
                 self._clean_obs_crash_sentinel()
 
             if not obs_exe:
-                break  # nothing to launch
+                break
 
             action = "Relaunching" if obs_was_running else "Starting"
             console.print(f"[cyan]{action} OBS Studio...[/cyan]")
             logger.info("%s OBS (attempt %d)...", action, attempt)
             try:
                 self._launch_obs(obs_exe, allow_multi=obs_was_running)
-            except OSError as e:
-                logger.warning(f"Could not launch OBS: {e}")
+            except OSError as exc:
+                logger.warning(f"Could not launch OBS: {exc}")
                 continue
 
             console.print("[cyan]Waiting for OBS to start...[/cyan]")
@@ -1030,7 +715,6 @@ class OBSRecorder:
                         client.disconnect()
                 return
 
-            # Launch succeeded but WebSocket never became reachable - retry
             logger.warning("OBS launched but WebSocket unreachable (attempt %d)", attempt)
 
         if obs_was_running:
@@ -1047,64 +731,23 @@ class OBSRecorder:
 
     def _candidate_obs_hosts(self) -> list[str]:
         """Return deduplicated OBS hosts to try, preserving preferred order."""
-        seen: set[str] = set()
-        hosts: list[str] = []
-        for host in [self.obs_host, "127.0.0.1", "::1"]:
-            if host not in seen:
-                seen.add(host)
-                hosts.append(host)
-        return hosts
+        return _candidate_obs_hosts_impl(self.obs_host)
 
     def _candidate_obs_ports(self) -> list[int]:
         """Return deduplicated OBS ports to try."""
-        ports = [self.obs_port]
-        if self.obs_port != 4455:
-            ports.append(4455)
-        return ports
+        return _candidate_obs_ports_impl(self.obs_port)
 
     def _set_record_dir_if_possible(self, client: Any, out_dir: str) -> bool:
-        """Set OBS recording directory.
-
-        Returns True if the directory was set (or already matched).
-        Logs a visible warning when the directory could not be set so the
-        user knows OBS may record somewhere unexpected.
-        """
+        """Set OBS recording directory."""
         from scribe.utils.logging import console
 
-        out_dir = out_dir.replace("\\", "/")
-        try:
-            status = client.get_record_status()
-            if getattr(status, "output_active", False):
-                logger.warning("Recording already active, skipping directory set")
-                return False
-
-            try:
-                cur = client.get_record_directory()
-                cur_dir = getattr(cur, "record_directory", None) or ""
-            except Exception:
-                # ADR-002: obsws_python query failures are assorted types; proceed to set.
-                cur_dir = ""
-
-            if cur_dir and os.path.normcase(cur_dir) == os.path.normcase(out_dir):
-                logger.debug("Record directory already set")
-                return True
-
-            client.set_record_directory(out_dir)
-            logger.info(f"Recording directory set to: {out_dir}")
-            return True
-
-        except obs_error.OBSSDKRequestError as e:
-            logger.warning(f"SetRecordDirectory rejected: {e}")
-            console.print(
-                "[yellow]Could not set recording folder - OBS may record elsewhere[/yellow]"
-            )
-            return False
-        except _OBS_SOCKET_ERRORS as e:
-            logger.warning(f"Could not set record directory: {e}")
-            console.print(
-                "[yellow]Could not set recording folder - OBS may record elsewhere[/yellow]"
-            )
-            return False
+        return _set_record_dir_if_possible_impl(
+            client,
+            out_dir,
+            obs_error_mod=obs_error,
+            console=console,
+            logger=logger,
+        )
 
     def _start_recording_if_needed(
         self,
@@ -1112,123 +755,33 @@ class OBSRecorder:
         *,
         timeout: float = _RECORDING_START_TIMEOUT_SECONDS,
     ) -> None:
-        """Start a fresh recording and prove that OBS output is advancing.
-
-        An active recording is never classified as stale and never stopped. It
-        may contain the only copy of an in-progress meeting, so attaching to or
-        replacing it requires an explicit future recovery workflow.
-        """
+        """Start a fresh recording and prove that OBS output is advancing."""
         from scribe.utils.logging import console
 
-        status = client.get_record_status()
-        if getattr(status, "output_active", False):
-            raise OBSActiveRecordingError(
-                "OBS is already recording. Scribe left that recording untouched "
-                "to protect the captured media. Stop it manually only when the "
-                "meeting is finished, then start a new Scribe session."
-            )
-
-        console.print("[cyan]Starting recording...[/cyan]")
-        logger.info("Starting recording...")
-        try:
-            client.start_record()
-        except Exception as e:
-            err_str = str(e).lower()
-            if "already" in err_str:
-                raise OBSActiveRecordingError(
-                    "OBS became active before Scribe could start its recording. "
-                    "Scribe left that recording untouched."
-                ) from e
-            raise ProcessError(
-                f"OBS refused to start recording: {e}. "
-                "Check OBS Settings -> Output for valid recording path and codec."
-            )
-
-        # StartRecord is asynchronous. Do not claim success from output_active
-        # alone. GetRecordStatus exposes outputBytes and outputDuration, and at
-        # least one must advance between samples before Scribe reports capture.
-        deadline = time.monotonic() + max(0.0, timeout)
-        previous_bytes: int | float | None = None
-        previous_duration: int | float | None = None
-        active_seen = False
-        while time.monotonic() < deadline:
-            time.sleep(0.2)
-            try:
-                status = client.get_record_status()
-            except _OBS_SOCKET_ERRORS:
-                continue
-            if not getattr(status, "output_active", False):
-                continue
-
-            active_seen = True
-            output_bytes = self._numeric_status_value(status, "output_bytes")
-            output_duration = self._numeric_status_value(status, "output_duration")
-            bytes_advanced = (
-                output_bytes is not None
-                and previous_bytes is not None
-                and output_bytes > previous_bytes
-            )
-            duration_advanced = (
-                output_duration is not None
-                and previous_duration is not None
-                and output_duration > previous_duration
-            )
-            if bytes_advanced or duration_advanced:
-                console.print("[green]Recording confirmed: OBS output is advancing[/green]")
-                logger.info(
-                    "Recording output confirmed (bytes=%s, duration=%s)",
-                    output_bytes,
-                    output_duration,
-                )
-                return
-            if output_bytes is not None:
-                previous_bytes = output_bytes
-            if output_duration is not None:
-                previous_duration = output_duration
-
-        if active_seen:
-            raise ProcessError(
-                "OBS entered recording mode, but its byte and duration counters did not "
-                "advance. Scribe did not stop OBS because media may still be writing. "
-                "Check the OBS status bar and recording folder immediately."
-            )
-        raise ProcessError(f"Recording failed to start within {timeout:.0f} seconds")
+        _start_recording_if_needed_impl(
+            client,
+            timeout=timeout,
+            console=console,
+            logger=logger,
+            monotonic_fn=time.monotonic,
+            sleep_fn=time.sleep,
+        )
 
     @staticmethod
     def _numeric_status_value(status: Any, name: str) -> int | float | None:
         """Read a real numeric OBS status counter without accepting mock-like values."""
-        value = getattr(status, name, None)
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            return None
-        return value
+        return _numeric_status_value_impl(status, name)
 
     def _reconnect_client(self) -> Any | None:
-        """Try to re-establish a WebSocket connection to OBS.
-
-        Used when the connection drops mid-recording.  Returns a new client
-        or ``None`` if reconnection fails.
-        """
-        hosts = [self.obs_host, "127.0.0.1"]
-        ports = [self.obs_port]
-        for h in hosts:
-            for p in ports:
-                if self._port_listening(h, p, timeout=0.5):
-                    new_client = None
-                    try:
-                        new_client = obs_reqs.ReqClient(
-                            host=h,
-                            port=p,
-                            password=self.obs_password,
-                            timeout=3.0,
-                        )
-                        new_client.get_record_status()
-                        logger.info(f"Reconnected to OBS at ws://{h}:{p}")
-                        return new_client
-                    except _OBS_SOCKET_ERRORS:
-                        if new_client is not None:
-                            with suppress(Exception):
-                                new_client.disconnect()
-        return None
+        """Try to re-establish a WebSocket connection to OBS."""
+        return _reconnect_obs_client_impl(
+            obs_host=self.obs_host,
+            obs_port=self.obs_port,
+            obs_password=self.obs_password,
+            obs_reqs_mod=obs_reqs,
+            port_listening_fn=self._port_listening,
+            logger=logger,
+        )
 
     def _recording_limit_seconds(self) -> float:
         """Return the hard auto-stop limit in seconds."""
@@ -1253,39 +806,16 @@ class OBSRecorder:
         """Warn near the cap and auto-stop when the recording limit is reached."""
         from scribe.utils.logging import console
 
-        warning_fraction = min(1.0, max(0.1, float(self.recording_warning_fraction)))
-        step = step_recording_duration_limit(
+        return _check_recording_duration_limit_impl(
             elapsed_seconds,
-            max_hours=self.max_recording_hours,
-            warning_fraction=warning_fraction,
-            warning_issued=warning_issued,
-            auto_stop_announced=auto_stop_announced,
+            stop_event,
+            warning_issued,
+            auto_stop_announced,
+            max_recording_hours=self.max_recording_hours,
+            recording_warning_fraction=self.recording_warning_fraction,
+            console=console,
+            logger=logger,
         )
-        limit_seconds = self._recording_limit_seconds()
-
-        if step.emit_warning:
-            console.print(
-                "[yellow]Recording is nearing the configured limit "
-                f"({self._format_elapsed(elapsed_seconds)} elapsed, "
-                f"max {self.max_recording_hours:.1f}h)[/yellow]"
-            )
-            logger.warning(
-                "Recording nearing configured limit: "
-                f"elapsed={elapsed_seconds:.1f}s, max={limit_seconds:.1f}s"
-            )
-
-        if step.emit_auto_stop:
-            stop_event.set()
-            console.print(
-                "[yellow]Maximum recording duration reached "
-                f"({self.max_recording_hours:.1f}h) - stopping automatically[/yellow]"
-            )
-            logger.warning(
-                "Auto-stopping recording at configured limit: "
-                f"elapsed={elapsed_seconds:.1f}s, max={limit_seconds:.1f}s"
-            )
-
-        return step.warning_issued, step.auto_stop_announced
 
     @staticmethod
     def _format_recording_status(
@@ -1295,330 +825,66 @@ class OBSRecorder:
         include_prompt: bool,
     ) -> str:
         """Build one complete status line so timer redraws preserve typed input."""
-        minutes = int(max(0.0, elapsed_seconds) // 60)
-        seconds = int(max(0.0, elapsed_seconds) % 60)
-        status = f"Recording: {minutes:02d}:{seconds:02d}"
-        if include_prompt:
-            return f"{status}  |  Stop [s/stop, Enter]: {command}"
-        return status
+        return _format_recording_status_impl(
+            elapsed_seconds,
+            command,
+            include_prompt=include_prompt,
+        )
 
     def _write_recording_status(self, elapsed_seconds: float, *, include_prompt: bool) -> None:
         """Redraw the complete recording status without splitting timer and input."""
-        with self._terminal_input_lock:
-            command = "".join(self._stop_input_buffer)
-            line = self._format_recording_status(
-                elapsed_seconds,
-                command,
-                include_prompt=include_prompt,
-            )
-            sys.stdout.write(f"\r{line}")
-            sys.stdout.flush()
+        _write_recording_status_impl(
+            elapsed_seconds,
+            include_prompt=include_prompt,
+            terminal_input_lock=self._terminal_input_lock,
+            stop_input_buffer=self._stop_input_buffer,
+        )
 
     def _clear_recording_status(self) -> None:
         """Clear the complete timer and command line before normal output."""
-        with self._terminal_input_lock:
-            sys.stdout.write("\r" + " " * _RECORDING_STATUS_CLEAR_WIDTH + "\r")
-            sys.stdout.flush()
+        _clear_recording_status_impl(terminal_input_lock=self._terminal_input_lock)
 
     def _wait_for_stop_with_input(
         self, client: Any, stop_event: threading.Event
     ) -> RecordingStopResult:
-        """Wait for user to stop recording, with automatic reconnect.
-
-        Includes a deadman timer: after the user sends stop, if OBS doesn't
-        confirm within 30 seconds we return anyway (the file is probably fine).
-        Also handles the no-TTY case (piped stdin / CI) by allowing Ctrl-C
-        or the recording duration limit to end the recording.
-        """
-        from rich.panel import Panel
-
+        """Wait for user to stop recording, with automatic reconnect and deadman timer."""
         from scribe.utils.logging import console
 
-        initial_client = client
-
-        def disconnect_replacement() -> None:
-            if client is not initial_client:
-                with suppress(Exception):
-                    client.disconnect()
-
-        has_tty = sys.stdin and sys.stdin.isatty()
-        inline_command = bool(has_tty and sys.platform == "win32")
-        live_status = bool(not has_tty or inline_command)
-
-        if has_tty:
-            console.print()
-            console.print(
-                Panel.fit(
-                    "[bold green]RECORDING IN PROGRESS[/bold green]\n\n"
-                    "[white]Type s or stop, then press Enter[/white]\n"
-                    "[dim]Ctrl+C also stops safely[/dim]",
-                    border_style="green",
-                    padding=(1, 2),
-                )
-            )
-            console.print()
-        else:
-            console.print(
-                "[yellow]No interactive terminal - press Ctrl-C to stop recording[/yellow]"
-            )
-
-        start_time = time.time()
-        last_active = True
-        last_update = -1
-        consecutive_errors = 0
-        max_consecutive_errors = 10  # ~5 seconds of failures before reconnect
-        stop_requested_at = None  # timestamp when stop was sent
-        deadman_seconds = 30  # max time to wait for OBS to confirm stop
-        warning_issued = False
-        auto_stop_announced = False
-        stopped_output_path: str | None = None
-        last_output_bytes: int | float | None = None
-        last_output_progress_at = time.monotonic()
-        stall_warning_issued = False
-
-        def remember_output_path(response: Any) -> None:
-            nonlocal stopped_output_path
-            value = getattr(response, "output_path", None)
-            if isinstance(value, str) and value:
-                stopped_output_path = value
-
-        self._write_recording_status(0.0, include_prompt=inline_command)
-        if has_tty and not inline_command:
-            sys.stdout.write("\nStop [s/stop, Enter]: ")
-            sys.stdout.flush()
-
-        stop_requested = False
-
-        while True:
-            status = None
-            try:
-                status = client.get_record_status()
-                active = getattr(status, "output_active", False)
-                consecutive_errors = 0  # reset on success
-            except _OBS_SOCKET_ERRORS:
-                consecutive_errors += 1
-                if consecutive_errors >= max_consecutive_errors:
-                    # WebSocket likely dropped - try to reconnect
-                    self._clear_recording_status()
-                    console.print("[yellow]Connection lost - reconnecting...[/yellow]")
-                    new_client = self._reconnect_client()
-                    if new_client:
-                        with suppress(Exception):
-                            client.disconnect()
-                        client = new_client
-                        console.print("[green]Reconnected to OBS[/green]")
-                        consecutive_errors = 0
-                    else:
-                        console.print("[red]Could not reconnect to OBS[/red]")
-                        consecutive_errors = 0
-                        # If we already sent stop and can't reconnect,
-                        # bail out - the file is probably being finalized
-                        if stop_requested:
-                            console.print(
-                                "[yellow]Assuming recording stopped (connection lost)[/yellow]"
-                            )
-                            disconnect_replacement()
-                            return RecordingStopResult(stopped_output_path)
-                active = last_active  # assume unchanged while disconnected
-
-            output_bytes = (
-                self._numeric_status_value(status, "output_bytes")
-                if active and status is not None
-                else None
-            )
-            if output_bytes is not None:
-                if last_output_bytes is None or output_bytes > last_output_bytes:
-                    last_output_progress_at = time.monotonic()
-                    stall_warning_issued = False
-                elif (
-                    not stop_requested
-                    and not stall_warning_issued
-                    and time.monotonic() - last_output_progress_at
-                    >= _RECORDING_STALL_WARNING_SECONDS
-                ):
-                    self._clear_recording_status()
-                    console.print(
-                        "[bold red]Recording warning: OBS is active, but its output byte "
-                        "counter has stopped advancing. Check OBS and available disk "
-                        "space immediately.[/bold red]"
-                    )
-                    logger.error("OBS recording output byte counter stalled")
-                    stall_warning_issued = True
-                last_output_bytes = output_bytes
-
-            if stop_event.is_set() and active and not stop_requested:
-                # Clear the timer line and print stop message (only once)
-                self._clear_recording_status()
-                console.print("[cyan]Stopping recording...[/cyan]")
-                logger.info("Stopping recording...")
-                stop_requested = True
-                stop_requested_at = time.time()
-                try:
-                    remember_output_path(client.stop_record())
-                except Exception as e:
-                    logger.warning(f"Stop command failed: {e}")
-                    # Try reconnect and stop again
-                    new_client = self._reconnect_client()
-                    if new_client:
-                        with suppress(Exception):
-                            client.disconnect()
-                        client = new_client
-                        try:
-                            remember_output_path(client.stop_record())
-                        except _OBS_SOCKET_ERRORS:
-                            logger.warning("Stop failed after reconnect too")
-
-            # Deadman timer: if we sent stop but OBS still reports active,
-            # bail out after 30s - the file is almost certainly written.
-            if stop_requested and stop_requested_at:
-                if time.time() - stop_requested_at > deadman_seconds:
-                    self._clear_recording_status()
-                    console.print(
-                        "[yellow]OBS did not confirm stop within "
-                        f"{deadman_seconds}s - proceeding anyway[/yellow]"
-                    )
-                    logger.warning("Deadman timer expired waiting for OBS to confirm stop")
-                    disconnect_replacement()
-                    return RecordingStopResult(stopped_output_path)
-
-            if not active and last_active:
-                # Clear the timer line and print stopped message
-                self._clear_recording_status()
-                unexpected_stop = not stop_requested and not stop_event.is_set()
-                if unexpected_stop:
-                    console.print(
-                        "[bold red]OBS stopped recording unexpectedly. Scribe will "
-                        "preserve the partial file and report this session as "
-                        "incomplete.[/bold red]"
-                    )
-                    logger.error("OBS stopped recording before a Scribe stop request")
-                else:
-                    console.print("[green]Recording stopped[/green]")
-                    logger.info("Recording stopped")
-                disconnect_replacement()
-                return RecordingStopResult(stopped_output_path, unexpected_stop)
-
-            elapsed_seconds = max(0.0, time.time() - start_time)
-            warning_issued, auto_stop_announced = self._check_recording_duration_limit(
-                elapsed_seconds,
-                stop_event,
-                warning_issued,
-                auto_stop_announced,
-            )
-
-            # Auto-stop can set stop_event after the earlier branch; honor it immediately.
-            if stop_event.is_set() and active and not stop_requested:
-                self._clear_recording_status()
-                console.print("[cyan]Stopping recording...[/cyan]")
-                logger.info("Stopping recording...")
-                stop_requested = True
-                stop_requested_at = time.time()
-                try:
-                    remember_output_path(client.stop_record())
-                except Exception as e:
-                    logger.warning(f"Stop command failed: {e}")
-                    new_client = self._reconnect_client()
-                    if new_client:
-                        with suppress(Exception):
-                            client.disconnect()
-                        client = new_client
-                        try:
-                            remember_output_path(client.stop_record())
-                        except _OBS_SOCKET_ERRORS:
-                            logger.warning("Stop failed after reconnect too")
-
-            # Update recording time every second
-            if active and live_status:
-                # Only update display every second to reduce flicker
-                if int(elapsed_seconds) > last_update:
-                    last_update = int(elapsed_seconds)
-                    self._write_recording_status(
-                        elapsed_seconds,
-                        include_prompt=inline_command,
-                    )
-
-            last_active = active
-            time.sleep(0.5)
+        return _wait_for_stop_with_input_impl(
+            client,
+            stop_event,
+            reconnect_fn=self._reconnect_client,
+            check_duration_limit_fn=self._check_recording_duration_limit,
+            write_status_fn=lambda elapsed, prompt: self._write_recording_status(
+                elapsed, include_prompt=prompt
+            ),
+            clear_status_fn=self._clear_recording_status,
+            console=console,
+            logger=logger,
+            time_fn=time.time,
+            monotonic_fn=time.monotonic,
+            sleep_fn=time.sleep,
+        )
 
     def _wait_for_stop_cli(
         self, stop_event: threading.Event, client: Any | None = None
     ) -> str | None:
-        """Wait for stop in fallback mode and use WebSocket only when available.
-
-        OBS does not provide a supported ``--stoprecording`` command-line option.
-        When WebSocket is unavailable, asking for a manual stop is safer than
-        terminating OBS or moving a file that is still being written.
-        """
-        from rich.panel import Panel
-
+        """Wait for stop in fallback mode and use WebSocket only when available."""
         from scribe.utils.logging import console
 
-        has_tty = bool(sys.stdin and sys.stdin.isatty())
-        inline_command = bool(has_tty and sys.platform == "win32")
-        live_status = bool(not has_tty or inline_command)
-
-        if has_tty:
-            console.print()
-            console.print(
-                Panel.fit(
-                    "[bold white on red]  RECORDING  [/bold white on red]\n\n"
-                    "[yellow]Type s or stop, then press Enter[/yellow]\n"
-                    "[dim]Ctrl+C also stops safely[/dim]",
-                    border_style="red",
-                    padding=(1, 2),
-                )
-            )
-            console.print()
-
-        # Show elapsed time timer
-        start_time = time.time()
-        last_update = -1
-        warning_issued = False
-        auto_stop_announced = False
-
-        self._write_recording_status(0.0, include_prompt=inline_command)
-        if has_tty and not inline_command:
-            sys.stdout.write("\nStop [s/stop, Enter]: ")
-            sys.stdout.flush()
-
-        while not stop_event.is_set():
-            elapsed = max(0.0, time.time() - start_time)
-            warning_issued, auto_stop_announced = self._check_recording_duration_limit(
-                elapsed,
-                stop_event,
-                warning_issued,
-                auto_stop_announced,
-            )
-            # Update display every second
-            if live_status and int(elapsed) > last_update:
-                last_update = int(elapsed)
-                self._write_recording_status(elapsed, include_prompt=inline_command)
-            time.sleep(0.2)
-
-        # Clear the timer line
-        self._clear_recording_status()
-
-        if client is not None:
-            console.print("[cyan]Stopping recording through OBS WebSocket...[/cyan]")
-            logger.info("Stopping CLI-started recording through OBS WebSocket")
-            try:
-                response = client.stop_record()
-            except Exception as e:
-                console.print(
-                    "[yellow]OBS did not accept the safe stop request. Stop recording "
-                    "manually; Scribe will not terminate OBS.[/yellow]"
-                )
-                logger.warning("Could not stop emergency capture through WebSocket: %s", e)
-                return None
-            value = getattr(response, "output_path", None)
-            return value if isinstance(value, str) and value else None
-
-        console.print(
-            "[yellow]Stop recording in OBS now. Scribe will wait for the file to "
-            "finish and will not terminate OBS or touch a live file.[/yellow]"
+        return _wait_for_stop_cli_impl(
+            stop_event,
+            client,
+            check_duration_limit_fn=self._check_recording_duration_limit,
+            write_status_fn=lambda elapsed, prompt: self._write_recording_status(
+                elapsed, include_prompt=prompt
+            ),
+            clear_status_fn=self._clear_recording_status,
+            console=console,
+            logger=logger,
+            time_fn=time.time,
+            sleep_fn=time.sleep,
         )
-        logger.warning("Manual OBS stop required because WebSocket control is unavailable")
-        return None
 
     def _start_stop_listener(self) -> tuple[threading.Event, Callable[[], None]]:
         """Start background thread listening for stop command."""
@@ -1647,21 +913,8 @@ class OBSRecorder:
         _listen_readline_impl(ev, logger=logger)
 
     def _get_effective_record_dir(self, client: Any, fallback: str) -> str:
-        """Get effective recording directory from OBS.
-
-        Returns the directory OBS is actually recording to.  If the query
-        fails, logs a warning and falls back to the configured folder.
-        """
-        try:
-            cur = client.get_record_directory()
-            d = getattr(cur, "record_directory", None) or ""
-            if d:
-                return os.path.abspath(d)
-        except Exception as e:
-            # ADR-002: obsws_python query failures are assorted types; use fallback.
-            logger.warning(f"Could not query OBS recording directory: {e}")
-        logger.warning(f"Using fallback recording directory: {fallback}")
-        return os.path.abspath(fallback)
+        """Get effective recording directory from OBS."""
+        return _get_effective_record_dir_impl(client, fallback, logger=logger)
 
     def _newest_media_since(self, dir_path: str, since_ts: float) -> tuple[str | None, str | None]:
         """Find newest MP4/MKV file since timestamp."""

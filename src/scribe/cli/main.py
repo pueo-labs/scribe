@@ -9,17 +9,14 @@ from __future__ import annotations
 
 import math
 import sys
-import time
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import typer
 from rich.markup import escape
-from rich.panel import Panel
 
 from scribe import __version__
-from scribe.cli.audio_workspace import AudioWorkspace
 from scribe.cli.dependencies import (
     GPUConfig,
     OBSRecorder,
@@ -30,20 +27,13 @@ from scribe.cli.dependencies import (
     txt_to_docx,
 )
 from scribe.cli.errors import exit_on_cli_error
-from scribe.cli.notes_progress import notes_progress
 from scribe.cli.root_help import root_help_text
-from scribe.cli.transcription_review import (
-    apply_review_options,
-    review_errors,
-    review_requires_source,
-)
 from scribe.cli.voice_session import voice_app
-from scribe.exceptions import ProcessError, ScribeError, TranscriptionError
+from scribe.exceptions import ScribeError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.logging import console, get_current_log_file, get_logger, setup_logging
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
-from scribe.utils.theme import ScribeTheme
-from scribe.utils.validation import sanitize_meeting_name, validate_file_path
+from scribe.utils.validation import validate_file_path
 
 if TYPE_CHECKING:
     from scribe.core.transcriber import Transcriber as TranscriberType
@@ -93,10 +83,7 @@ def _load_transcription_config(openrouter_max_spend: float | None) -> ScribeConf
     return ScribeConfig(openrouter_max_spend_usd=openrouter_max_spend)
 
 
-from scribe.cli.artifacts import (
-    BatchResult,
-    MusicResult,
-)
+from scribe.cli.artifacts import MusicResult
 from scribe.cli.artifacts import (
     display_output_files as _display_output_files_impl,
 )
@@ -320,6 +307,35 @@ def _apply_diarization_options(
         config.enable_speaker_diarization = name != NONE
 
 
+def _build_transcribe_deps() -> Any:
+    """Assemble runtime collaborators for transcribe, url, and batch commands."""
+    from scribe.cli.transcribe_cmd import TranscribeCommandDeps
+
+    return TranscribeCommandDeps(
+        console=console,
+        logger=logger,
+        show_banner=_show_command_banner,
+        load_config=_load_transcription_config,
+        apply_diarization_options=_apply_diarization_options,
+        validate_file_path=validate_file_path,
+        setup_logging=setup_logging,
+        get_current_log_file=get_current_log_file,
+        session_factory=TranscriptionSession.create,
+        transcriber_factory=Transcriber,
+        skips_local_preconversion=_skips_local_preconversion,
+        place_transcript_in_output_dir=_place_transcript_in_output_dir,
+        write_structured_outputs=_write_structured_outputs,
+        display_output_files=_display_output_files,
+        txt_to_docx=txt_to_docx,
+        generate_transcript_joke=generate_transcript_joke,
+        resolve_feature=_resolve_feature,
+        persist_failed_session=_persist_failed_session,
+        persist_terminal_session_error=_persist_terminal_session_error,
+        exit_on_cli_error=exit_on_cli_error,
+        get_logger=get_logger,
+    )
+
+
 @app.command(name="transcribe")
 def transcribe_command(
     audio_file: Path = typer.Argument(
@@ -432,463 +448,32 @@ def transcribe_command(
 
       scribe transcribe technical.mp4 --vocabulary terms.txt
     """
-    unified_progress = None
-    config: ScribeConfigType | None = None
-    session: TranscriptionSessionType | None = None
-    summary_saved = False
-    incomplete_run = False
-    workspace = AudioWorkspace()
-    try:
-        from scribe.utils.vocabulary import CustomVocabulary
+    from scribe.cli.transcribe_cmd import TranscribeCommandRequest, run_transcribe_command
 
-        # Load configuration
-        config = _load_transcription_config(openrouter_max_spend)
-
-        # Override config with CLI options
-        if model:
-            config.default_model = model
-        if quality is not None:
-            config.transcription_quality = quality
-        apply_review_options(config, verification, verification_model)
-        if language:
-            # Validate language code
-            from scribe.exceptions import ValidationError
-            from scribe.utils.validation import validate_language_code
-
-            try:
-                validated_lang = (
-                    None if language.strip().lower() == "auto" else validate_language_code(language)
-                )
-                config.default_language = validated_lang
-                if validated_lang is None:
-                    config.auto_detect_language = True
-            except ValidationError as e:
-                console.print(f"[red]Invalid language code: {language}[/red]")
-                console.print(
-                    "[dim]Use 2-letter ISO 639-1 codes (e.g., 'en', 'es', 'fr', 'de', 'zh', 'ja')[/dim]"
-                )
-                raise typer.Exit(1) from e
-        if keep_all:
-            config.keep_intermediate_files = True
-        workspace.keep = config.keep_intermediate_files
-        _apply_diarization_options(config, diarize, diarizer, name_speakers)
-        if output_dir is not None:
-            config.output_folder = output_dir.expanduser().resolve()
-
-        # Fail fast on an explicit OpenAI request with no key, before the banner,
-        # conversion, and progress all start and the error surfaces deep in the run.
-        if method == "openai" and not config.openai_api_key:
-            console.print(
-                "[red]--method openai needs an OpenAI API key.[/red] "
-                "Set OPENAI_API_KEY in your environment or .env, or run `scribe init`. "
-                "For local transcription use --method local."
-            )
-            raise typer.Exit(1)
-        if method == "openrouter" and not config.openrouter_api_key:
-            console.print(
-                "[red]--method openrouter needs an OpenRouter API key.[/red] "
-                "Set OPENROUTER_API_KEY in your environment or .env, or run `scribe init`. "
-                "For local transcription use --method local."
-            )
-            raise typer.Exit(1)
-
-        # Load custom vocabulary if provided
-        custom_vocab = None
-        if vocabulary:
-            try:
-                custom_vocab = CustomVocabulary.load(vocabulary)
-                console.print(f"[cyan]Loaded {len(custom_vocab)} custom vocabulary terms[/cyan]")
-                console.print()
-            except Exception as e:
-                console.print(f"[red]Failed to load vocabulary: {e}[/red]")
-                raise typer.Exit(1) from e
-
-        # Validate audio file first
-        audio_path = validate_file_path(str(audio_file))
-
-        # Setup logging
-        meeting_name = audio_file.stem
-        setup_logging(meeting_name, config.log_folder)
-
-        # Get audio duration for progress estimation
-        from scribe.utils.audio import get_audio_duration
-
-        audio_duration = get_audio_duration(audio_path)
-        duration_mins = int(audio_duration / 60) if audio_duration else 0
-
-        # Check what features are actually enabled
-        will_generate_notes = _resolve_feature(notes, config.enable_notes)
-        will_generate_joke = _resolve_feature(joke, config.enable_joke)
-        will_generate_meme = _resolve_feature(meme, config.enable_meme)
-        include_api_features = will_generate_notes or will_generate_joke or will_generate_meme
-
-        # Build feature list for display
-        outputs = ["transcript"]
-        if will_generate_notes:
-            outputs.append("notes")
-        if will_generate_joke:
-            outputs.append("joke")
-        if will_generate_meme:
-            outputs.append("meme")
-
-        # Build panel content
-        _show_command_banner(console)
-        panel_lines = [
-            f"[{ScribeTheme.TEXT_PRIMARY}]{audio_file.name}[/{ScribeTheme.TEXT_PRIMARY}]"
-        ]
-
-        details = []
-        if duration_mins:
-            details.append(f"{duration_mins} min")
-        details.append(" | ".join(outputs))
-        panel_lines.append(
-            f"[{ScribeTheme.TEXT_MUTED}]{' | '.join(details)}[/{ScribeTheme.TEXT_MUTED}]"
-        )
-
-        console.print(
-            Panel.fit("\n".join(panel_lines), border_style=ScribeTheme.PRIMARY_DIM, padding=(0, 1))
-        )
-        console.print()
-
-        # Initialize unified progress with adaptive performance tracking
-        import hashlib
-        import platform
-
-        from scribe.utils.unified_progress import UnifiedProgress
-
-        # Generate stable machine ID from hardware info
-        machine_info = f"{platform.node()}-{platform.processor()}"
-        machine_id = hashlib.md5(machine_info.encode()).hexdigest()[:16]
-
-        unified_progress = UnifiedProgress(
-            audio_duration, machine_id=machine_id, include_api_features=include_api_features
-        )
-        unified_progress.start()
-
-        # Create session
-        session = TranscriptionSession.create(meeting_name)
-        session.log_file = get_current_log_file()
-        session.add_file(audio_path, "source")
-
-        # Determine transcription method (local GPU vs OpenAI API)
-        transcriber = Transcriber(config)
-        workspace.bind(transcriber)
-        transcriber.review_phase_callback = lambda phase: unified_progress.update_phase(
-            "transcribing", 0.0, phase
-        )
-        # Honor a configured default (SCRIBE_DEFAULT_METHOD / config.toml) when the
-        # caller did not pass --method. An explicit --method always wins.
-        effective_method = config.default_method if method == "auto" else method
-        chosen_method = transcriber.choose_method(effective_method)
-
-        if effective_method == "auto" and chosen_method == "openai":
-            gpu_reason = getattr(
-                getattr(transcriber, "gpu_config", None), "reason", "local GPU not detected"
-            )
-            console.print(f"[yellow]Auto-selected OpenAI[/yellow] [dim]({gpu_reason})[/dim]")
-            console.print(
-                "[dim]Run `scribe info` if you expected local faster-whisper on your GPU.[/dim]"
-            )
-            console.print()
-
-        # Phase 1: Preparing audio (0-15%)
-        if chosen_method == "local":
-            unified_progress.update_phase("preparing", 0.0)
-            if _skips_local_preconversion(transcriber):
-                audio_file = audio_path
-                unified_progress.update_phase("preparing", 1.0)
-            else:
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-                    # Suppress converter's own progress (unified progress handles it)
-                    # Pass callback to update unified progress during conversion
-                    audio_file = converter.convert_to_wav(
-                        audio_path,
-                        output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                        show_progress=False,
-                        progress_callback=lambda p: unified_progress.update_phase("preparing", p),
-                        normalize=config.audio_frontend != "raw",
-                    )
-                    unified_progress.update_phase("preparing", 1.0)
-                except ProcessError as e:
-                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                    console.print(
-                        "[yellow]Tip: Check that ffmpeg is installed and the audio file is valid[/yellow]"
-                    )
-                    raise typer.Exit(1) from e
-                except Exception as e:
-                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-        elif chosen_method == "openai":
-            # OpenAI API accepts multiple formats but has 25MB limit
-            try:
-                file_size_mb = audio_path.stat().st_size / (1024 * 1024)
-            except (FileNotFoundError, OSError) as e:
-                console.print(f"[bold red]Error:[/bold red] Cannot access file: {audio_path}")
-                raise typer.Exit(1) from e
-
-            if file_size_mb > 24:
-                # File too large - compress to MP3 with normalized audio
-                console.print(
-                    f"[yellow]File is {file_size_mb:.0f}MB (OpenAI limit is 25MB)[/yellow]"
-                )
-                console.print("[cyan]Converting to compressed MP3...[/cyan]")
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-
-                    # Convert with timeout protection
-                    # Uses 48kbps bitrate for good quality at small size
-                    audio_file = converter.convert_to_mp3(
-                        audio_path,
-                        output_file=workspace.output_for(audio_path, "_converted.mp3"),
-                        bitrate=48,
-                    )
-
-                    # Verify the compressed file is under the limit
-                    compressed_size_mb = audio_file.stat().st_size / (1024 * 1024)
-                    if compressed_size_mb > 24:
-                        raise TranscriptionError(
-                            f"Compressed file is still too large ({compressed_size_mb:.1f}MB). "
-                            "Use --method local for this recording."
-                        )
-
-                    console.print(f"Converted to MP3 ({compressed_size_mb:.1f}MB)")
-                except ProcessError as e:
-                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                    console.print(
-                        "[yellow]Tip: Check that ffmpeg is installed and the audio file is valid[/yellow]"
-                    )
-                    raise typer.Exit(1) from e
-                except ScribeError:
-                    raise
-                except Exception as e:
-                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-            else:
-                # File size OK - use original audio file
-                audio_file = audio_path
-            console.print()
-        else:
-            # OpenRouter owns normalization and bounded chunking so the source is
-            # encoded once, regardless of its original size or media format.
-            audio_file = audio_path
-            unified_progress.update_phase("preparing", 1.0)
-
-        # Phase 2: Transcribing (18-68%)
-        unified_progress.update_phase("transcribing", 0.0)
-
-        # Start a thread to update progress during transcription
-        import threading
-
-        transcription_done = threading.Event()
-
-        def update_transcription_progress() -> None:
-            while not transcription_done.is_set():
-                unified_progress.refresh()
-                time.sleep(unified_progress.frame_delay)
-
-        progress_thread = threading.Thread(target=update_transcription_progress, daemon=True)
-        progress_thread.start()
-
-        try:
-            transcript_path = transcriber.transcribe(
-                audio_file, method=chosen_method, session=session, custom_vocabulary=custom_vocab
-            )
-        finally:
-            transcription_done.set()
-            progress_thread.join(timeout=1.0)
-
-        unified_progress.update_phase("transcribing", 1.0)
-
-        # Verify transcript was created and has content
-        if not transcript_path or not transcript_path.exists():
-            raise TranscriptionError("Transcription produced no output file")
-
-        if transcript_path.stat().st_size < 10:
-            raise TranscriptionError("Transcription output file is empty")
-
-        transcript_path = _place_transcript_in_output_dir(
-            transcript_path, config.output_folder, session
-        )
-
-        # Write structured outputs (JSON/VTT/SRT/Markdown) alongside the .txt.
-        structured_outputs = _write_structured_outputs(
-            transcriber, transcript_path, config, output_format, session
-        )
-
-        # Phase 3: Finishing (85-100%)
-        unified_progress.update_phase("finishing", 0.0, "Creating DOCX")
-        artifact_errors: list[str] = review_errors(session)
-
-        # Generate DOCX
-        if not no_docx:
-            try:
-                docx_path = txt_to_docx(transcript_path)
-                session.add_file(docx_path, "docx")
-            except Exception as e:
-                reason = f"DOCX generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        # Generate meeting notes if enabled
-        notes_path = None
-        if will_generate_notes:
-            unified_progress.update_phase("finishing", 0.2, "Generating notes")
-            try:
-                from scribe.utils.notes_generator import NotesGenerator
-
-                notes_generator = NotesGenerator(
-                    api_key=None,  # Let provider factory get the right key
-                    model=config.notes_model,
-                    provider_name=None,  # Will use SCRIBE_NOTES_PROVIDER env var
-                )
-                notes_path = notes_generator.generate_notes(
-                    transcript_path,
-                    progress_callback=lambda phase: unified_progress.update_phase(
-                        "finishing", 0.2, f"Notes: {phase}"
-                    ),
-                )
-                session.add_file(notes_path, "notes")
-            except Exception as e:
-                reason = f"Notes generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        # Generate joke if enabled
-        if will_generate_joke:
-            unified_progress.update_phase("finishing", 0.6, "Generating joke")
-            try:
-                result = generate_transcript_joke(transcript_path)
-                if result:
-                    joke_text, comedy_style = result
-                    session.joke_data = {"text": joke_text, "style": comedy_style}
-                else:
-                    artifact_errors.append("Joke generation returned no result")
-            except Exception as e:
-                reason = f"Joke generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        # Generate meme from transcript (enabled by default)
-        if will_generate_meme:
-            from scribe.utils.meme_generator import generate_meeting_meme
-
-            def meme_progress(attempt: int, max_attempts: int, score: float | None) -> None:
-                """Update progress during meme generation"""
-                if score is None:
-                    unified_progress.update_phase(
-                        "finishing", 0.8, f"Generating meme (attempt {attempt}/{max_attempts})"
-                    )
-                else:
-                    unified_progress.update_phase(
-                        "finishing",
-                        0.8,
-                        f"Refining meme (score: {score:.1f}/10, attempt {attempt}/{max_attempts})",
-                    )
-
-            unified_progress.update_phase("finishing", 0.8, "Generating meme")
-            try:
-                meme_result = generate_meeting_meme(
-                    transcript_path,
-                    output_dir=config.output_folder,
-                    api_key=None,
-                    progress_callback=meme_progress,
-                )
-                if meme_result:
-                    meme_path = (
-                        meme_result["final_path"] if isinstance(meme_result, dict) else meme_result
-                    )
-                    session.add_file(meme_path, "meme")
-                else:
-                    artifact_errors.append("Meme generation returned no result")
-            except Exception as e:
-                reason = f"Meme generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        # Cleanup
-        if not keep_all:
-            unified_progress.update_phase("finishing", 0.95, "Cleaning up")
-            workspace.finish(session, None)
-
-        # Complete unified progress
-        unified_progress.update_phase("finishing", 1.0)
-
-        # Complete session
-        error_message = "; ".join(artifact_errors) or None
-        session.complete(
-            success=not artifact_errors,
-            error_message=error_message,
-            outcome="partial" if artifact_errors else "success",
-        )
-        session.save_summary(config.output_folder)
-        summary_saved = True
-        unified_progress.complete(partial=bool(artifact_errors))
-        console.print()
-
-        # Display joke if generated
-        if hasattr(session, "joke_data") and session.joke_data:
-            joke_text = session.joke_data["text"]
-            console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
-            console.print()
-
-        # Display output files with enhanced formatting
-        console.print()
-        if artifact_errors:
-            console.print("[bold yellow]Transcription Partial[/bold yellow]")
-            console.print("[yellow]Incomplete requested outputs:[/yellow]")
-            for reason in artifact_errors:
-                console.print(f"  - {escape(reason)}")
-        else:
-            console.print("[bold green]Transcription Complete![/bold green]")
-        console.print()
-        console.print("[bold cyan]Output Files:[/bold cyan]")
-        console.print()
-
-        # Show files with clickable links (works in Windows Terminal, iTerm2, VS Code terminal, etc.)
-        _display_output_files(
-            transcript_path,
-            docx_path=session.docx_file if not no_docx else None,
-            structured_outputs=structured_outputs,
-            notes_path=notes_path,
-            meme_path=session.meme_file,
-        )
-
-        console.print()
-
-        incomplete_run = bool(artifact_errors)
-
-    except ScribeError as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        exit_on_cli_error(e, log_unexpected=False)
-    except typer.Exit as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        if e.__cause__ is not None:
-            exit_on_cli_error(e.__cause__, log_unexpected=not isinstance(e.__cause__, ScribeError))
-        raise
-    except Exception as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        exit_on_cli_error(e)
-    finally:
-        if unified_progress is not None:
-            if session is None or session.outcome in {"in_progress", "failed"}:
-                unified_progress.fail()
-            else:
-                unified_progress.stop()
-        workspace.finish(session, config.output_folder if config else None)
-    # Raise after the handlers. An in-try Exit is logged as a post-save error.
-    if incomplete_run:
-        raise typer.Exit(1)
+    run_transcribe_command(
+        TranscribeCommandRequest(
+            audio_file=audio_file,
+            output_dir=output_dir,
+            method=method,
+            openrouter_max_spend=openrouter_max_spend,
+            model=model,
+            quality=quality,
+            verification=verification,
+            verification_model=verification_model,
+            language=language,
+            no_docx=no_docx,
+            notes=notes,
+            keep_all=keep_all,
+            joke=joke,
+            meme=meme,
+            vocabulary=vocabulary,
+            output_format=output_format,
+            diarize=diarize,
+            diarizer=diarizer,
+            name_speakers=name_speakers,
+        ),
+        _build_transcribe_deps(),
+    )
 
 
 @app.command(name="url")
@@ -1013,515 +598,34 @@ def url_command(
 
       scribe url https://youtube.com/watch?v=xyz --keep-download
     """
-    unified_progress = None
-    downloaded_file = None
-    downloader = None
-    config = None
-    session: TranscriptionSessionType | None = None
-    summary_saved = False
-    incomplete_run = False
-    workspace = AudioWorkspace()
-    archive_pending = False
-    try:
-        from scribe.core.downloader import URLDownloader
-        from scribe.utils.network import safe_url_for_logs
-        from scribe.utils.validation import validate_media_url
-        from scribe.utils.vocabulary import CustomVocabulary
+    from scribe.cli.transcribe_cmd import UrlCommandRequest, run_url_command
 
-        # Validate URL
-        validated_url = validate_media_url(source_url)
-        display_url = safe_url_for_logs(validated_url)
-
-        # Load configuration
-        config = _load_transcription_config(openrouter_max_spend)
-
-        if output_dir is not None:
-            config.output_folder = output_dir.expanduser().resolve()
-
-        # Override config with CLI options
-        if model:
-            config.default_model = model
-        if quality is not None:
-            config.transcription_quality = quality
-        apply_review_options(config, verification, verification_model)
-        _apply_diarization_options(config, diarize, diarizer, name_speakers)
-        if language:
-            from scribe.exceptions import ValidationError
-            from scribe.utils.validation import validate_language_code
-
-            try:
-                validated_lang = (
-                    None if language.strip().lower() == "auto" else validate_language_code(language)
-                )
-                config.default_language = validated_lang
-                if validated_lang is None:
-                    config.auto_detect_language = True
-            except ValidationError as e:
-                console.print(f"[red]Invalid language code: {language}[/red]")
-                console.print(
-                    "[dim]Use 2-letter ISO 639-1 codes (e.g., 'en', 'es', 'fr', 'de', 'zh', 'ja')[/dim]"
-                )
-                raise typer.Exit(1) from e
-        if keep_all:
-            config.keep_intermediate_files = True
-        workspace.keep = config.keep_intermediate_files
-
-        # Override keep_downloads from CLI flag
-        if keep_download:
-            config.keep_downloads = True
-
-        # Load custom vocabulary if provided
-        custom_vocab = None
-        if vocabulary:
-            try:
-                custom_vocab = CustomVocabulary.load(vocabulary)
-                console.print(f"[cyan]Loaded {len(custom_vocab)} custom vocabulary terms[/cyan]")
-                console.print()
-            except Exception as e:
-                console.print(f"[red]Failed to load vocabulary: {e}[/red]")
-                raise typer.Exit(1) from e
-
-        # Setup logging
-        setup_logging("url_download", config.log_folder)
-
-        # Show download panel
-        _show_command_banner(console)
-        console.print(
-            Panel.fit(
-                "\n".join(
-                    [
-                        f"[{ScribeTheme.TEXT_PRIMARY}]downloading...[/{ScribeTheme.TEXT_PRIMARY}]",
-                        f"[{ScribeTheme.TEXT_MUTED}]{display_url}[/{ScribeTheme.TEXT_MUTED}]",
-                    ]
-                ),
-                border_style=ScribeTheme.PRIMARY_DIM,
-                padding=(0, 1),
-            )
-        )
-        console.print()
-
-        # Download the media
-        download_dir = config.download_folder
-        cookies_browser = cookies or config.cookies_from_browser
-        # Cookie extraction reads the browser's full cookie jar, so only accept a known
-        # browser keyword and tell the user what it does.
-        if cookies_browser:
-            supported_browsers = {
-                "brave",
-                "chrome",
-                "chromium",
-                "edge",
-                "firefox",
-                "opera",
-                "safari",
-                "vivaldi",
-            }
-            if cookies_browser.lower() not in supported_browsers:
-                console.print(
-                    f"[red]Unsupported --cookies value '{cookies_browser}'. "
-                    f"Choose one of: {', '.join(sorted(supported_browsers))}.[/red]"
-                )
-                raise typer.Exit(1)
-            cookies_browser = cookies_browser.lower()
-            console.print(
-                f"[{ScribeTheme.TEXT_MUTED}]Reading {cookies_browser} cookies for the download "
-                f"(grants the site access to that browser's session).[/{ScribeTheme.TEXT_MUTED}]"
-            )
-        downloader = URLDownloader(
-            output_dir=download_dir,
-            audio_only=config.download_audio_only,
-            timeout=config.download_timeout,
-            max_file_size_gb=config.max_file_size_gb,
-            cookies_from_browser=cookies_browser,
-        )
-
-        with console.status(f"[{ScribeTheme.PRIMARY}]Downloading...[/{ScribeTheme.PRIMARY}]"):
-            result = downloader.download(validated_url)
-
-        downloaded_file = result.file_path
-        meeting_name = sanitize_meeting_name(result.title)
-
-        duration_str = ""
-        if result.duration:
-            mins = int(result.duration / 60)
-            duration_str = f" ({mins} min)"
-
-        console.print(f"[green]Downloaded:[/green] {result.title}{duration_str}")
-        console.print(f"[dim]File: {downloaded_file}[/dim]")
-        console.print()
-
-        # Now run the standard transcription pipeline on the downloaded file
-        audio_path = downloaded_file
-
-        # Re-setup logging with the actual meeting name
-        setup_logging(meeting_name, config.log_folder)
-
-        # Get audio duration for progress estimation
-        from scribe.utils.audio import get_audio_duration
-
-        audio_duration = result.duration or get_audio_duration(audio_path)
-        duration_mins = int(audio_duration / 60) if audio_duration else 0
-
-        # Check what features are enabled
-        will_generate_notes = _resolve_feature(notes, config.enable_notes)
-        will_generate_joke = _resolve_feature(joke, config.enable_joke)
-        will_generate_meme = _resolve_feature(meme, config.enable_meme)
-        include_api_features = will_generate_notes or will_generate_joke or will_generate_meme
-
-        outputs = ["transcript"]
-        if will_generate_notes:
-            outputs.append("notes")
-        if will_generate_joke:
-            outputs.append("joke")
-        if will_generate_meme:
-            outputs.append("meme")
-
-        # Display transcription info
-        panel_lines = [f"[{ScribeTheme.TEXT_PRIMARY}]{result.title}[/{ScribeTheme.TEXT_PRIMARY}]"]
-        details = []
-        if duration_mins:
-            details.append(f"{duration_mins} min")
-        details.append(" | ".join(outputs))
-        panel_lines.append(
-            f"[{ScribeTheme.TEXT_MUTED}]{' | '.join(details)}[/{ScribeTheme.TEXT_MUTED}]"
-        )
-
-        console.print(
-            Panel.fit("\n".join(panel_lines), border_style=ScribeTheme.PRIMARY_DIM, padding=(0, 1))
-        )
-        console.print()
-
-        # Initialize unified progress
-        import hashlib
-        import platform
-
-        from scribe.utils.unified_progress import UnifiedProgress
-
-        machine_info = f"{platform.node()}-{platform.processor()}"
-        machine_id = hashlib.md5(machine_info.encode()).hexdigest()[:16]
-
-        unified_progress = UnifiedProgress(
-            audio_duration, machine_id=machine_id, include_api_features=include_api_features
-        )
-        unified_progress.start()
-
-        # Create session
-        session = TranscriptionSession.create(meeting_name)
-        session.log_file = get_current_log_file()
-        session.add_file(audio_path, "source")
-        session.add_file(audio_path, "download")
-
-        # Determine transcription method
-        transcriber = Transcriber(config)
-        workspace.bind(transcriber)
-        transcriber.review_phase_callback = lambda phase: unified_progress.update_phase(
-            "transcribing", 0.0, phase
-        )
-        effective_method = config.default_method if method == "auto" else method
-        chosen_method = transcriber.choose_method(effective_method)
-
-        # Phase 1: Preparing audio (0-15%)
-        if chosen_method == "local":
-            unified_progress.update_phase("preparing", 0.0)
-            if _skips_local_preconversion(transcriber):
-                audio_file = audio_path
-                unified_progress.update_phase("preparing", 1.0)
-            else:
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-                    audio_file = converter.convert_to_wav(
-                        audio_path,
-                        output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                        show_progress=False,
-                        progress_callback=lambda p: unified_progress.update_phase("preparing", p),
-                        normalize=config.audio_frontend != "raw",
-                    )
-                    unified_progress.update_phase("preparing", 1.0)
-                except ProcessError as e:
-                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-                except Exception as e:
-                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-        elif chosen_method == "openai":
-            try:
-                file_size_mb = audio_path.stat().st_size / (1024 * 1024)
-            except (FileNotFoundError, OSError) as e:
-                console.print(f"[bold red]Error:[/bold red] Cannot access file: {audio_path}")
-                raise typer.Exit(1) from e
-
-            if file_size_mb > 24:
-                console.print(
-                    f"[yellow]File is {file_size_mb:.0f}MB (OpenAI limit is 25MB)[/yellow]"
-                )
-                console.print("[cyan]Converting to compressed MP3...[/cyan]")
-                try:
-                    from scribe.core.converter import Converter
-
-                    converter = Converter()
-                    audio_file = converter.convert_to_mp3(
-                        audio_path,
-                        output_file=workspace.output_for(audio_path, "_converted.mp3"),
-                        bitrate=48,
-                    )
-                    compressed_size_mb = audio_file.stat().st_size / (1024 * 1024)
-                    if compressed_size_mb > 24:
-                        raise TranscriptionError(
-                            f"Compressed file is still too large ({compressed_size_mb:.1f}MB). "
-                            "Use --method local for this recording."
-                        )
-                    console.print(f"Converted to MP3 ({compressed_size_mb:.1f}MB)")
-                except ProcessError as e:
-                    console.print(f"[bold red]Conversion failed:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-                except ScribeError:
-                    raise
-                except Exception as e:
-                    console.print(f"[bold red]Unexpected conversion error:[/bold red] {e}")
-                    raise typer.Exit(1) from e
-            else:
-                audio_file = audio_path
-            console.print()
-        else:
-            audio_file = audio_path
-            unified_progress.update_phase("preparing", 1.0)
-
-        # Phase 2: Transcribing (18-68%)
-        unified_progress.update_phase("transcribing", 0.0)
-
-        import threading
-
-        transcription_done = threading.Event()
-
-        def update_transcription_progress() -> None:
-            while not transcription_done.is_set():
-                unified_progress.refresh()
-                time.sleep(unified_progress.frame_delay)
-
-        progress_thread = threading.Thread(target=update_transcription_progress, daemon=True)
-        progress_thread.start()
-
-        try:
-            transcript_path = transcriber.transcribe(
-                audio_file, method=chosen_method, session=session, custom_vocabulary=custom_vocab
-            )
-        finally:
-            transcription_done.set()
-            progress_thread.join(timeout=1.0)
-
-        unified_progress.update_phase("transcribing", 1.0)
-
-        if not transcript_path or not transcript_path.exists():
-            raise TranscriptionError("Transcription produced no output file")
-
-        if transcript_path.stat().st_size < 10:
-            raise TranscriptionError("Transcription output file is empty")
-
-        archive_pending = True
-        transcript_path = _place_transcript_in_output_dir(
-            transcript_path, config.output_folder, session
-        )
-        archive_pending = False
-
-        # Write structured outputs (JSON/VTT/SRT/Markdown) alongside the .txt.
-        structured_outputs = _write_structured_outputs(
-            transcriber, transcript_path, config, output_format, session
-        )
-
-        # Phase 3: Finishing (85-100%)
-        unified_progress.update_phase("finishing", 0.0, "Creating DOCX")
-
-        artifact_errors: list[str] = review_errors(session)
-        if not no_docx:
-            try:
-                docx_path = txt_to_docx(transcript_path)
-                session.add_file(docx_path, "docx")
-            except Exception as e:
-                reason = f"DOCX generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        notes_path = None
-        if will_generate_notes:
-            unified_progress.update_phase("finishing", 0.2, "Generating notes")
-            try:
-                from scribe.utils.notes_generator import NotesGenerator
-
-                notes_generator = NotesGenerator(
-                    api_key=None, model=config.notes_model, provider_name=None
-                )
-                notes_path = notes_generator.generate_notes(
-                    transcript_path,
-                    progress_callback=lambda phase: unified_progress.update_phase(
-                        "finishing", 0.2, f"Notes: {phase}"
-                    ),
-                )
-                session.add_file(notes_path, "notes")
-            except Exception as e:
-                reason = f"Notes generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        if will_generate_joke:
-            unified_progress.update_phase("finishing", 0.6, "Generating joke")
-            try:
-                result_joke = generate_transcript_joke(transcript_path)
-                if result_joke:
-                    joke_text, comedy_style = result_joke
-                    session.joke_data = {"text": joke_text, "style": comedy_style}
-                else:
-                    artifact_errors.append("Joke generation returned no result")
-            except Exception as e:
-                reason = f"Joke generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        if will_generate_meme:
-            from scribe.utils.meme_generator import generate_meeting_meme
-
-            def meme_progress(attempt: int, max_attempts: int, score: float | None) -> None:
-                if score is None:
-                    unified_progress.update_phase(
-                        "finishing", 0.8, f"Generating meme (attempt {attempt}/{max_attempts})"
-                    )
-                else:
-                    unified_progress.update_phase(
-                        "finishing",
-                        0.8,
-                        f"Refining meme (score: {score:.1f}/10, attempt {attempt}/{max_attempts})",
-                    )
-
-            unified_progress.update_phase("finishing", 0.8, "Generating meme")
-            try:
-                meme_result = generate_meeting_meme(
-                    transcript_path,
-                    output_dir=config.output_folder,
-                    api_key=None,
-                    progress_callback=meme_progress,
-                )
-                if meme_result:
-                    meme_path = (
-                        meme_result["final_path"] if isinstance(meme_result, dict) else meme_result
-                    )
-                    session.add_file(meme_path, "meme")
-                else:
-                    artifact_errors.append("Meme generation returned no result")
-            except Exception as e:
-                reason = f"Meme generation failed: {e}"
-                artifact_errors.append(reason)
-                logger.error(reason)
-
-        # Cleanup intermediate transcription files
-        if not keep_all:
-            unified_progress.update_phase("finishing", 0.95, "Cleaning up")
-            workspace.finish(session, None)
-
-        unified_progress.update_phase("finishing", 1.0)
-
-        error_message = "; ".join(artifact_errors) or None
-        session.complete(
-            success=not artifact_errors,
-            error_message=error_message,
-            outcome="partial" if artifact_errors else "success",
-        )
-        session.save_summary(config.output_folder)
-        summary_saved = True
-        unified_progress.complete(partial=bool(artifact_errors))
-        console.print()
-
-        if hasattr(session, "joke_data") and session.joke_data:
-            joke_text = session.joke_data["text"]
-            console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
-            console.print()
-
-        # Display output files
-        console.print()
-        if artifact_errors:
-            console.print("[bold yellow]Transcription Partial[/bold yellow]")
-            console.print("[yellow]Incomplete requested outputs:[/yellow]")
-            for reason in artifact_errors:
-                console.print(f"  - {escape(reason)}")
-        else:
-            console.print("[bold green]Transcription Complete![/bold green]")
-        if review_requires_source(session):
-            console.print(
-                "[yellow]Source audio retained for acoustic review; compare the timed report with the recording.[/yellow]"
-            )
-        console.print(f"[dim]Source: {validated_url}[/dim]")
-        console.print()
-        console.print("[bold cyan]Output Files:[/bold cyan]")
-        console.print()
-
-        _display_output_files(
-            transcript_path,
-            docx_path=session.docx_file if not no_docx else None,
-            structured_outputs=structured_outputs,
-            notes_path=notes_path,
-            meme_path=session.meme_file,
-        )
-
-        console.print()
-
-        incomplete_run = bool(artifact_errors)
-
-    except ScribeError as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        exit_on_cli_error(e, log_unexpected=False)
-    except typer.Exit as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        if e.__cause__ is not None:
-            exit_on_cli_error(e.__cause__, log_unexpected=not isinstance(e.__cause__, ScribeError))
-        raise
-    except Exception as e:
-        _persist_terminal_session_error(
-            session, config.output_folder if config else None, e, summary_saved=summary_saved
-        )
-        exit_on_cli_error(e)
-    finally:
-        if unified_progress is not None:
-            if session is None or session.outcome in {"in_progress", "failed"}:
-                unified_progress.fail()
-            else:
-                unified_progress.stop()
-        workspace.finish(session, config.output_folder if config else None)
-        # Cleanup downloaded file unless user wants to keep it
-        from scribe.cli.audio_workspace import preserve_download_outputs
-
-        recoverable_download_output = preserve_download_outputs(session, downloaded_file)
-        if archive_pending or recoverable_download_output or review_requires_source(session):
-            console.print(
-                "[yellow]Downloaded media and recoverable transcription outputs were retained. "
-                "See the session summary for their paths.[/yellow]"
-            )
-        elif config is not None and not config.keep_downloads:
-            try:
-                if downloaded_file and downloaded_file.exists():
-                    downloaded_file.unlink()
-                    if session is not None:
-                        session.add_cleaned_file(downloaded_file)
-                    logger.info(f"Cleaned up downloaded file: {downloaded_file}")
-                if downloader is not None:
-                    downloader.cleanup_owned_output_dir()
-            except Exception as cleanup_err:
-                logger.warning(f"Could not clean up download: {cleanup_err}")
-            else:
-                if session is not None and session.end_time is not None:
-                    try:
-                        session.save_summary(config.output_folder)
-                    except Exception as summary_err:
-                        logger.warning(
-                            "Could not refresh session summary after URL cleanup: %s",
-                            summary_err,
-                        )
-    # Raise after the handlers. An in-try Exit is logged as a post-save error.
-    if incomplete_run:
-        raise typer.Exit(1)
+    run_url_command(
+        UrlCommandRequest(
+            source_url=source_url,
+            output_dir=output_dir,
+            method=method,
+            openrouter_max_spend=openrouter_max_spend,
+            model=model,
+            quality=quality,
+            verification=verification,
+            verification_model=verification_model,
+            language=language,
+            no_docx=no_docx,
+            notes=notes,
+            keep_all=keep_all,
+            joke=joke,
+            meme=meme,
+            vocabulary=vocabulary,
+            keep_download=keep_download,
+            cookies=cookies,
+            output_format=output_format,
+            diarize=diarize,
+            diarizer=diarizer,
+            name_speakers=name_speakers,
+        ),
+        _build_transcribe_deps(),
+    )
 
 
 def _run_obs_preflight() -> int:
@@ -1760,316 +864,32 @@ def batch_transcribe(
 
       scribe batch *.mp3 --notes        # add notes to every file (off by default)
     """
-    incomplete_run = False
-    try:
-        from scribe.utils.vocabulary import CustomVocabulary
+    from scribe.cli.transcribe_cmd import BatchCommandRequest, run_batch_command
 
-        # Load configuration
-        config = _load_transcription_config(openrouter_max_spend)
-
-        # Override config with CLI options
-        if output_dir is not None:
-            config.output_folder = output_dir.expanduser().resolve()
-        if model:
-            config.default_model = model
-        if quality is not None:
-            config.transcription_quality = quality
-        apply_review_options(config, verification, verification_model)
-        _apply_diarization_options(config, diarize, diarizer, name_speakers)
-        if language:
-            from scribe.utils.validation import validate_language_code
-
-            try:
-                validated_lang = (
-                    None if language.strip().lower() == "auto" else validate_language_code(language)
-                )
-                config.default_language = validated_lang
-                if validated_lang is None:
-                    config.auto_detect_language = True
-            except Exception:
-                console.print(f"[red]Invalid language code: {escape(language)}[/red]")
-                raise typer.Exit(1)
-
-        # Load custom vocabulary if provided
-        custom_vocab = None
-        if vocabulary:
-            try:
-                custom_vocab = CustomVocabulary.load(vocabulary)
-                console.print(f"[cyan]Loaded {len(custom_vocab)} custom vocabulary terms[/cyan]")
-            except Exception as e:
-                console.print(f"[red]Failed to load vocabulary: {escape(str(e))}[/red]")
-                raise typer.Exit(1)
-
-        # Validate all files exist and retain missing inputs in final accounting.
-        results: list[BatchResult] = []
-        valid_files: list[Path] = []
-        for audio_file in input_files:
-            if not audio_file.exists():
-                console.print(
-                    f"[yellow]Warning: File not found: {escape(str(audio_file))}[/yellow]",
-                    soft_wrap=True,
-                )
-                results.append(
-                    {"file": audio_file.name, "status": "failed", "error": "File not found"}
-                )
-                if not continue_on_error:
-                    raise typer.Exit(1)
-            else:
-                valid_files.append(audio_file)
-
-        # Display batch header
-        if valid_files:
-            _show_command_banner(console)
-            console.print(
-                Panel.fit(
-                    f"[white]{len(valid_files)} file(s)[/white]",
-                    border_style="cyan",
-                    padding=(0, 1),
-                )
-            )
-            console.print()
-
-        # Resolve requested provider features once for the whole batch. Each
-        # selected provider validates its own credentials during generation.
-        notes_requested = _resolve_feature(notes, config.enable_notes)
-        joke_requested = _resolve_feature(joke, config.enable_joke)
-        meme_requested = _resolve_feature(meme, config.enable_meme)
-        will_generate_notes = notes_requested
-        will_generate_joke = joke_requested
-        will_generate_meme = meme_requested
-
-        # Process each file
-        for idx, audio_file in enumerate(valid_files, 1):
-            # Bound before the try so the except handler never hits an unbound
-            # logger if validation fails before per-file setup_logging runs.
-            logger = get_logger(__name__)
-            session: TranscriptionSessionType | None = None
-            workspace = AudioWorkspace(keep=config.keep_intermediate_files)
-            console.print(
-                f"[bold cyan]File {idx}/{len(valid_files)}:[/bold cyan] {escape(audio_file.name)}"
-            )
-            console.print()
-
-            try:
-                # Validate audio file
-                audio_path = validate_file_path(str(audio_file))
-
-                # Setup logging
-                meeting_name = audio_file.stem
-                logger = setup_logging(meeting_name, config.log_folder)
-
-                # Create session
-                session = TranscriptionSession.create(meeting_name)
-                session.log_file = get_current_log_file()
-                session.add_file(audio_path, "source")
-                artifact_errors: list[str] = review_errors(session)
-
-                # Transcribe
-                transcriber = Transcriber(config)
-                workspace.bind(transcriber)
-                transcriber.review_phase_callback = lambda phase: console.print(
-                    f"[dim]{escape(phase)}[/dim]"
-                )
-                effective_method = config.default_method if method == "auto" else method
-                chosen_method = transcriber.choose_method(effective_method)
-
-                # Convert audio if needed
-                if chosen_method == "local":
-                    if _skips_local_preconversion(transcriber):
-                        audio_file_converted = audio_path
-                    else:
-                        from scribe.core.converter import Converter
-
-                        converter = Converter()
-                        audio_file_converted = converter.convert_to_wav(
-                            audio_path,
-                            output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
-                            show_progress=True,
-                            normalize=config.audio_frontend != "raw",
-                        )
-                elif chosen_method == "openai":
-                    # Check file size for OpenAI API
-                    file_size_mb = audio_path.stat().st_size / (1024 * 1024)
-                    if file_size_mb > 24:
-                        console.print(
-                            f"[yellow]File is {file_size_mb:.0f}MB, compressing...[/yellow]"
-                        )
-                        from scribe.core.converter import Converter
-
-                        converter = Converter()
-                        audio_file_converted = converter.convert_to_mp3(
-                            audio_path,
-                            output_file=workspace.output_for(audio_path, "_converted.mp3"),
-                            bitrate=48,
-                        )
-                    else:
-                        audio_file_converted = audio_path
-                else:
-                    audio_file_converted = audio_path
-
-                # Transcribe with custom vocabulary
-                transcript_path = transcriber.transcribe(
-                    audio_file_converted,
-                    method=chosen_method,
-                    session=session,
-                    custom_vocabulary=custom_vocab,
-                )
-
-                if not transcript_path or not transcript_path.exists():
-                    raise TranscriptionError("Transcription produced no output file")
-                if transcript_path.stat().st_size < 10:
-                    raise TranscriptionError("Transcription output file is empty")
-                transcript_path = _place_transcript_in_output_dir(
-                    transcript_path, config.output_folder, session
-                )
-
-                # Structured sidecars (json/vtt/srt/md) so `scribe query` finds batch output
-                _write_structured_outputs(
-                    transcriber, transcript_path, config, output_format, session
-                )
-                artifact_errors.extend(review_errors(session))
-
-                # Generate DOCX
-                if not no_docx:
-                    try:
-                        docx_path = txt_to_docx(transcript_path)
-                        session.add_file(docx_path, "docx")
-                    except Exception as e:
-                        logger.error(f"DOCX generation failed: {e}")
-                        artifact_errors.append(f"DOCX generation failed: {e}")
-
-                # Generate notes
-                if will_generate_notes:
-                    try:
-                        from scribe.utils.notes_generator import NotesGenerator
-
-                        notes_generator = NotesGenerator(api_key=None, model=config.notes_model)
-                        with notes_progress(console) as report_phase:
-                            notes_path = notes_generator.generate_notes(
-                                transcript_path, progress_callback=report_phase
-                            )
-                        session.add_file(notes_path, "notes")
-                    except Exception as e:
-                        logger.error(f"Notes generation failed: {e}")
-                        artifact_errors.append(f"Notes generation failed: {e}")
-
-                # Generate joke
-                if will_generate_joke:
-                    try:
-                        joke_result = generate_transcript_joke(transcript_path)
-                        if joke_result:
-                            joke_text, comedy_style = joke_result
-                            session.joke_data = {"text": joke_text, "style": comedy_style}
-                        else:
-                            artifact_errors.append("Joke generation returned no result")
-                    except Exception as e:
-                        logger.error(f"Joke generation failed: {e}")
-                        artifact_errors.append(f"Joke generation failed: {e}")
-
-                # Generate meme
-                if will_generate_meme:
-                    try:
-                        from scribe.utils.meme_generator import generate_meeting_meme
-
-                        meme_result = generate_meeting_meme(
-                            transcript_path, output_dir=config.output_folder, api_key=None
-                        )
-                        if meme_result:
-                            meme_path = (
-                                meme_result["final_path"]
-                                if isinstance(meme_result, dict)
-                                else meme_result
-                            )
-                            session.add_file(meme_path, "meme")
-                        else:
-                            artifact_errors.append("Meme generation returned no result")
-                    except Exception as e:
-                        logger.error(f"Meme generation failed: {e}")
-                        artifact_errors.append(f"Meme generation failed: {e}")
-
-                # Cleanup
-                workspace.finish(session, None)
-
-                # A usable transcript with a missing requested artifact is partial,
-                # not successful. Persist the reason with the session summary.
-                error_message = "; ".join(artifact_errors) or None
-                session.complete(
-                    success=not artifact_errors,
-                    error_message=error_message,
-                    outcome="partial" if artifact_errors else "success",
-                )
-                session.save_summary(config.output_folder)
-
-                if artifact_errors:
-                    results.append(
-                        {
-                            "file": audio_file.name,
-                            "status": "partial",
-                            "transcript": transcript_path,
-                            "error": error_message or "Requested artifact was not generated",
-                        }
-                    )
-                    console.print(f"[yellow]! Partial: {escape(audio_file.name)}[/yellow]")
-                    for artifact_error in artifact_errors:
-                        console.print(f"[dim]  {escape(artifact_error)}[/dim]")
-                else:
-                    results.append(
-                        {
-                            "file": audio_file.name,
-                            "status": "success",
-                            "transcript": transcript_path,
-                        }
-                    )
-                    console.print(f"[green]+ Completed: {escape(audio_file.name)}[/green]")
-                console.print()
-
-            except Exception as e:
-                logger.error(f"Failed to process {audio_file}: {e}")
-                _persist_failed_session(session, config.output_folder, e)
-                results.append({"file": audio_file.name, "status": "failed", "error": str(e)})
-                console.print(f"[red]x Failed: {escape(audio_file.name)}[/red]")
-                console.print(f"[dim]Error: {escape(str(e))}[/dim]")
-                console.print()
-
-                if not continue_on_error:
-                    break
-            finally:
-                workspace.finish(session, config.output_folder)
-
-        # Summary
-        console.print("-" * 60)
-        console.print()
-        console.print("[bold cyan]Batch Summary:[/bold cyan]")
-
-        success_count = sum(1 for r in results if r["status"] == "success")
-        partial_count = sum(1 for r in results if r["status"] == "partial")
-        failed_count = sum(1 for r in results if r["status"] == "failed")
-
-        console.print(f"  [green]+ Successful:[/green] {success_count}")
-        console.print(f"  [yellow]! Partial:[/yellow] {partial_count}")
-        console.print(f"  [red]x Failed:[/red] {failed_count}")
-        console.print()
-
-        if partial_count > 0 or failed_count > 0:
-            console.print("[yellow]Incomplete files:[/yellow]")
-            for batch_result in results:
-                if batch_result["status"] in {"partial", "failed"}:
-                    console.print(
-                        f"  - {escape(str(batch_result['file']))} "
-                        f"({escape(str(batch_result['status']))}): "
-                        f"{escape(str(batch_result.get('error', 'Unknown error')))}"
-                    )
-            console.print()
-        incomplete_run = partial_count > 0 or failed_count > 0
-
-    except typer.Exit:
-        raise
-    except ScribeError as e:
-        exit_on_cli_error(e, log_unexpected=False)
-    except Exception as e:
-        exit_on_cli_error(e)
-    if incomplete_run:
-        raise typer.Exit(1)
+    run_batch_command(
+        BatchCommandRequest(
+            input_files=input_files,
+            output_dir=output_dir,
+            output_format=output_format,
+            method=method,
+            openrouter_max_spend=openrouter_max_spend,
+            model=model,
+            quality=quality,
+            verification=verification,
+            verification_model=verification_model,
+            language=language,
+            no_docx=no_docx,
+            notes=notes,
+            joke=joke,
+            meme=meme,
+            vocabulary=vocabulary,
+            continue_on_error=continue_on_error,
+            diarize=diarize,
+            diarizer=diarizer,
+            name_speakers=name_speakers,
+        ),
+        _build_transcribe_deps(),
+    )
 
 
 @app.command(name="music")

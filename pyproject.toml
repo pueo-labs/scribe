@@ -237,7 +237,6 @@ allowed-confusables = ["×"]
 "src/scribe/utils/notes_generator.py" = ["S110"]
 "src/scribe/models/config.py" = ["S110"]
 "src/scribe/core/openai_api.py" = ["S311"]  # jitter only
-"src/scribe/cli/main.py" = ["S324"]  # md5 for stable non-crypto machine ID (two sites)
 "src/scribe/cli/shortcut.py" = ["S603", "S607"]  # launches trusted local tools (powershell, update-desktop-database) to create OS launchers
 "src/scribe/cli/voice_session.py" = ["S603", "S607"]  # launches trusted local tools (omarchy-notification-send, notify-send, hyprctl)
 "src/scribe/voice/startup.py" = ["S603", "S607"]  # launches trusted local tools (launchctl) to install the login autostart entry
@@ -334,6 +333,7 @@ scribe-audio-core = { workspace = true }
 
 [tool.pytest.ini_options]
 minversion = "7.0"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
@@ -343,7 +343,7 @@ addopts = [
     "--strict-markers",
     "--strict-config",
     # NOTE: Coverage flags are deliberately omitted here.
-    # The dedicated "Coverage (Python 3.14)" CI job passes --cov + --cov-fail-under=83 explicitly.
+    # The dedicated "Coverage (Python 3.14)" CI job passes --cov + --cov-fail-under=85 explicitly.
     # Keeping them out of global addopts ensures the lightweight matrix "Tests (Python X)" jobs
     # (which run only tests/unit with limited markers) stay fast and do not incorrectly enforce
     # the full-suite coverage gate on a partial run. Local developers can still pass --cov manually.
@@ -371,7 +371,7 @@ omit = [
 ]
 
 [tool.coverage.report]
-fail_under = 83  # Current enforced floor; target 90%+ as more pure logic gets property tests
+fail_under = 85  # Current enforced floor; target 90%+ as more pure logic gets property tests
 exclude_lines = [
     "pragma: no cover",
     "def __repr__",

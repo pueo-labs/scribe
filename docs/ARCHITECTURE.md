@@ -37,31 +37,50 @@ boundaries.
 
 ### CLI layer
 
-`src/scribe/cli/main.py` owns command registration and top-level orchestration.
-Smaller command services live in `src/scribe/cli/`:
+`src/scribe/cli/main.py` owns Typer command registration, argument parsing, and
+thin delegation. Typed command and workflow services live in `src/scribe/cli/`:
 
+- `transcribe_cmd.py` coordinates `scribe transcribe`, `scribe url`, and
+  `scribe batch` audio preparation, artifact pipelines, and failure cleanup.
+- `record_cmd.py` coordinates `scribe record` / `scribe rec` and OBS preflight.
+- `music_cmd.py` implements `scribe music` vocal separation, hallucination
+  filtering, and instrumental handling.
+- `extras_cmd.py` implements `scribe joke`, `scribe meme`, `scribe notes`,
+  `scribe compare`, and `scribe vocab`.
+- `artifacts.py` and `audio_workspace.py` own atomic transcript placement,
+  structured output exports, session failure persistence, and temporary file
+  cleanup.
 - `consent.py` enforces the recording acknowledgement.
 - `errors.py` converts expected failures into consistent CLI output.
-- `media.py` and `system.py` implement media and diagnostic commands.
-- `voice.py` bridges the CLI to the resident voice service.
+- `media.py`, `system.py`, and `update.py` implement media cleaning,
+  diagnostics, version reporting, and `scribe update`.
+- `voice.py` and `voice_session.py` bridge the CLI to the resident voice
+  service.
 - `init.py`, `shortcut.py`, and `query.py` handle focused workflows.
-
-The remaining size of `main.py` is a known maintenance risk and is tracked in
-the roadmap.
 
 ### Recording and input
 
-`src/scribe/core/recorder.py` coordinates OBS-based recording and applies the
-limits from `recording_policy.py`, delegating media discovery, growing-file
-verification, stability waits, bounded MKV remux, and cross-device file moves
-to `src/scribe/core/recording_media.py`. URL ingestion is isolated in
-`downloader.py`. Media conversion and validation occur before transcription
-when required by the active audio front end. Scribe records only after the user
-accepts the consent prompt or supplies the explicit consent flag. The recorder
-treats OBS control state as necessary but not sufficient: startup requires
-advancing OBS output counters and a fresh growing media file. Recovery never
-stops an existing recording, and finalization never moves a file that is still
-growing.
+`src/scribe/core/recorder.py` coordinates OBS-based recording behind typed
+boundaries:
+
+- `recording_policy.py` defines the session state machine, duration caps, and
+  fallback/recovery rules.
+- `obs_lifecycle.py` handles cross-platform OBS process probes, crash-sentinel
+  cleanup, launch arguments, port checks, and terminal stop listeners.
+- `obs_websocket.py` handles read-only OBS preflight, WebSocket discovery,
+  reconnection, record-directory setup, and advancing-counter startup proof.
+- `obs_monitor.py` handles live recording status rendering, stall warnings,
+  duration-limit auto-stop, deadman timers, and safe stop requests.
+- `recording_media.py` handles media discovery, growing-file verification,
+  stability waits, bounded MKV remuxing, and cross-device file placement.
+
+URL ingestion is isolated in `downloader.py`. Media conversion and validation
+occur before transcription when required by the active audio front end. Scribe
+records only after the user accepts the consent prompt or supplies the explicit
+consent flag. The recorder treats OBS control state as necessary but not
+sufficient: startup requires advancing OBS output counters and a fresh growing
+media file. Recovery never stops an existing recording, and finalization never
+moves a file that is still growing.
 
 ### Transcription
 
@@ -167,7 +186,7 @@ Tests are organized by contract rather than by a mirrored source tree:
 - Repository hygiene tests validate documentation links, dependency policy,
   native boundaries, coverage configuration, and packaging constraints.
 
-CI enforces Ruff, strict mypy, an 81 percent combined statement-and-branch
+CI enforces Ruff, strict mypy, an 85 percent combined statement-and-branch
 coverage floor, dependency audits, native source checks, and package build checks.
 
 ## Known constraints
@@ -177,7 +196,6 @@ coverage floor, dependency audits, native source checks, and package build check
 - Resident voice has not completed its live macOS and Linux matrix.
 - The base dependency set is heavier than the long-term portable target because
   PyTorch-backed transcription remains in the core install.
-- `cli/main.py` and `core/recorder.py` still concentrate too much orchestration.
 - Native binary distribution needs signing and provenance before release.
 
 These constraints are prioritized in [ROADMAP.md](../ROADMAP.md).

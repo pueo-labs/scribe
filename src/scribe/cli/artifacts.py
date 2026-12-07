@@ -59,14 +59,17 @@ def place_transcript_in_output_dir(
     from scribe.utils.safe_write import safe_copy
 
     source = transcript_path.resolve()
+    name = transcript_path.name
+    if not name or name in {".", ".."} or Path(name).name != name:
+        raise TranscriptionError("Transcript output path escaped the requested output directory")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
     resolved_output = output_dir.resolve()
-    target = (resolved_output / transcript_path.name).resolve()
+    target = (resolved_output / name).resolve()
     if not target.is_relative_to(resolved_output):
         raise TranscriptionError("Transcript output path escaped the requested output directory")
     if source == target:
         return transcript_path
-
-    resolved_output.mkdir(parents=True, exist_ok=True)
     # Reserve the whole artifact stem. Existing sidecars also make a stem busy,
     # and exclusive creation prevents concurrent runs claiming the same name.
     while True:
