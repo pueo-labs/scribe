@@ -1,208 +1,9 @@
 """
 Music detection and analysis.
 
-═══════════════════════════════════════════════════════════════════════════════
-ARCHITECTURAL PATTERN: Multi-Feature Signal Analysis for Classification
-═══════════════════════════════════════════════════════════════════════════════
-
-This module solves a surprisingly hard problem: distinguishing actual music from
-silence, noise, or corrupted audio files.
-
-THE PROBLEM WITH NAIVE MUSIC DETECTION:
-────────────────────────────────────────
-Simple approach: "If file has audio extension, it's music"
-
-Problems:
-1. **Silent files**: Recording failed, no actual audio
-2. **Noise files**: Microphone hum, static, corrupted data
-3. **Speech files**: User provided wrong file type
-4. **Corrupted files**: Partial downloads, encoding errors
-5. **Very quiet files**: Barely audible, transcription will fail
-
-Result: Wasted time processing non-music files, poor transcription quality.
-
-THE SOLUTION - MULTI-FEATURE ANALYSIS:
-───────────────────────────────────────
-We analyze FIVE independent features and require at least 3 to pass:
-
-**1. ENERGY LEVEL**
-- Measure: RMS (Root Mean Square) energy
-- Threshold: > 0.001 (not silent)
-- Why: Silent files have RMS near zero
-- Fast: ~10ms for 30-second clip
-
-**2. TEMPO/RHYTHM**
-- Measure: Beat tracking with librosa
-- Threshold: 40-220 BPM (reasonable music range)
-- Why: Music has periodic beats, noise doesn't
-- Slow: ~500ms (most expensive check)
-
-**3. MUSICAL CONTENT**
-- Measure: Harmonic/Percussive separation (HPSS)
-- Threshold: Harmonic > 0.1 OR Percussive > 0.1
-- Why: Music has melody (harmonic) or drums (percussive)
-- Medium: ~200ms
-
-**4. ZERO CROSSING RATE**
-- Measure: How often signal crosses zero
-- Threshold: 0.01 < ZCR < 0.3
-- Why: Pure noise has high ZCR, silence has low ZCR, music is middle
-- Fast: ~20ms
-
-**5. SPECTRAL CONTENT**
-- Measure: Spectral centroid (frequency center of mass)
-- Threshold: > 500 Hz
-- Why: Music has rich frequency content, silence/noise doesn't
-- Fast: ~30ms
-
-THE CLASSIFICATION ALGORITHM:
-─────────────────────────────
-```python
-indicators = []
-if rms_energy > 0.001: indicators.append("has_energy")
-if 40 <= tempo <= 220: indicators.append("has_tempo")
-if harmonic > 0.1 or percussive > 0.1: indicators.append("has_musical_content")
-if 0.01 < zcr < 0.3: indicators.append("reasonable_zcr")
-if spectral_centroid > 500: indicators.append("has_spectral_content")
-
-is_music = len(indicators) >= 3  # Majority vote
-confidence = len(indicators) / 5.0
-```
-
-**Why 3 out of 5?**
-- Robust: Single feature failure doesn't reject music
-- Strict: Requires majority agreement
-- Empirically chosen: Works well in practice
-
-METADATA EXTRACTION:
-────────────────────
-Beyond classification, we extract useful music metadata:
-
-**Tempo (BPM):**
-- Uses onset strength for better detection
-- Validates range (40-220 BPM)
-- Falls back to median if primary method fails
-- Handles edge cases (no beats detected)
-
-**Key Detection:**
-- Uses chromagram (pitch class profile)
-- Finds dominant pitch class
-- Maps to musical key (C, C#, D, etc.)
-- Note: Not always accurate (music theory is complex)
-
-**Harmonic/Percussive Ratio:**
-- Separates melody from drums
-- Useful for understanding song structure
-- Helps identify genre characteristics
-- Example: EDM has high percussive ratio
-
-**Spectral Features:**
-- Centroid: Frequency "center of mass"
-- Rolloff: Frequency below which 85% of energy lies
-- Useful for timbre analysis
-
-WHAT WE ACTUALLY MEASURED:
-──────────────────────────
-**Performance** (30-second audio clip):
-- Energy check: ~10ms
-- Spectral analysis: ~30ms
-- Beat tracking: ~500ms (slowest)
-- HPSS: ~200ms
-- Total: ~750ms per file
-
-**Accuracy** (subjective, no ground truth):
-- Music detection: ~95% (catches obvious non-music)
-- Tempo accuracy: ~80% (complex rhythms are hard)
-- Key detection: ~60% (music theory is complex)
-
-**False positives:**
-- Speech with music background: Detected as music (acceptable)
-- Rhythmic speech: Rarely detected as music
-
-**False negatives:**
-- Very quiet music: May fail energy check
-- Ambient/drone music: May fail tempo check
-- Experimental music: May fail multiple checks
-
-DESIGN DECISIONS:
-─────────────────
-**Q: Why analyze only 30 seconds?**
-A: Faster, sufficient for classification, full analysis uses entire file
-
-**Q: Why 3 out of 5 indicators?**
-A: Empirically chosen - robust to single feature failures
-
-**Q: Why these specific thresholds?**
-A: Empirically tuned on diverse music samples (not formally optimized)
-
-**Q: Why not use machine learning?**
-A: Signal processing is faster, more interpretable, no training data needed
-
-**Q: Why librosa instead of other libraries?**
-A: Industry standard, comprehensive features, well-maintained
-
-LIMITATIONS (HONEST):
-─────────────────────
-1. **Requires librosa**: Falls back to "assume music" if not installed
-2. **Slow for large files**: Beat tracking is expensive
-3. **Subjective thresholds**: Not formally optimized
-4. **No genre classification**: Only music vs non-music
-5. **Key detection unreliable**: Music theory is complex
-6. **Fails on experimental music**: Ambient, drone, noise music may not pass
-
-EDGE CASES HANDLED:
-───────────────────
-1. **Silent files**: Caught by energy check
-2. **Noise files**: Caught by spectral/harmonic checks
-3. **Corrupted files**: Exception handling, fallback to "assume music"
-4. **Missing librosa**: Graceful fallback (assume music)
-5. **Very short files**: Works with 30-second clips
-6. **No beats detected**: Handled in tempo validation
-
-POTENTIAL IMPROVEMENTS:
-───────────────────────
-1. **Machine learning**: Train classifier on labeled data
-2. **Genre classification**: Identify music style
-3. **Confidence calibration**: Better confidence scores
-4. **Faster beat tracking**: Use lighter algorithm
-5. **Adaptive thresholds**: Learn from user feedback
-6. **Streaming analysis**: Process while loading
-
-COMPARISON TO ALTERNATIVES:
-───────────────────────────
-**Alternative 1: File extension only**
-- Problem: Doesn't validate actual content
-- Result: Processes silent/corrupted files
-
-**Alternative 2: Single feature (e.g., energy)**
-- Problem: Noise files have energy too
-- Result: High false positive rate
-
-**Alternative 3: Multi-feature analysis (THIS APPROACH)**
-- Benefit: Robust, catches multiple failure modes
-- Result: ~95% accuracy with clear reasoning
-
-THE VALUE:
-──────────
-This module provides RELIABLE music validation:
-- Catches silent files (saves wasted processing)
-- Catches noise files (prevents poor transcription)
-- Extracts useful metadata (tempo, key, duration)
-- Clear reasoning (explains why music/not music)
-- Graceful fallback (works without librosa)
-
-The difference between amateur and professional music detection is using
-MULTIPLE independent features instead of a single check. This module
-implements a robust multi-feature approach with clear reasoning.
-
-CODE QUALITY NOTE:
-──────────────────
-CLEANED UP: The `is_music()` method previously had 100+ lines of unreachable
-code after an early return. This was likely from refactoring where `analyze_music()`
-was added but the old code wasn't removed.
-
-The method now cleanly delegates to `analyze_music()` with no duplicate code.
-This improves maintainability without changing functionality.
+Distinguishes tonal or rhythmic music from silence, noise, hiss, and plain speech
+using five non-tautological signal features, and estimates musical key and mode
+with Krumhansl-Schmuckler 24-key chroma profile correlation.
 """
 
 from pathlib import Path
@@ -214,6 +15,105 @@ from numpy.typing import NDArray
 from scribe.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+_PITCH_CLASSES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+
+# Krumhansl-Schmuckler major and minor key profiles (Krumhansl, 1990).
+_KRUMHANSL_MAJOR = np.array(
+    [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    dtype=np.float64,
+)
+_KRUMHANSL_MINOR = np.array(
+    [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
+    dtype=np.float64,
+)
+
+
+def detect_key_mode(chroma: NDArray[Any]) -> tuple[str, float]:
+    """Estimate musical key and mode (major/minor) via Krumhansl-Schmuckler correlation.
+
+    Returns ``(key_label, correlation)`` where ``key_label`` is e.g. ``"C major"``
+    or ``"A minor"``, or ``("Unknown", 0.0)`` when chroma energy is empty or flat.
+    """
+    arr = np.asarray(chroma, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] != 12 or arr.shape[1] == 0:
+        return "Unknown", 0.0
+
+    profile_vec = np.sum(arr, axis=1)
+    if not np.all(np.isfinite(profile_vec)) or float(np.std(profile_vec)) <= 1e-12:
+        return "Unknown", 0.0
+
+    centered = profile_vec - float(np.mean(profile_vec))
+    norm = float(np.linalg.norm(centered))
+    if norm <= 1e-12:
+        return "Unknown", 0.0
+
+    best_corr = -2.0
+    best_label = "Unknown"
+    for shift, pitch in enumerate(_PITCH_CLASSES):
+        for mode, template in (("major", _KRUMHANSL_MAJOR), ("minor", _KRUMHANSL_MINOR)):
+            rotated = np.roll(template, shift)
+            rot_centered = rotated - float(np.mean(rotated))
+            rot_norm = float(np.linalg.norm(rot_centered))
+            corr = float(np.dot(centered, rot_centered) / (norm * rot_norm))
+            if corr > best_corr:
+                best_corr = corr
+                best_label = f"{pitch} {mode}"
+    return best_label, round(best_corr, 3)
+
+
+def _compute_chroma_peak_ratio(chroma: NDArray[Any]) -> float:
+    """Measure pitch-class concentration (peak chroma bin divided by mean)."""
+    arr = np.asarray(chroma, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] != 12 or arr.shape[1] == 0:
+        return 0.0
+    mean_bins = np.mean(arr, axis=1)
+    avg = float(np.mean(mean_bins))
+    if avg <= 1e-12 or not np.isfinite(avg):
+        return 0.0
+    return float(np.max(mean_bins) / avg)
+
+
+def _compute_spectral_flatness_numpy(y: NDArray[Any]) -> float:
+    """Compute median frame spectral flatness in pure NumPy (0 = tonal, 1 = white noise)."""
+    samples = np.asarray(y, dtype=np.float64).reshape(-1)
+    if samples.size == 0 or float(np.max(np.abs(samples))) <= 1e-12:
+        return 1.0
+    frame_len = min(2048, samples.size)
+    hop = max(1, frame_len // 4)
+    window = np.hanning(frame_len)
+    flatness_values: list[float] = []
+    for start in range(0, max(1, samples.size - frame_len + 1), hop):
+        frame = samples[start : start + frame_len]
+        if frame.size < frame_len:
+            frame = np.pad(frame, (0, frame_len - frame.size))
+        power = np.abs(np.fft.rfft(frame * window)) ** 2
+        arith_mean = float(np.mean(power))
+        if arith_mean <= 1e-20:
+            continue
+        geom_mean = float(np.exp(np.mean(np.log(np.maximum(power, 1e-20)))))
+        flatness_values.append(geom_mean / arith_mean)
+    if not flatness_values:
+        return 1.0
+    return float(np.median(flatness_values))
+
+
+def _compute_onset_periodicity_numpy(onset_env: NDArray[Any]) -> float:
+    """Fallback periodicity peak-to-mean ratio from onset autocorrelation."""
+    env = np.asarray(onset_env, dtype=np.float64).reshape(-1)
+    if env.size < 4:
+        return 0.0
+    centered = env - float(np.mean(env))
+    if float(np.std(centered)) <= 1e-12:
+        return 0.0
+    ac = np.correlate(centered, centered, mode="full")[env.size - 1 :]
+    if ac.size < 2 or ac[0] <= 1e-12:
+        return 0.0
+    ac_pos = np.maximum(ac[1:] / ac[0], 0.0)
+    mean_val = float(np.mean(ac_pos))
+    if mean_val <= 1e-12:
+        return 0.0
+    return float(np.max(ac_pos) / mean_val)
 
 
 class MusicDetector:
@@ -285,9 +185,11 @@ class MusicDetector:
 
         metadata: dict[str, Any] = {}
 
+        onset_env: NDArray[Any] | None = None
+        tempogram_ratio = 0.0
         try:
-            # 1. Tempo (BPM) - use onset strength for better detection
-            onset_env: NDArray[Any] = librosa.onset.onset_strength(y=y, sr=sr)
+            # 1. Tempo (BPM) and rhythmic periodicity
+            onset_env = librosa.onset.onset_strength(y=y, sr=sr)
             tempo, beats = librosa.beat.beat_track(onset_envelope=onset_env, sr=sr)
             # Modern librosa returns tempo as a 1-element array; coerce to a scalar
             # so the comparisons below do not raise "ambiguous truth value".
@@ -311,20 +213,33 @@ class MusicDetector:
                 else:
                     metadata["tempo"] = 0
                     metadata["beat_count"] = 0
+
+            tempogram_fn = getattr(librosa.feature, "tempogram", None)
+            if callable(tempogram_fn):
+                tg = tempogram_fn(onset_envelope=onset_env, sr=sr)
+                tg_mean = np.mean(tg, axis=1)
+                if len(tg_mean) > 1:
+                    denom = float(np.mean(tg_mean[1:])) + 1e-12
+                    tempogram_ratio = float(np.max(tg_mean[1:]) / denom)
+            else:
+                tempogram_ratio = _compute_onset_periodicity_numpy(onset_env)
         except Exception as e:
             logger.debug(f"Tempo detection failed: {e}")
             metadata["tempo"] = 0
             metadata["beat_count"] = 0
 
+        chroma_peak_ratio = 0.0
         try:
-            # 2. Key detection
+            # 2. Key and mode detection via Krumhansl-Schmuckler 24-key profiles
             chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
-            key_index = np.argmax(np.sum(chroma, axis=1))
-            keys = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-            metadata["key"] = keys[key_index]
+            key_label, key_confidence = detect_key_mode(chroma)
+            metadata["key"] = key_label
+            metadata["key_confidence"] = key_confidence
+            chroma_peak_ratio = _compute_chroma_peak_ratio(chroma)
         except Exception as e:
             logger.debug(f"Key detection failed: {e}")
             metadata["key"] = "Unknown"
+            metadata["key_confidence"] = 0.0
 
         # 3. Duration
         metadata["duration"] = round(duration, 1)
@@ -340,7 +255,13 @@ class MusicDetector:
             spectral_centroid = librosa.feature.spectral_centroid(y=y, sr=sr)
             metadata["spectral_centroid"] = round(float(np.mean(spectral_centroid)), 1)
 
-            # 6. Harmonic/Percussive separation
+            flatness_fn = getattr(librosa.feature, "spectral_flatness", None)
+            if callable(flatness_fn):
+                spectral_flatness = float(np.median(flatness_fn(y=y)))
+            else:
+                spectral_flatness = _compute_spectral_flatness_numpy(y)
+
+            # 6. Harmonic/Percussive separation (descriptive characteristics only)
             harmonic, percussive = librosa.effects.hpss(y)
             harmonic_ratio = np.sum(np.abs(harmonic)) / (np.sum(np.abs(y)) + 1e-6)
             percussive_ratio = np.sum(np.abs(percussive)) / (np.sum(np.abs(y)) + 1e-6)
@@ -362,6 +283,9 @@ class MusicDetector:
                 "samples": len(y),
                 "rms_energy": float(np.sqrt(np.mean(y**2))),
                 "zero_crossing_rate": float(np.mean(librosa.feature.zero_crossing_rate(y))),
+                "spectral_flatness": round(spectral_flatness, 4),
+                "chroma_peak_ratio": round(chroma_peak_ratio, 3),
+                "tempogram_ratio": round(tempogram_ratio, 3),
             }
         except Exception as e:
             logger.debug(f"Feature extraction failed: {e}")
@@ -378,38 +302,44 @@ class MusicDetector:
     def _validate_music(
         self, y: NDArray[Any], sr: int, metadata: dict[str, Any]
     ) -> tuple[bool, float, str]:
-        """Validate that audio is actually music."""
+        """Validate that audio is actually music using non-tautological indicators."""
+        technical = metadata.get("technical", {})
+        rms_energy = float(technical.get("rms_energy", 0.0))
+        tempo = float(metadata.get("tempo", 0.0))
+        zcr = float(technical.get("zero_crossing_rate", 0.0))
+        spectral_flatness = (
+            float(technical["spectral_flatness"])
+            if "spectral_flatness" in technical
+            else _compute_spectral_flatness_numpy(y)
+        )
+        chroma_peak_ratio = float(technical.get("chroma_peak_ratio", 0.0))
+        key_confidence = float(metadata.get("key_confidence", 0.0))
+        tempogram_ratio = float(technical.get("tempogram_ratio", 0.0))
 
-        rms_energy = metadata["technical"]["rms_energy"]
-        tempo = metadata["tempo"]
-        harmonic_ratio = metadata["harmonic_ratio"]
-        percussive_ratio = metadata["percussive_ratio"]
-        zcr = metadata["technical"]["zero_crossing_rate"]
+        # Five discriminative indicators; every indicator can fail on non-music audio.
+        indicators: list[str] = []
 
-        # Check indicators
-        indicators = []
-
-        # 1. Not silent
-        if rms_energy > 0.001:
+        # 1. Above noise floor (rejects silence and -60 dBFS hiss at RMS ~0.001)
+        if rms_energy > 0.005:
             indicators.append("has_energy")
 
-        # 2. Has reasonable tempo
-        if 40 <= tempo <= 220:
-            indicators.append("has_tempo")
+        # 2. Tonal/structured spectrum rather than flat broadband noise
+        if spectral_flatness < 0.25:
+            indicators.append("low_spectral_flatness")
 
-        # 3. Has musical content
-        if harmonic_ratio > 0.1 or percussive_ratio > 0.1:
-            indicators.append("has_musical_content")
+        # 3. Pitch-class concentration or Krumhansl-Schmuckler key match
+        if chroma_peak_ratio >= 1.5 or key_confidence >= 0.6:
+            indicators.append("tonal_pitch_structure")
 
-        # 4. Reasonable zero crossing rate
+        # 4. Periodic onset/beat structure (beat_track alone fires on white noise)
+        if (40 <= tempo <= 220 and tempogram_ratio >= 6.0) or tempogram_ratio >= 15.0:
+            indicators.append("rhythmic_periodicity")
+
+        # 5. Reasonable zero crossing rate (between low-frequency rumble and hiss)
         if 0.01 < zcr < 0.3:
             indicators.append("reasonable_zcr")
 
-        # 5. Has spectral content
-        if metadata["spectral_centroid"] > 500:
-            indicators.append("has_spectral_content")
-
-        is_music = len(indicators) >= 3
+        is_music = "has_energy" in indicators and len(indicators) >= 4
         confidence = len(indicators) / 5.0
 
         if is_music:

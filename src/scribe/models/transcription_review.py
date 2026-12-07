@@ -26,8 +26,7 @@ class LanguageWindow:
         if self.status != "speech" or not self.candidates:
             return None
         language, score = self.candidates[0]
-        runner_up = self.candidates[1][1] if len(self.candidates) > 1 else 0.0
-        return language if score >= 0.8 and score - runner_up >= 0.2 else None
+        return language if score >= 0.8 else None
 
 
 @dataclass(frozen=True)

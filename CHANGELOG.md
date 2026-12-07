@@ -28,6 +28,23 @@ milestones that predate this repository's Git history.
   (#110).
 - Ignored `tenacity >= 9.2.0` in Dependabot `uv` updates while `google-genai`
   constrains `tenacity < 9.2.0`, restoring daily `uv` dependency runs.
+- Acoustic review tokenization now preserves Unicode combining marks on their
+  base characters (fixing Devanagari vowel comparisons and single-token Arabic
+  harakat handling) and splits unspaced Thai, Lao, Khmer, and Myanmar text into
+  base-plus-marks clusters instead of dropping marks (#108).
+- Acoustic review comparison now reconciles words and segments across adjacent
+  15-second bucket boundaries so minor timing differences near a bucket edge no
+  longer produce spurious double flags, while keeping real substitutions
+  flagged once and preserving the 2048-token alignment cap (#109).
+- Replaced the always-true HPSS indicator in `MusicDetector` with five
+  falsifiable energy, spectral-flatness, tonal-structure, rhythmic-periodicity,
+  and ZCR indicators so white noise, brown noise, and -60 dBFS hiss are
+  rejected as not music, and upgraded key detection to Krumhansl-Schmuckler
+  24-key major/minor estimation (#112).
+- Removed the redundant runner-up margin clause from
+  `LanguageWindow.stable_language`, aligned `docs/ACOUSTIC_REVIEW.md` with the
+  0.80 confidence threshold, and fixed the misleading `beam_size=5` detection
+  comment in `local_whisper.py` (#113).
 
 ## [2.14.0] - 2026-12-06
 
