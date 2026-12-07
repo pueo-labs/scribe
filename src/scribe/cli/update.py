@@ -548,7 +548,7 @@ def run_update_command(
 
     if info.install_method != "uv tool":
         typer.echo(_non_uv_guidance(info, target_tag, torch_backend))
-        raise typer.Exit(code=EXIT_UP_TO_DATE)
+        raise typer.Exit(code=EXIT_ERROR)
 
     if to_version is None and current_version >= target_version:
         typer.echo(f"Scribe is already up to date (v{info.version}).")

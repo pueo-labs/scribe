@@ -9,10 +9,13 @@ This module provides cloud-based transcription using OpenAI's API with:
 """
 
 import importlib
+import math
 import random
+import re
 import subprocess
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -53,31 +56,116 @@ from scribe.utils.files import (
 from scribe.utils.logging import console, get_logger
 from scribe.utils.platform import get_ffmpeg_path
 from scribe.utils.resilience import retry_backoff_seconds
+from scribe.utils.safe_write import atomic_write
 
 logger = get_logger(__name__)
 _MP3_DURATION_MARGIN_MS = 250
+_OVERLAP_TOKEN_EDGE_RE = re.compile(r"^\W+|\W+$", re.UNICODE)
+
+
+@dataclass(frozen=True)
+class ChunkPlan:
+    """Planned audio slice and boundary metadata for one client-side chunk."""
+
+    index: int
+    path: Path
+    start_ms: int
+    end_ms: int
+    hard_cut_before: bool = False
+    hard_cut_after: bool = False
+
+
+def _format_clock_ms(ms: int) -> str:
+    """Format milliseconds as HH:MM:SS for user-facing missing-range messages."""
+    total_seconds = max(0, round(ms / 1000))
+    hours, rem = divmod(total_seconds, 3600)
+    minutes, seconds = divmod(rem, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+
+def _normalize_overlap_token(token: str) -> str:
+    return _OVERLAP_TOKEN_EDGE_RE.sub("", token).casefold()
+
+
+def _deduplicate_overlap(previous_text: str, next_text: str, *, max_overlap_words: int = 12) -> str:
+    """Drop duplicated boundary words at a hard-cut overlap between adjacent chunks."""
+    prev_words = previous_text.split()
+    next_words = next_text.split()
+    if not prev_words or not next_words:
+        return next_text.strip()
+
+    prev_norm = [_normalize_overlap_token(word) for word in prev_words]
+    next_norm = [_normalize_overlap_token(word) for word in next_words]
+    limit = min(len(prev_norm), len(next_norm), max_overlap_words)
+    for overlap_len in range(limit, 0, -1):
+        suffix = prev_norm[-overlap_len:]
+        if not any(suffix):
+            continue
+        if suffix == next_norm[:overlap_len]:
+            return " ".join(next_words[overlap_len:]).strip()
+    return next_text.strip()
+
+
+def _join_chunk_texts(
+    texts: Sequence[str], *, hard_cut_boundaries: Sequence[bool] | None = None
+) -> list[str]:
+    """Return chunk texts with hard-cut overlap prefixes removed from subsequent chunks."""
+    cleaned: list[str] = []
+    previous_text = ""
+    for idx, raw_text in enumerate(texts):
+        text = raw_text.strip()
+        if not text:
+            continue
+        if (
+            idx > 0
+            and previous_text
+            and hard_cut_boundaries is not None
+            and idx - 1 < len(hard_cut_boundaries)
+            and hard_cut_boundaries[idx - 1]
+        ):
+            text = _deduplicate_overlap(previous_text, text)
+        if text:
+            cleaned.append(text)
+            previous_text = text
+    return cleaned
 
 
 def _bounded_chunk_endpoints(
     candidate_points_ms: Iterable[int], *, duration_ms: int, cap_ms: int
 ) -> list[int]:
-    """Return ordered chunk endpoints with every interval bounded by ``cap_ms``."""
+    """Return balanced chunk endpoints with every interval bounded by ``cap_ms``."""
     if duration_ms <= 0:
         raise ValueError("duration_ms must be positive")
-    if cap_ms <= 0:
-        raise ValueError("cap_ms must be positive")
+    if cap_ms < 2:
+        raise ValueError("cap_ms must be at least 2")
+    if duration_ms <= cap_ms:
+        return [duration_ms]
 
     candidates = sorted({point for point in candidate_points_ms if 0 < point < duration_ms})
+    total_chunks = math.ceil(duration_ms / cap_ms)
     endpoints: list[int] = []
     chunk_start_ms = 0
 
-    while duration_ms - chunk_start_ms > cap_ms:
-        hard_limit_ms = chunk_start_ms + cap_ms
-        useful_floor_ms = chunk_start_ms + (cap_ms // 2)
-        useful_silences = [
-            point for point in candidates if useful_floor_ms <= point <= hard_limit_ms
-        ]
-        chunk_end_ms = max(useful_silences, default=hard_limit_ms)
+    for step in range(total_chunks - 1):
+        chunks_left = total_chunks - step
+        remaining_ms = duration_ms - chunk_start_ms
+        ideal_len = remaining_ms // chunks_left
+        target_ms = chunk_start_ms + ideal_len
+
+        hard_high = chunk_start_ms + cap_ms
+        max_tail = (chunks_left - 1) * cap_ms
+        hard_low = max(chunk_start_ms + 1, max(0, duration_ms - max_tail))
+
+        slack = min(cap_ms - ideal_len, ideal_len // 2)
+        low = max(hard_low, max(0, target_ms - slack))
+        high = min(hard_high, target_ms + slack)
+
+        in_window = [point for point in candidates if low <= point <= high]
+        if in_window:
+            chunk_end_ms = min(in_window, key=lambda point: (abs(point - target_ms), point))
+        else:
+            chunk_end_ms = target_ms
+
         endpoints.append(chunk_end_ms)
         chunk_start_ms = chunk_end_ms
 
@@ -125,6 +213,8 @@ class OpenAITranscriber:
         # Structured transcript from the most recent transcription, for reuse by the
         # structured-output writers without re-parsing the rendered text.
         self.last_transcript: Transcript | None = None
+        self._last_chunk_plans: list[ChunkPlan] = []
+        self._last_chunk_auth_error: str | None = None
 
         logger.debug(f"Initialized OpenAI transcriber with model: {model}")
 
@@ -554,6 +644,7 @@ class OpenAITranscriber:
             duration_ms = max(1, round(duration * 1000))
             split_points_ms = []
 
+        silence_candidates = {point for point in split_points_ms if 0 < point < duration_ms}
         if duration_ms + _MP3_DURATION_MARGIN_MS <= cap_ms:
             endpoints_ms = [duration_ms]
         else:
@@ -563,21 +654,38 @@ class OpenAITranscriber:
                 cap_ms=payload_cap_ms,
             )
 
+        # At a silence cut, keep padding within half the minimum silence window
+        # so exported chunks never reach past the silence into neighbor speech.
+        silence_pad_ms = (
+            min(keep_silence_ms, min_silence_len_ms // 2)
+            if min_silence_len_ms > 0
+            else keep_silence_ms
+        )
+
         ffmpeg_bin = str(get_ffmpeg_path() or "ffmpeg")
         out_paths: list[Path] = []
+        chunk_plans: list[ChunkPlan] = []
         stem = file_path.stem
         chunk_start_ms = 0
 
         try:
             for chunk_idx, chunk_end_ms in enumerate(endpoints_ms, 1):
-                export_start_ms = max(
-                    0,
-                    chunk_start_ms - (keep_silence_ms if chunk_start_ms else 0),
+                hard_cut_before = chunk_start_ms > 0 and chunk_start_ms not in silence_candidates
+                hard_cut_after = (
+                    chunk_end_ms < duration_ms and chunk_end_ms not in silence_candidates
                 )
-                export_end_ms = min(
-                    duration_ms,
-                    chunk_end_ms + (keep_silence_ms if chunk_end_ms < duration_ms else 0),
+                start_pad_ms = (
+                    (keep_silence_ms if hard_cut_before else silence_pad_ms)
+                    if chunk_start_ms > 0
+                    else 0
                 )
+                end_pad_ms = (
+                    (keep_silence_ms if hard_cut_after else silence_pad_ms)
+                    if chunk_end_ms < duration_ms
+                    else 0
+                )
+                export_start_ms = max(0, chunk_start_ms - start_pad_ms)
+                export_end_ms = min(duration_ms, chunk_end_ms + end_pad_ms)
                 out_name = file_path.parent / f"{stem}_chunk_{chunk_idx}.mp3"
                 subprocess.run(  # noqa: S603
                     [
@@ -601,6 +709,16 @@ class OpenAITranscriber:
                     text=True,
                 )
                 out_paths.append(out_name)
+                chunk_plans.append(
+                    ChunkPlan(
+                        index=chunk_idx,
+                        path=out_name,
+                        start_ms=chunk_start_ms,
+                        end_ms=chunk_end_ms,
+                        hard_cut_before=hard_cut_before,
+                        hard_cut_after=hard_cut_after,
+                    )
+                )
                 chunk_start_ms = chunk_end_ms
         except (OSError, subprocess.CalledProcessError) as exc:
             for output_path in [*out_paths, out_name]:
@@ -612,6 +730,7 @@ class OpenAITranscriber:
                 message = f"{message}: {detail}"
             raise TranscriptionError(message) from exc
 
+        self._last_chunk_plans = chunk_plans
         logger.info(f"Created {len(out_paths)} chunks for transcription")
         return out_paths
 
@@ -629,6 +748,7 @@ class OpenAITranscriber:
         Returns:
             Tuple of (success, text)
         """
+        self._last_chunk_auth_error = None
         for attempt in range(retries):
             try:
                 ensure_api_circuit_closed()
@@ -657,6 +777,7 @@ class OpenAITranscriber:
             except AuthenticationError as e:
                 # A bad API key can never succeed on retry - fail fast instead of
                 # sleeping through the full backoff schedule for every chunk.
+                self._last_chunk_auth_error = str(e)
                 logger.error(f"Authentication failed ({chunk_path.name}): {e}")
                 return False, None
 
@@ -744,13 +865,36 @@ class OpenAITranscriber:
             temp_files.append(standardized_path)
 
             # Step 2: Split into chunks
+            self._last_chunk_plans = []
             chunk_paths = self.split_audio_on_silence(standardized_path)
             temp_files.extend(chunk_paths)
+
+            if len(self._last_chunk_plans) == len(chunk_paths):
+                chunk_plans = list(self._last_chunk_plans)
+            else:
+                total_ms = max(0, round((duration or 0.0) * 1000))
+                chunk_count = max(1, len(chunk_paths))
+                chunk_plans = []
+                for idx, path in enumerate(chunk_paths, 1):
+                    start_ms = (idx - 1) * total_ms // chunk_count
+                    end_ms = idx * total_ms // chunk_count
+                    chunk_plans.append(
+                        ChunkPlan(
+                            index=idx,
+                            path=path,
+                            start_ms=start_ms,
+                            end_ms=end_ms,
+                            hard_cut_before=idx > 1,
+                            hard_cut_after=idx < len(chunk_paths),
+                        )
+                    )
 
             # Step 3: Transcribe chunks with progress
             logger.info(f"Transcribing {len(chunk_paths)} chunks...")
 
-            transcripts: list[str] = []
+            chunk_results: list[tuple[ChunkPlan, str | None]] = []
+            failed_plans: list[ChunkPlan] = []
+            auth_failed = False
 
             with Progress(
                 SpinnerColumn(),
@@ -764,34 +908,139 @@ class OpenAITranscriber:
             ) as progress:
                 task = progress.add_task("Transcribing", total=len(chunk_paths))
 
-                for i, chunk_path in enumerate(chunk_paths, 1):
-                    logger.debug(f"Transcribing chunk {i}/{len(chunk_paths)}: {chunk_path.name}")
+                for pos, plan in enumerate(chunk_plans):
+                    logger.debug(
+                        f"Transcribing chunk {plan.index}/{len(chunk_paths)}: {plan.path.name}"
+                    )
 
-                    success, text = self.transcribe_chunk(chunk_path, prompt=effective_prompt)
+                    success, text = self.transcribe_chunk(plan.path, prompt=effective_prompt)
 
-                    if success and text:
-                        transcripts.append(text.strip())
-                        logger.debug(f"Chunk {i} transcribed: {len(text)} characters")
+                    if success and text and text.strip():
+                        chunk_results.append((plan, text.strip()))
+                        logger.debug(f"Chunk {plan.index} transcribed: {len(text)} characters")
                     else:
-                        logger.warning(f"Chunk {i} failed, skipping")
+                        chunk_results.append((plan, None))
+                        failed_plans.append(plan)
+                        logger.warning(
+                            "Chunk %s (%s-%s) failed",
+                            plan.index,
+                            _format_clock_ms(plan.start_ms),
+                            _format_clock_ms(plan.end_ms),
+                        )
+                        if self._last_chunk_auth_error is not None:
+                            auth_failed = True
+                            for remaining in chunk_plans[pos + 1 :]:
+                                chunk_results.append((remaining, None))
+                                failed_plans.append(remaining)
+                            progress.update(task, advance=len(chunk_plans) - pos)
+                            break
 
                     progress.update(task, advance=1)
-                    time.sleep(1.2)  # Rate limiting
+                    if pos + 1 < len(chunk_plans):
+                        time.sleep(1.2)  # Rate limiting
 
-            # Step 4: CRITICAL FIX - Combine transcripts with proper flushing
+            # Step 4: Combine transcripts truthfully (never hide missing chunks)
             logger.info("Combining transcripts...")
 
-            if not transcripts:
+            succeeded = [(plan, text) for plan, text in chunk_results if text is not None]
+            if not succeeded:
+                context: dict[str, Any] = {"chunks": len(chunk_paths)}
+                if auth_failed and self._last_chunk_auth_error:
+                    context["auth_error"] = self._last_chunk_auth_error
                 raise TranscriptionError(
-                    "No transcripts generated from any chunks", context={"chunks": len(chunk_paths)}
+                    "No transcripts generated from any chunks", context=context
                 )
+
+            meeting_name = audio_path.stem.replace("_standardized", "")
+            date_str = extract_date_from_filename(audio_path.name)
+
+            if failed_plans:
+                missing_ranges = [
+                    f"{_format_clock_ms(plan.start_ms)}-{_format_clock_ms(plan.end_ms)}"
+                    for plan in failed_plans
+                ]
+                partial_path = output_path.with_name(
+                    f"{output_path.stem}.partial{output_path.suffix}"
+                )
+                lines: list[str] = []
+                if date_str:
+                    lines.append(f"Meeting: {meeting_name}")
+                    lines.append(f"Date: {format_date(date_str)}")
+                else:
+                    lines.append(f"Transcription: {meeting_name}")
+                lines.append("Status: INCOMPLETE TRANSCRIPT (partial)")
+                lines.append(f"Completed chunks: {len(succeeded)}/{len(chunk_paths)}")
+                lines.append(f"Missing audio ranges: {', '.join(missing_ranges)}")
+                lines.append("")
+                lines.append("-" * 80)
+                lines.append("")
+
+                segments: list[TranscriptSegment] = []
+                previous_completed_text = ""
+                previous_had_hard_cut = False
+                for plan, text in chunk_results:
+                    if text is None:
+                        lines.append(
+                            f"[Missing audio: {_format_clock_ms(plan.start_ms)} to "
+                            f"{_format_clock_ms(plan.end_ms)} (chunk {plan.index} failed)]"
+                        )
+                        lines.append("")
+                        previous_completed_text = ""
+                        previous_had_hard_cut = False
+                        continue
+                    cleaned = (
+                        _deduplicate_overlap(previous_completed_text, text)
+                        if previous_completed_text and previous_had_hard_cut
+                        else text
+                    )
+                    if cleaned:
+                        lines.append(cleaned)
+                        lines.append("")
+                        segments.append(
+                            TranscriptSegment(
+                                start=plan.start_ms / 1000.0,
+                                end=plan.end_ms / 1000.0,
+                                text=cleaned,
+                            )
+                        )
+                        previous_completed_text = cleaned
+                    previous_had_hard_cut = plan.hard_cut_after
+
+                atomic_write(partial_path, "\n".join(lines).rstrip() + "\n")
+                self.last_transcript = Transcript(
+                    segments=segments,
+                    language=self.language,
+                    duration=duration,
+                    backend="openai",
+                    model=self.model,
+                    metadata={
+                        "partial": True,
+                        "completed_chunks": len(succeeded),
+                        "total_chunks": len(chunk_paths),
+                        "failed_chunks": [plan.index for plan in failed_plans],
+                        "missing_ranges": missing_ranges,
+                        "language_probability": None,
+                    },
+                )
+                raise TranscriptionError(
+                    f"OpenAI transcription incomplete: {len(failed_plans)} of {len(chunk_paths)} "
+                    f"chunks failed (missing {', '.join(missing_ranges)}); partial transcript saved",
+                    context={
+                        "outcome": "partial",
+                        "completed_chunks": len(succeeded),
+                        "total_chunks": len(chunk_paths),
+                        "failed_chunks": [plan.index for plan in failed_plans],
+                        "missing_ranges": missing_ranges,
+                        "partial_transcript": str(partial_path),
+                    },
+                )
+
+            raw_texts = [text for _, text in succeeded]
+            hard_cuts = [plan.hard_cut_after for plan, _ in succeeded[:-1]]
+            transcripts = _join_chunk_texts(raw_texts, hard_cut_boundaries=hard_cuts)
 
             # Write combined transcript with explicit flushing
             with open(output_path, "w", encoding="utf-8") as f:
-                # Write header
-                meeting_name = audio_path.stem.replace("_standardized", "")
-                date_str = extract_date_from_filename(audio_path.name)
-
                 if date_str:
                     f.write(f"Meeting: {meeting_name}\n")
                     f.write(f"Date: {format_date(date_str)}\n")
@@ -799,11 +1048,10 @@ class OpenAITranscriber:
                     f.write(f"Transcription: {meeting_name}\n")
 
                 f.write("\n")
-                f.write("─" * 80 + "\n")
+                f.write("-" * 80 + "\n")
                 f.write("\n")
                 f.flush()  # CRITICAL: Flush header
 
-                # Write each transcript with spacing
                 for i, text in enumerate(transcripts, 1):
                     if text:
                         f.write(text.strip())
@@ -811,8 +1059,27 @@ class OpenAITranscriber:
                         f.flush()  # CRITICAL: Flush after each chunk
                         logger.debug(f"Wrote chunk {i} to file")
 
-                # Final flush
                 f.flush()
+
+            self.last_transcript = Transcript(
+                segments=[
+                    TranscriptSegment(
+                        start=plan.start_ms / 1000.0,
+                        end=plan.end_ms / 1000.0,
+                        text=chunk_text,
+                    )
+                    for (plan, _), chunk_text in zip(succeeded, transcripts, strict=False)
+                ],
+                language=self.language,
+                duration=duration,
+                backend="openai",
+                model=self.model,
+                metadata={
+                    "completed_chunks": len(succeeded),
+                    "total_chunks": len(chunk_paths),
+                    "language_probability": None,
+                },
+            )
 
             # Step 5: CRITICAL FIX - Verify output is not empty
             try:

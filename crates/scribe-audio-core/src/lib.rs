@@ -1,4 +1,4 @@
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::fs::File;
 use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -7,9 +7,50 @@ use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-fn bounded_chunk_endpoints(candidate_points_ms: &[u32], duration_ms: u32, cap_ms: u32) -> Vec<u32> {
-    if duration_ms == 0 || cap_ms == 0 {
-        return Vec::new();
+struct DbfsAccumulator {
+    sum_sq: f64,
+    count: u64,
+}
+
+impl DbfsAccumulator {
+    fn new() -> Self {
+        Self {
+            sum_sq: 0.0,
+            count: 0,
+        }
+    }
+
+    #[inline]
+    fn push_sample(&mut self, sample: f64) {
+        self.sum_sq += sample * sample;
+        self.count += 1;
+    }
+
+    fn finalize(&self) -> f32 {
+        if self.count == 0 {
+            return f32::NEG_INFINITY;
+        }
+        let rms = (self.sum_sq / self.count as f64).sqrt();
+        if rms == 0.0 {
+            return f32::NEG_INFINITY;
+        }
+        (20.0 * rms.log10()) as f32
+    }
+}
+
+fn bounded_chunk_endpoints(
+    candidate_points_ms: &[u32],
+    duration_ms: u32,
+    cap_ms: u32,
+) -> Result<Vec<u32>, &'static str> {
+    if cap_ms < 2 {
+        return Err("cap_ms must be at least 2");
+    }
+    if duration_ms == 0 {
+        return Ok(Vec::new());
+    }
+    if duration_ms <= cap_ms {
+        return Ok(vec![duration_ms]);
     }
 
     let mut candidates: Vec<u32> = candidate_points_ms
@@ -20,38 +61,49 @@ fn bounded_chunk_endpoints(candidate_points_ms: &[u32], duration_ms: u32, cap_ms
     candidates.sort_unstable();
     candidates.dedup();
 
-    let mut endpoints = Vec::new();
-    let mut chunk_start_ms = 0;
-    while duration_ms - chunk_start_ms > cap_ms {
-        let hard_limit_ms = chunk_start_ms.saturating_add(cap_ms);
-        let useful_floor_ms = chunk_start_ms.saturating_add(cap_ms / 2);
+    let total_chunks = duration_ms.div_ceil(cap_ms);
+    let mut endpoints = Vec::with_capacity(total_chunks as usize);
+    let mut chunk_start_ms: u64 = 0;
+    let duration = u64::from(duration_ms);
+    let cap = u64::from(cap_ms);
+
+    for step in 0..(total_chunks - 1) {
+        let chunks_left = u64::from(total_chunks - step);
+        let remaining_ms = duration - chunk_start_ms;
+        let ideal_len = remaining_ms / chunks_left;
+        let target_ms = chunk_start_ms + ideal_len;
+
+        let hard_high = chunk_start_ms + cap;
+        let max_tail = (chunks_left - 1) * cap;
+        let hard_low = (chunk_start_ms + 1).max(duration.saturating_sub(max_tail));
+
+        let slack = (cap - ideal_len).min(ideal_len / 2);
+        let low = hard_low.max(target_ms.saturating_sub(slack));
+        let high = hard_high.min(target_ms + slack);
+
         let chunk_end_ms = candidates
             .iter()
             .copied()
-            .filter(|point| *point >= useful_floor_ms && *point <= hard_limit_ms)
-            .max()
-            .unwrap_or(hard_limit_ms);
-        endpoints.push(chunk_end_ms);
+            .map(u64::from)
+            .filter(|point| *point >= low && *point <= high)
+            .min_by_key(|point| (point.abs_diff(target_ms), *point))
+            .unwrap_or(target_ms);
+
+        endpoints.push(chunk_end_ms as u32);
         chunk_start_ms = chunk_end_ms;
     }
+
     endpoints.push(duration_ms);
-    endpoints
+    Ok(endpoints)
 }
 
-/// Compute the dBFS of a block of samples
+/// Compute the dBFS of a block of samples using f64 accumulation.
 fn compute_dbfs(samples: &[f32]) -> f32 {
-    if samples.is_empty() {
-        return f32::NEG_INFINITY;
-    }
-    let mut sum_sq = 0.0;
+    let mut acc = DbfsAccumulator::new();
     for &sample in samples {
-        sum_sq += sample * sample;
+        acc.push_sample(f64::from(sample));
     }
-    let rms = (sum_sq / samples.len() as f32).sqrt();
-    if rms == 0.0 {
-        return f32::NEG_INFINITY;
-    }
-    20.0 * rms.log10()
+    acc.finalize()
 }
 
 /// Find bounded chunk end timestamps in milliseconds, preferring useful silence points.
@@ -63,10 +115,8 @@ fn get_split_timestamps(
     silence_thresh_db: f32,
     max_duration_ms: u32,
 ) -> PyResult<Vec<u32>> {
-    if max_duration_ms == 0 {
-        return Err(PyRuntimeError::new_err(
-            "max_duration_ms must be greater than zero",
-        ));
+    if max_duration_ms < 2 {
+        return Err(PyValueError::new_err("max_duration_ms must be at least 2"));
     }
 
     let file = File::open(file_path)
@@ -194,11 +244,8 @@ fn get_split_timestamps(
         }
     }
 
-    Ok(bounded_chunk_endpoints(
-        &silence_points,
-        current_ms as u32,
-        max_duration_ms,
-    ))
+    bounded_chunk_endpoints(&silence_points, current_ms as u32, max_duration_ms)
+        .map_err(PyValueError::new_err)
 }
 
 #[pyfunction]
@@ -237,8 +284,7 @@ fn get_audio_dbfs(file_path: &str) -> PyResult<f32> {
         .map_err(|e| PyRuntimeError::new_err(format!("Unsupported codec: {}", e)))?;
 
     let mut samples = Vec::<f32>::new();
-    let mut sum_sq = 0.0;
-    let mut count = 0;
+    let mut dbfs_acc = DbfsAccumulator::new();
 
     loop {
         let packet = match format.next_packet() {
@@ -286,22 +332,12 @@ fn get_audio_dbfs(file_path: &str) -> PyResult<f32> {
         decoded.copy_to_vec_interleaved(&mut samples);
 
         for chunk in samples.chunks(channels) {
-            let mono = chunk.iter().sum::<f32>() / channels as f32;
-            sum_sq += mono * mono;
-            count += 1;
+            let mono = chunk.iter().map(|&s| f64::from(s)).sum::<f64>() / channels as f64;
+            dbfs_acc.push_sample(mono);
         }
     }
 
-    if count == 0 {
-        return Ok(f32::NEG_INFINITY);
-    }
-
-    let rms = (sum_sq / count as f32).sqrt();
-    if rms == 0.0 {
-        return Ok(f32::NEG_INFINITY);
-    }
-
-    Ok(20.0 * rms.log10())
+    Ok(dbfs_acc.finalize())
 }
 
 #[pymodule]
@@ -313,13 +349,13 @@ fn scribe_audio_core(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::bounded_chunk_endpoints;
+    use super::{DbfsAccumulator, bounded_chunk_endpoints};
 
     #[test]
-    fn hard_caps_audio_without_silence() {
+    fn balances_chunks_without_silence() {
         assert_eq!(
             bounded_chunk_endpoints(&[], 130_000, 60_000),
-            vec![60_000, 120_000, 130_000]
+            Ok(vec![43_333, 86_666, 130_000])
         );
     }
 
@@ -331,7 +367,64 @@ mod tests {
                 130_000,
                 60_000,
             ),
-            vec![40_000, 90_000, 130_000]
+            Ok(vec![40_000, 90_000, 130_000])
+        );
+    }
+
+    #[test]
+    fn avoids_tiny_tail_chunks_on_boundary_durations() {
+        let cap_ms = 539_150;
+        assert_eq!(
+            bounded_chunk_endpoints(&[], 539_751, cap_ms),
+            Ok(vec![269_875, 539_751])
+        );
+        assert_eq!(
+            bounded_chunk_endpoints(&[], 540_150, cap_ms),
+            Ok(vec![270_075, 540_150])
+        );
+        assert_eq!(
+            bounded_chunk_endpoints(&[], 1_078_301, cap_ms),
+            Ok(vec![359_433, 718_867, 1_078_301])
+        );
+        assert_eq!(
+            bounded_chunk_endpoints(&[], 1_078_305, cap_ms),
+            Ok(vec![359_435, 718_870, 1_078_305])
+        );
+    }
+
+    #[test]
+    fn rejects_cap_below_two() {
+        assert!(bounded_chunk_endpoints(&[1], 3, 0).is_err());
+        assert!(bounded_chunk_endpoints(&[1], 3, 1).is_err());
+        assert_eq!(bounded_chunk_endpoints(&[1], 3, 2), Ok(vec![1, 3]));
+    }
+
+    #[test]
+    fn sixty_minute_tone_dbfs_does_not_drift() {
+        // 60 minutes at 48 kHz = 172,800,000 samples of a -20.00 dBFS 440 Hz sine.
+        let sample_rate = 48_000_u64;
+        let total_samples = 60 * 60 * sample_rate;
+        let amplitude = 10_f64.powf(-20.0 / 20.0) * std::f64::consts::SQRT_2;
+        // 440 Hz at 48,000 Hz has an exact period of 1,200 samples (11 cycles).
+        let period_len = 1_200_usize;
+        let mut period = Vec::with_capacity(period_len);
+        for i in 0..period_len {
+            let phase = 2.0 * std::f64::consts::PI * 440.0 * (i as f64) / (sample_rate as f64);
+            // Quantize through f32 to mirror decoded PCM f32 frames.
+            period.push((amplitude * phase.sin()) as f32);
+        }
+
+        let mut acc = DbfsAccumulator::new();
+        let repeats = total_samples / period_len as u64;
+        for _ in 0..repeats {
+            for &sample in &period {
+                acc.push_sample(f64::from(sample));
+            }
+        }
+        let dbfs = acc.finalize();
+        assert!(
+            (dbfs - (-20.0)).abs() <= 0.01,
+            "expected -20.00 +/- 0.01 dBFS, got {dbfs}"
         );
     }
 }

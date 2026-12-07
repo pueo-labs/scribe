@@ -235,7 +235,9 @@ scribe support-bundle
 network calls when a provider key is configured. `scribe update` and
 `scribe update --check` contact GitHub Releases only when invoked explicitly;
 `--check` exits 0 when current, 10 when an update is available, and 1 on network
-or parse errors.
+or parse errors. `scribe update` and `scribe update --to` only modify `uv tool`
+installs; on virtualenv, editable checkout, or unknown installs they print
+update instructions, leave files unchanged, and exit 1.
 
 ## Common transcription flags
 
