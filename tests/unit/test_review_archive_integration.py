@@ -189,9 +189,9 @@ def test_max_review_original_source_archive_and_terminal_outcome(
     requires_source = review_incomplete or scenario == "disagreement"
     assert session.review_source_required is requires_source
     assert original[0].exists() is (command == "record" or requires_source or failed)
-    assert conversions and all(not path.exists() for path in conversions)
+    # Issue #111: max reads original media directly via PyAV and skips unused convert_to_wav.
+    assert conversions == []
     assert any(worker.output_path_factory is not None for worker in converter_instances)
-    assert all(path in session.files_cleaned for path in conversions)
     assert (
         original[0] not in session.files_cleaned
         if original[0].exists()
