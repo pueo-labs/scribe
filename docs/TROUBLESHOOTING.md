@@ -19,7 +19,7 @@ Scribe requires Python 3.11 through 3.14, FFmpeg, and uv. Python 3.14 is the def
 Install the current GitHub release as a tool:
 
 ```bash
-uv tool install --force --python 3.14 \
+uv tool install --force --torch-backend auto --python 3.14 \
   git+https://github.com/pueo-labs/scribe.git@v2.15.1
 uv tool update-shell
 ```
@@ -48,7 +48,7 @@ That preserves XDG Scribe directories and legacy `~/.scribe`. Confirm chords wit
 If a cloud-synced home directory prevents hardlinks, reinstall with copy mode:
 
 ```bash
-uv tool install --force --link-mode copy --python 3.14 \
+uv tool install --force --torch-backend auto --link-mode copy --python 3.14 \
   git+https://github.com/pueo-labs/scribe.git@v2.15.1
 ```
 
@@ -116,7 +116,7 @@ or when cost is missing, but only OpenRouter can enforce an absolute account cap
 See the [Cloud Transcription Guide](CLOUD_TRANSCRIPTION.md) for model discovery,
 chunk safeguards, privacy boundaries, and safe end-to-end testing.
 
-## CUDA, Torch, or TorchAudio errors
+## CUDA or PyTorch errors
 
 Native package and driver versions must be compatible. Capture version numbers,
 not keys or private paths:
@@ -127,7 +127,8 @@ scribe doctor
 ```
 
 Use the official PyTorch installation selector for the host's supported backend
-and install matching Torch and TorchAudio builds. There is no universal CUDA wheel
+and install matching Torch (and TorchAudio, when optional extras such as
+`diarize` or `demucs` are installed) builds. There is no universal CUDA wheel
 command that is correct for every machine. Rerun `scribe doctor` after any change.
 
 If acceleration remains unavailable, CPU transcription is supported:
@@ -267,7 +268,7 @@ ollama stop MODEL_NAME
 Install the tray extra and run its check without starting the resident process:
 
 ```bash
-uv tool install --force --python 3.14 \
+uv tool install --force --torch-backend auto --python 3.14 \
   "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 scribe tray --check
 ```
@@ -290,6 +291,7 @@ Scribe's current CLI contract is:
 | 0 | Requested command completed successfully |
 | 1 | Runtime, validation, dependency, or partial-artifact failure |
 | 2 | Command-line usage or parsing error |
+| 10 | Newer release available (`scribe update --check`) |
 
 A session can return code 1 after producing a valid core transcript when a
 requested derived artifact fails. Read the session summary before retrying work.

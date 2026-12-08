@@ -13,7 +13,7 @@ therefore describe Windows as the only live-validated resident-voice platform.
 
 ## Automated Evidence Available
 
-Automated evidence in the Scribe 2.9.3 baseline:
+Automated evidence in the current Scribe 2.15.1 baseline (carried forward since 2.9.3):
 
 - `tray_platform_matrix` classifies Windows as `validated`, macOS/Linux as
   `experimental`, and other systems as `unsupported`.
@@ -90,7 +90,7 @@ Wayland global hooks are not assumed to work. Record:
   - device loss and recovery
   - the overlay showing `MICROPHONE ON` only while the microphone is open, and
     `$XDG_STATE_HOME/scribe/voice-status.txt` (default
-`~/.local/state/scribe/voice-status.txt`) matching that state
+    `~/.local/state/scribe/voice-status.txt`) matching that state
 - Whether Super+K showed a collision with Super+Alt+D, Super+Alt+Shift+D,
   Super+Alt+Y, Super+Alt+I, Super+Alt+A, or Super+Alt+O.
 - Copy without keystrokes, explicit insert, and explicit local read-aloud of the

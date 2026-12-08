@@ -18,8 +18,8 @@ The current product contract includes:
   one-pass `accurate`, and uncertainty/source-retention evidence.
 - Defensive OBS recording that requires positive startup evidence and preserves
   detected media on incomplete or failed sessions.
-- Structured transcript and session evidence with complete, partial, failed, and
-  instrumental outcomes.
+- Structured transcript and session evidence with `success`, `partial`, `failed`,
+  and `instrumental` outcomes.
 - Optional local speaker labels (token-free Nemotron by default) and opt-in
   best-guess speaker names from a local or explicitly chosen cloud model.
 - Optional transcript notes default to local Ollama, preserve explicit provider

@@ -195,6 +195,14 @@ Search results show final structured JSON transcripts, including matches in
 nested archive folders. Alternate acoustic passes are omitted. Glossaries bias recognition and can
 rewrite known misrecognitions after transcription.
 
+## Media cleanup and comparison
+
+```bash
+scribe clean long_recording.mp4 --analyze
+scribe clean long_recording.mp4 --trim --start 00:01:00 --end 00:45:00
+scribe compare --reference ref.txt --hypothesis hyp.txt
+```
+
 ## Voice commands
 
 ```bash
@@ -211,9 +219,17 @@ scribe say notes.md --speed 1.2
 scribe tray --setup
 scribe tray --check
 scribe tray
+
+# Experimental Omarchy / Hyprland compositor voice control plane
+scribe voice check
+scribe voice serve
+scribe voice overlay
+scribe voice status
+scribe voice stop
 ```
 
-See the [Resident Voice Guide](VOICE.md) before enabling the always-running tray.
+See the [Resident Voice Guide](VOICE.md) before enabling the always-running tray
+or experimental compositor voice controls.
 
 ## Diagnostics
 
@@ -227,7 +243,7 @@ scribe version
 scribe version --json
 scribe update --check
 scribe update
-scribe update --to v2.13.5
+scribe update --to v2.15.0
 scribe support-bundle
 ```
 
@@ -251,10 +267,14 @@ update instructions, leave files unchanged, and exit 1.
 | `--verification-model MODEL` | Already cached local secondary checkpoint |
 | `--language CODE` | ISO 639-1 language code |
 | `--vocab NAME_OR_FILE` | Bundled glossary or custom TXT/JSON vocabulary |
-| `--format json,vtt,srt,md` | Structured sidecars in addition to TXT |
+| `-o` / `--output-dir PATH` | Override transcript output directory for this run |
+| `--format json,vtt,srt,md` | Structured sidecars in addition to TXT (`json` is written by default) |
 | `--diarize` / `--no-diarize` | Force local speaker labels on or off for this run |
 | `--diarizer auto\|nemotron\|pyannote\|mlx\|none` | Choose the local speaker-label backend |
+| `--name-speakers` / `--no-name-speakers` | Opt-in best-guess speaker naming from transcript context |
 | `--no-docx` | Skip DOCX output |
+| `--keep-all` | Keep intermediate converted audio next to the input |
+| `--keep-download` | Keep downloaded media when using `scribe url` |
 | `--notes` / `--no-notes` | Force notes on or off for this run |
 | `--joke` / `--no-joke` | Force joke generation on or off |
 | `--meme` / `--no-meme` | Force image generation on or off |
@@ -279,6 +299,7 @@ rewrite the saved outcome.
 | 0 | All requested work completed |
 | 1 | Runtime, validation, dependency, provider, or partial-artifact failure |
 | 2 | Command-line usage or parsing error |
+| 10 | Newer release available (`scribe update --check`) |
 
 When a requested export fails, Scribe attempts the remaining formats, lists the
 saved files in the session summary and exits with code 1.

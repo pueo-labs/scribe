@@ -25,8 +25,13 @@ uv tool update-shell
 
 scribe init
 scribe doctor
-scribe meeting.mp4
+scribe meeting.mp4 --quality accurate   # one-pass full large-v3
 ```
+
+Default `max` quality (`scribe meeting.mp4`) runs full `large-v3` plus a required
+secondary local acoustic review pass; cache the verifier once (see
+[acoustic review](docs/ACOUSTIC_REVIEW.md)) or pass `--quality accurate` for an
+immediate one-pass run.
 
 Check for or install newer releases later (preserving extras recorded by `uv`):
 
@@ -37,9 +42,10 @@ scribe update
 
 `--torch-backend auto` selects CPU or matching CUDA PyTorch builds
 automatically. Allow disk space for the tool environment and model weights on
-first use. Optional extras (`mlx`, `whispercpp`, `diarize-nemotron`, `diarize`,
-`tray`, `providers`) and Omarchy Linux installation (`bash packaging/linux/omarchy/install.sh`)
-are covered in the [deployment guide](docs/DEPLOYMENT.md).
+first use. Optional extras (such as `mlx`, `whispercpp`, `diarize-nemotron`,
+`diarize`, `diarize-mlx`, `tray`, `voice`, `kokoro`, and `providers`) and
+Omarchy Linux installation (`bash packaging/linux/omarchy/install.sh`) are
+covered in the [deployment guide](docs/DEPLOYMENT.md).
 
 ## What Scribe does
 
@@ -75,7 +81,7 @@ scribe query "action item"
 
 ![Scribe recording settings in a terminal](docs/assets/cli-recording-preview.png)
 
-Outputs and unique session summaries (`complete`, `partial`, `failed`, or
+Outputs and unique session summaries (`success`, `partial`, `failed`, or
 `instrumental`) are written to the folder chosen in `scribe init` (overridable
 with `SCRIBE_OUTPUT_FOLDER` or `-o PATH`). Incomplete runs exit nonzero without
 discarding usable artifacts, and disposable conversions live in an owned
@@ -126,9 +132,8 @@ Full index: [docs/README.md](docs/README.md). Planned work and release history:
 
 ## Project status
 
-Version 2.15.1 is the current GitHub release. It is not published on PyPI.
-Linux compositor voice is experimental; live desktop, OBS, and authorized
-provider records are tracked in
+Version 2.15.1 is the current GitHub release. Linux compositor voice is
+experimental; live desktop, OBS, and authorized provider records are tracked in
 [issue #80](https://github.com/pueo-labs/scribe/issues/80), and Python 3.15
 wheel readiness is tracked in
 [issue #76](https://github.com/pueo-labs/scribe/issues/76). CI enforces Ruff,

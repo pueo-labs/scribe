@@ -5,7 +5,16 @@ always-available tray. It is separate from the batch transcription pipeline.
 
 ## Install and verify
 
-In a cloned checkout:
+As an installed `uv` tool:
+
+```bash
+uv tool install --force --torch-backend auto --python 3.14 \
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
+scribe tray --setup
+scribe tray --check
+```
+
+Or in a cloned checkout:
 
 ```bash
 uv sync --locked --extra tray
@@ -158,7 +167,7 @@ and a visible label is not a hardware validation. See
 Install the tray extra, then add only the marked user blocks:
 
 ```bash
-uv tool install --force --python 3.14 \
+uv tool install --force --torch-backend auto --python 3.14 \
   "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 scribe voice check
 scribe voice omarchy-install
@@ -230,7 +239,7 @@ scribe doctor
 ```
 
 Detached tray events are written to
-the [platform state log](STORAGE.md) , `resident-voice.log` . The log rotates at 1 MB
+the [platform state log](STORAGE.md), `resident-voice.log`. The log rotates at 1 MB
 and retains three
 backups. Files and the containing Scribe directory are restricted to the current
 user where the operating system supports permission modes.

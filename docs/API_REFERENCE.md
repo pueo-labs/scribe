@@ -102,6 +102,8 @@ OpenAITranscriber(
     api_key: str,
     model: str = "gpt-transcribe",
     use_server_chunking: bool = True,
+    *,
+    language: str | None = None,
 )
 OpenAITranscriber.transcribe(
     audio_path: Path,
@@ -182,6 +184,9 @@ NotesGenerator(
 NotesGenerator.generate_notes(
     transcript_path: Path,
     output_path: Path | None = None,
+    *,
+    progress_callback: Callable[[str], None] | None = None,
+    evidence: bool = False,
 ) -> Path
 ```
 

@@ -59,7 +59,7 @@ recorded in `uv-receipt.toml`):
 ```bash
 scribe update --check
 scribe update
-scribe update --to v2.13.5  # explicit release or rollback
+scribe update --to v2.15.0  # explicit release or rollback
 ```
 
 `scribe update --check` makes one unauthenticated HTTPS request to GitHub
@@ -71,7 +71,7 @@ same extras. To return to the preceding release manually, use the earlier tag
 with the same extras:
 
 ```bash
-uv tool install --force --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.13.5
+uv tool install --force --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.0
 scribe --version
 ```
 
@@ -245,7 +245,9 @@ Common environment values:
 
 ```env
 SCRIBE_OUTPUT_FOLDER=/path/to/scribe/output
-SCRIBE_DEFAULT_MODEL=large-v3
+SCRIBE_TRANSCRIPTION_QUALITY=max
+# Setting SCRIBE_DEFAULT_MODEL pins the Whisper model and overrides --quality:
+# SCRIBE_DEFAULT_MODEL=large-v3
 SCRIBE_DEFAULT_LANGUAGE=auto
 SCRIBE_LOCAL_ONLY=false
 SCRIBE_ENABLE_NOTES=false
@@ -258,7 +260,6 @@ SCRIBE_OPENROUTER_MAX_SPEND_USD=5
 XAI_API_KEY=
 ANTHROPIC_API_KEY=
 GEMINI_API_KEY=
-SCRIBE_LOG_LEVEL=INFO
 ```
 
 Cost safety:
@@ -286,13 +287,13 @@ scribe rec --check
 scribe tray --check
 ```
 
-Logs:
+Logs (Windows/macOS default `~/.scribe/logs/`, Linux default `~/.local/state/scribe/logs/`; see [STORAGE.md](STORAGE.md)):
 
-```bash
-# PowerShell
-Get-ChildItem logs -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 5
-Get-Content logs/scribe_*.log -Tail 200
-Select-String -Path logs/*.log -Pattern "ERROR|WARNING"
+```powershell
+# PowerShell (Windows)
+Get-ChildItem "$HOME\.scribe\logs" -Filter *.log | Sort-Object LastWriteTime -Descending | Select-Object -First 5
+Get-Content "$HOME\.scribe\logs\scribe_*.log" -Tail 200
+Select-String -Path "$HOME\.scribe\logs\*.log" -Pattern "ERROR|WARNING"
 ```
 
 GPU checks:
@@ -304,7 +305,7 @@ scribe doctor
 
 Output and cleanup:
 - Keep transcripts and user media under a user-controlled `SCRIBE_OUTPUT_FOLDER`.
-- Keep logs in `logs/`.
+- Keep diagnostic logs in the platform state log directory (see [STORAGE.md](STORAGE.md)).
 - Do not commit `.env`, logs, local media, generated transcripts, or model caches.
 - Run `scribe doctor` after dependency, FFmpeg, GPU driver, OBS, or config changes.
 
@@ -409,6 +410,6 @@ Common local checks:
 - `scribe info` for backend and provider state.
 - `scribe rec --check` for OBS readiness.
 - `scribe tray --check` for voice and tray readiness.
-- `logs/` for detailed local failure context.
+- The platform state log directory ([STORAGE.md](STORAGE.md)) for detailed local failure context.
 
 See [TROUBLESHOOTING.md](TROUBLESHOOTING.md) for workflow-specific fixes.
