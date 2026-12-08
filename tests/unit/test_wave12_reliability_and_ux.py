@@ -339,3 +339,57 @@ def test_cli_errors_deduplicates_context_and_gives_targeted_hints(
     with pytest.raises(typer.Exit):
         exit_on_cli_error(APIError("unauthorized"), log_unexpected=False)
     assert "scribe health" in capsys.readouterr().out
+
+
+def test_downloader_closes_response_when_redirect_target_rejected(tmp_path: Path) -> None:
+    from scribe.core.downloader import URLDownloader
+
+    dl = URLDownloader(output_dir=tmp_path)
+    closed = {"flag": False}
+
+    class _FakeResp:
+        url = "http://127.0.0.1:4455/secret"
+
+        def close(self) -> None:
+            closed["flag"] = True
+
+    fake_ydl = SimpleNamespace(urlopen=lambda _req: _FakeResp())
+    dl._install_request_guard(fake_ydl)
+    with (
+        patch("scribe.core.downloader.validate_media_url", side_effect=[None, ValueError("ssrf")]),
+        pytest.raises(ValueError, match="ssrf"),
+    ):
+        fake_ydl.urlopen("https://example.com/video")
+    assert closed["flag"] is True
+
+
+def test_system_provider_key_resolution_and_brief_error_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scribe.cli.system import _brief_error_detail, _resolve_provider_key
+
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    monkeypatch.setenv("SCRIBE_XAI_API_KEY", "xai-synthetic")
+    assert _resolve_provider_key("XAI_API_KEY", "SCRIBE_XAI_API_KEY") == "xai-synthetic"
+
+    long_err = RuntimeError("Authentication failed for provider endpoint because token expired")
+    detail = _brief_error_detail(long_err)
+    assert "token expired" in detail
+    assert len(detail) > 30
+
+
+def test_transcribe_cmd_duration_helper_and_cloud_key_guard() -> None:
+    import typer
+
+    from scribe.cli.transcribe_cmd import _format_brief_duration, _require_explicit_cloud_key
+
+    assert _format_brief_duration(None) == ""
+    assert _format_brief_duration(12.4) == "12s"
+    assert _format_brief_duration(125.0) == "2 min"
+
+    buf = io.StringIO()
+    cfg = SimpleNamespace(openai_api_key="", openrouter_api_key="")
+    with pytest.raises(typer.Exit) as exc:
+        _require_explicit_cloud_key("openai", cfg, Console(file=buf, force_terminal=False))  # type: ignore[arg-type]
+    assert exc.value.exit_code == 1
+    assert "--method openai" in buf.getvalue()

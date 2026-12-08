@@ -123,13 +123,21 @@ def _detect_linux_gpu(pci_root: Path = Path("/sys/bus/pci/devices")) -> Hardware
     try:
         for device in sorted(pci_root.iterdir()):
             try:
-                if not (device / "class").read_text().strip().lower().startswith("0x03"):
+                if not (
+                    (device / "class")
+                    .read_text(encoding="utf-8")
+                    .strip()
+                    .lower()
+                    .startswith("0x03")
+                ):
                     continue
-                identity = vendors.get((device / "vendor").read_text().strip().lower())
+                identity = vendors.get(
+                    (device / "vendor").read_text(encoding="utf-8").strip().lower()
+                )
                 if identity is None:
                     continue
                 vendor, label = identity
-                device_id = (device / "device").read_text().strip()
+                device_id = (device / "device").read_text(encoding="utf-8").strip()
                 found.setdefault(
                     vendor,
                     HardwareInfo(vendor=vendor, accelerator_name=f"{label} GPU (PCI {device_id})"),

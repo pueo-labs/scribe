@@ -318,9 +318,17 @@ def show_info(
     console.print(f"[bold {ScribeTheme.SECONDARY}]api keys[/bold {ScribeTheme.SECONDARY}]")
     _print_api_key_status(console, "openai", bool(config.openai_api_key))
     _print_api_key_status(console, "openrouter", bool(getattr(config, "openrouter_api_key", None)))
-    _print_api_key_status(console, "xai", bool(os.getenv("XAI_API_KEY")))
-    _print_api_key_status(console, "gemini", bool(os.getenv("GEMINI_API_KEY")))
-    _print_api_key_status(console, "anthropic", bool(os.getenv("ANTHROPIC_API_KEY")))
+    _print_api_key_status(
+        console, "xai", bool(_resolve_provider_key("XAI_API_KEY", "SCRIBE_XAI_API_KEY"))
+    )
+    _print_api_key_status(
+        console, "gemini", bool(_resolve_provider_key("GEMINI_API_KEY", "SCRIBE_GEMINI_API_KEY"))
+    )
+    _print_api_key_status(
+        console,
+        "anthropic",
+        bool(_resolve_provider_key("ANTHROPIC_API_KEY", "SCRIBE_ANTHROPIC_API_KEY")),
+    )
     console.print()
 
     from scribe.utils.ollama_models import (
@@ -380,6 +388,32 @@ def show_info(
             f"--method openrouter for opt-in cloud transcription.[/{ScribeTheme.TEXT_MUTED}]"
         )
     console.print()
+
+
+def _resolve_provider_key(*env_names: str) -> str | None:
+    """Resolve an API key from process env (including SCRIBE_* aliases) or local .env."""
+    for name in env_names:
+        value = os.getenv(name)
+        if value and value.strip():
+            return value.strip()
+    try:
+        from dotenv import dotenv_values, find_dotenv
+
+        env_path = find_dotenv(usecwd=True)
+        if env_path:
+            values = dotenv_values(env_path)
+            for name in env_names:
+                val = values.get(name)
+                if val and val.strip():
+                    return val.strip()
+    except Exception:
+        return None
+    return None
+
+
+def _brief_error_detail(error: BaseException, *, limit: int = 120) -> str:
+    first_line = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+    return first_line if len(first_line) <= limit else first_line[: limit - 3] + "..."
 
 
 def _print_api_key_status(console: Console, name: str, configured: bool) -> None:
@@ -578,10 +612,10 @@ def run_health_check(
     api_keys = {
         name: key
         for name, key in (
-            ("openai", os.getenv("OPENAI_API_KEY")),
-            ("xai", os.getenv("XAI_API_KEY")),
-            ("anthropic", os.getenv("ANTHROPIC_API_KEY")),
-            ("gemini", os.getenv("GEMINI_API_KEY")),
+            ("openai", _resolve_provider_key("OPENAI_API_KEY", "SCRIBE_OPENAI_API_KEY")),
+            ("xai", _resolve_provider_key("XAI_API_KEY", "SCRIBE_XAI_API_KEY")),
+            ("anthropic", _resolve_provider_key("ANTHROPIC_API_KEY", "SCRIBE_ANTHROPIC_API_KEY")),
+            ("gemini", _resolve_provider_key("GEMINI_API_KEY", "SCRIBE_GEMINI_API_KEY")),
         )
         if key
     }
@@ -645,11 +679,11 @@ def run_health_check(
                 results.append((provider_name, False, status.error_message or "error"))
                 all_healthy = False
         except ScribeError as error:
-            results.append((provider_name, False, str(error)[:30]))
+            results.append((provider_name, False, _brief_error_detail(error)))
             all_healthy = False
         except Exception as error:
             logger.debug("Provider health check failed for %s: %s", provider_name, error)
-            results.append((provider_name, False, str(error)[:30]))
+            results.append((provider_name, False, _brief_error_detail(error)))
             all_healthy = False
 
     for name, healthy, detail in results:
