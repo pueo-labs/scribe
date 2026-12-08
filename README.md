@@ -47,6 +47,8 @@ first use. Optional extras (such as `mlx`, `whispercpp`, `diarize-nemotron`,
 Omarchy Linux installation (`bash packaging/linux/omarchy/install.sh`) are
 covered in the [deployment guide](docs/DEPLOYMENT.md).
 
+![Scribe CLI command overview](docs/assets/cli-help-preview.png)
+
 ## What Scribe does
 
 - **Local-first transcription**: Transcribes local audio, video, URLs, batches,

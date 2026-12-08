@@ -204,15 +204,19 @@ def test_mutation_testing_uses_current_schema_and_does_not_mask_crashes() -> Non
 
 def test_readme_cli_preview_is_a_bounded_png_without_personal_source_data() -> None:
     readme = (REPOSITORY_ROOT / "README.md").read_text(encoding="utf-8")
-    preview_relative = "docs/assets/cli-recording-preview.png"
+    preview_relatives = (
+        "docs/assets/cli-help-preview.png",
+        "docs/assets/cli-recording-preview.png",
+    )
     notes_relative = "docs/assets/cli-notes-preview.png"
-    assert preview_relative in readme
     assert notes_relative not in readme
     assert "gh auth setup-git" not in readme
 
-    image = (REPOSITORY_ROOT / preview_relative).read_bytes()
-    assert image.startswith(b"\x89PNG\r\n\x1a\n")
-    assert 10_000 < len(image) < 2_000_000
+    for preview_relative in preview_relatives:
+        assert preview_relative in readme
+        image = (REPOSITORY_ROOT / preview_relative).read_bytes()
+        assert image.startswith(b"\x89PNG\r\n\x1a\n")
+        assert 10_000 < len(image) < 2_000_000
 
     capture_script = (REPOSITORY_ROOT / "scripts" / "capture_cli_preview.py").read_text(
         encoding="utf-8"
