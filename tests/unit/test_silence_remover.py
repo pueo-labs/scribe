@@ -17,7 +17,8 @@ def test_remove_silence_uses_default_output_name(tmp_path: Path) -> None:
     assert result == tmp_path / "meeting_cleaned.mp4"
     cmd = mock_run.call_args.args[0]
     assert str(result) in cmd
-    assert "silenceremove=" in cmd[4]
+    assert "-nostdin" in cmd
+    assert "silenceremove=" in cmd[cmd.index("-af") + 1]
 
 
 def test_remove_silence_raises_when_input_missing(tmp_path: Path) -> None:
@@ -67,8 +68,9 @@ def test_trim_file_uses_default_output_name(tmp_path: Path) -> None:
 
     assert result == tmp_path / "meeting_trimmed.mp4"
     cmd = mock_run.call_args.args[0]
-    assert cmd[4] == "00:00:00"
-    assert cmd[6] == "00:10:00"
+    assert "-nostdin" in cmd
+    assert cmd[cmd.index("-ss") + 1] == "00:00:00"
+    assert cmd[cmd.index("-to") + 1] == "00:10:00"
 
 
 def test_trim_file_requires_end_time(tmp_path: Path) -> None:
