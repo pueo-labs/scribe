@@ -267,6 +267,7 @@ def test_url_failure_preserves_recorded_partial_transcript(
     monkeypatch.setenv("SCRIBE_OUTPUT_FOLDER", str(archive))
     monkeypatch.setenv("SCRIBE_LOG_FOLDER", str(tmp_path / "logs"))
     monkeypatch.setenv("SCRIBE_KEEP_DOWNLOADS", "false")
+    monkeypatch.setenv("SCRIBE_OPENROUTER_API_KEY", "sk-or-test-synthetic")
     paths: dict[str, Path] = {}
 
     def download(owner: URLDownloader, url: str) -> DownloadResult:

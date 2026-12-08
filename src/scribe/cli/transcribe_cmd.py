@@ -196,6 +196,33 @@ def _apply_language_option(
         raise typer.Exit(1) from exc
 
 
+def _require_explicit_cloud_key(method: str, config: ScribeConfigType, console: Any) -> None:
+    """Fail fast when an explicit cloud transcription method has no API key."""
+    if method == "openai" and not config.openai_api_key:
+        console.print(
+            "[red]--method openai needs an OpenAI API key.[/red] "
+            "Set OPENAI_API_KEY in your environment or .env, or run `scribe init`. "
+            "For local transcription use --method local."
+        )
+        raise typer.Exit(1)
+    if method == "openrouter" and not config.openrouter_api_key:
+        console.print(
+            "[red]--method openrouter needs an OpenRouter API key.[/red] "
+            "Set OPENROUTER_API_KEY in your environment or .env, or run `scribe init`. "
+            "For local transcription use --method local."
+        )
+        raise typer.Exit(1)
+
+
+def _format_brief_duration(seconds: float | None) -> str:
+    if not seconds or seconds <= 0:
+        return ""
+    mins = int(seconds / 60)
+    if mins > 0:
+        return f"{mins} min"
+    return f"{max(1, round(seconds))}s"
+
+
 def _load_optional_vocabulary(
     vocabulary: str | None,
     *,
@@ -550,20 +577,7 @@ def run_transcribe_command(
             config.output_folder = request.output_dir.expanduser().resolve()
 
         # Fail fast on an explicit cloud request with no API key before any work starts.
-        if request.method == "openai" and not config.openai_api_key:
-            console.print(
-                "[red]--method openai needs an OpenAI API key.[/red] "
-                "Set OPENAI_API_KEY in your environment or .env, or run `scribe init`. "
-                "For local transcription use --method local."
-            )
-            raise typer.Exit(1)
-        if request.method == "openrouter" and not config.openrouter_api_key:
-            console.print(
-                "[red]--method openrouter needs an OpenRouter API key.[/red] "
-                "Set OPENROUTER_API_KEY in your environment or .env, or run `scribe init`. "
-                "For local transcription use --method local."
-            )
-            raise typer.Exit(1)
+        _require_explicit_cloud_key(request.method, config, console)
 
         custom_vocab = _load_optional_vocabulary(
             request.vocabulary, console=console, trailing_blank=True
@@ -577,7 +591,7 @@ def run_transcribe_command(
         from scribe.utils.audio import get_audio_duration
 
         audio_duration = get_audio_duration(audio_path)
-        duration_mins = int(audio_duration / 60) if audio_duration else 0
+        duration_label = _format_brief_duration(audio_duration)
 
         will_generate_notes = deps.resolve_feature(request.notes, config.enable_notes)
         will_generate_joke = deps.resolve_feature(request.joke, config.enable_joke)
@@ -594,11 +608,11 @@ def run_transcribe_command(
 
         deps.show_banner(console)
         panel_lines = [
-            f"[{ScribeTheme.TEXT_PRIMARY}]{request.audio_file.name}[/{ScribeTheme.TEXT_PRIMARY}]"
+            f"[{ScribeTheme.TEXT_PRIMARY}]{escape(request.audio_file.name)}[/{ScribeTheme.TEXT_PRIMARY}]"
         ]
         details: list[str] = []
-        if duration_mins:
-            details.append(f"{duration_mins} min")
+        if duration_label:
+            details.append(duration_label)
         details.append(" | ".join(outputs))
         panel_lines.append(
             f"[{ScribeTheme.TEXT_MUTED}]{' | '.join(details)}[/{ScribeTheme.TEXT_MUTED}]"
@@ -794,6 +808,9 @@ def run_url_command(
         if request.keep_download:
             config.keep_downloads = True
 
+        # Fail fast before downloading media if an explicit cloud provider lacks a key.
+        _require_explicit_cloud_key(request.method, config, console)
+
         custom_vocab = _load_optional_vocabulary(
             request.vocabulary, console=console, trailing_blank=True
         )
@@ -833,13 +850,11 @@ def run_url_command(
         downloaded_file = result.file_path
         meeting_name = sanitize_meeting_name(result.title)
 
-        duration_str = ""
-        if result.duration:
-            mins = int(result.duration / 60)
-            duration_str = f" ({mins} min)"
+        duration_label = _format_brief_duration(result.duration)
+        duration_str = f" ({duration_label})" if duration_label else ""
 
-        console.print(f"[green]Downloaded:[/green] {result.title}{duration_str}")
-        console.print(f"[dim]File: {downloaded_file}[/dim]")
+        console.print(f"[green]Downloaded:[/green] {escape(result.title)}{duration_str}")
+        console.print(f"[dim]File: {escape(str(downloaded_file))}[/dim]")
         console.print()
 
         audio_path = downloaded_file
@@ -848,7 +863,7 @@ def run_url_command(
         from scribe.utils.audio import get_audio_duration
 
         audio_duration = result.duration or get_audio_duration(audio_path)
-        duration_mins = int(audio_duration / 60) if audio_duration else 0
+        panel_duration_label = _format_brief_duration(audio_duration)
 
         will_generate_notes = deps.resolve_feature(request.notes, config.enable_notes)
         will_generate_joke = deps.resolve_feature(request.joke, config.enable_joke)
@@ -863,10 +878,12 @@ def run_url_command(
         if will_generate_meme:
             outputs.append("meme")
 
-        panel_lines = [f"[{ScribeTheme.TEXT_PRIMARY}]{result.title}[/{ScribeTheme.TEXT_PRIMARY}]"]
+        panel_lines = [
+            f"[{ScribeTheme.TEXT_PRIMARY}]{escape(result.title)}[/{ScribeTheme.TEXT_PRIMARY}]"
+        ]
         details: list[str] = []
-        if duration_mins:
-            details.append(f"{duration_mins} min")
+        if panel_duration_label:
+            details.append(panel_duration_label)
         details.append(" | ".join(outputs))
         panel_lines.append(
             f"[{ScribeTheme.TEXT_MUTED}]{' | '.join(details)}[/{ScribeTheme.TEXT_MUTED}]"
@@ -1067,7 +1084,8 @@ def run_batch_command(
         deps.apply_diarization_options(
             config, request.diarize, request.diarizer, request.name_speakers
         )
-        _apply_language_option(config, request.language, console=console, show_hint=False)
+        _apply_language_option(config, request.language, console=console, show_hint=True)
+        _require_explicit_cloud_key(request.method, config, console)
 
         custom_vocab = _load_optional_vocabulary(
             request.vocabulary, console=console, trailing_blank=False

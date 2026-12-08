@@ -315,7 +315,7 @@ class PerformanceTracker:
         """Load metrics from disk or create defaults."""
         if self.metrics_file.exists():
             try:
-                with open(self.metrics_file) as f:
+                with open(self.metrics_file, encoding="utf-8") as f:
                     data = json.load(f)
                 return PerformanceMetrics(**data)
             except Exception as e:
@@ -324,10 +324,11 @@ class PerformanceTracker:
         return PerformanceMetrics()
 
     def _save_metrics(self) -> None:
-        """Save metrics to disk."""
+        """Save metrics to disk atomically."""
         try:
-            with open(self.metrics_file, "w") as f:
-                json.dump(asdict(self.metrics), f, indent=2)
+            from scribe.utils.safe_write import atomic_write_json
+
+            atomic_write_json(self.metrics_file, asdict(self.metrics), indent=2)
         except Exception as e:
             logger.warning(f"Failed to save performance metrics: {e}")
 

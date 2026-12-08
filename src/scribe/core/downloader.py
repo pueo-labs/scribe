@@ -216,7 +216,13 @@ class URLDownloader:
             if final_url is None and callable(getattr(response, "geturl", None)):
                 final_url = response.geturl()
             if final_url:
-                validate_media_url(str(final_url))
+                try:
+                    validate_media_url(str(final_url))
+                except Exception:
+                    close_fn = getattr(response, "close", None)
+                    if callable(close_fn):
+                        close_fn()
+                    raise
             return response
 
         ydl.urlopen = guarded_urlopen

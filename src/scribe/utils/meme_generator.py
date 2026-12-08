@@ -1102,12 +1102,8 @@ def generate_meeting_meme(
                 # Rename best attempt to final meme.png (no duplication)
                 final_path = output_dir / f"{transcript_path.stem}_meme.{config.output_format}"
 
-                # If final already exists (shouldn't happen), remove it first
-                if final_path.exists():
-                    final_path.unlink()
-
-                # Rename instead of copy (no duplication)
-                meme_path.rename(final_path)
+                # Atomically replace final meme without a delete-before-rename gap
+                os.replace(meme_path, final_path)
                 logger.info(f"Best meme saved as: {final_path}")
 
                 # Update the path in all_attempts to reflect the rename
@@ -1154,12 +1150,8 @@ def generate_meeting_meme(
         # Rename best attempt to final meme.png (no duplication)
         final_path = output_dir / f"{transcript_path.stem}_meme.{config.output_format}"
 
-        # If final already exists (shouldn't happen), remove it first
-        if final_path.exists():
-            final_path.unlink()
-
-        # Rename instead of copy (no duplication)
-        best_attempt["path"].rename(final_path)
+        # Atomically replace final meme without a delete-before-rename gap
+        os.replace(best_attempt["path"], final_path)
         logger.info(f"Best meme saved as: {final_path}")
 
         # Update the path in all_attempts to reflect the rename

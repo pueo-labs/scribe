@@ -123,25 +123,48 @@ def _download_file(
     written = 0
     total: int | None = None
     completed = False
+    from urllib.parse import urljoin
+
+    from scribe.utils.network import validate_public_url
+
+    current_url = url
+    max_redirects = 5
     try:
-        with httpx.stream("GET", url, follow_redirects=True, timeout=60.0) as response:
-            response.raise_for_status()
-            total = int(response.headers.get("Content-Length", 0)) or None
-            with (
-                Progress(
-                    TextColumn("[cyan]{task.description}"),
-                    BarColumn(),
-                    DownloadColumn(),
-                    TransferSpeedColumn(),
-                    console=console,
-                ) as progress,
-                tmp.open("wb") as handle,
-            ):
-                task = progress.add_task(label, total=total)
-                for block in response.iter_bytes(chunk_size=1 << 20):
-                    handle.write(block)
-                    written += len(block)
-                    progress.update(task, advance=len(block))
+        for _hop in range(max_redirects + 1):
+            validate_public_url(current_url, allowed_schemes=frozenset({"https"}))
+            with httpx.stream(
+                "GET",
+                current_url,
+                follow_redirects=False,
+                trust_env=False,
+                timeout=60.0,
+            ) as response:
+                if getattr(response, "status_code", 200) in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise OSError(f"redirect without Location header for {label}")
+                    current_url = urljoin(current_url, location)
+                    continue
+                response.raise_for_status()
+                total = int(response.headers.get("Content-Length", 0)) or None
+                with (
+                    Progress(
+                        TextColumn("[cyan]{task.description}"),
+                        BarColumn(),
+                        DownloadColumn(),
+                        TransferSpeedColumn(),
+                        console=console,
+                    ) as progress,
+                    tmp.open("wb") as handle,
+                ):
+                    task = progress.add_task(label, total=total)
+                    for block in response.iter_bytes(chunk_size=1 << 20):
+                        handle.write(block)
+                        written += len(block)
+                        progress.update(task, advance=len(block))
+                break
+        else:
+            raise OSError(f"too many redirects while downloading {label}")
         # Verify completeness: a dropped connection ends iter_bytes without error, so
         # without this a truncated file could be promoted and then wrongly pass the
         # readiness size floor. Reject the partial and leave nothing half-written.
