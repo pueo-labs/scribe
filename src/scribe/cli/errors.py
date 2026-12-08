@@ -58,12 +58,14 @@ def exit_on_cli_error(
     try:
         if isinstance(exc, ScribeError):
             console.print(
-                f"\n[bold {ScribeTheme.ERROR}]Error:[/bold {ScribeTheme.ERROR}] {escape(str(exc))}"
+                f"\n[bold {ScribeTheme.ERROR}]Error:[/bold {ScribeTheme.ERROR}] "
+                f"{escape(exc.message)}"
             )
             if exc.context:
                 user_ctx = {k: v for k, v in exc.context.items() if k != "phase"}
                 if user_ctx:
-                    console.print(f"[dim]Context: {escape(str(user_ctx))}[/dim]")
+                    formatted_ctx = ", ".join(f"{k}={v}" for k, v in user_ctx.items())
+                    console.print(f"[dim]Context: {escape(formatted_ctx)}[/dim]")
         else:
             console.print(
                 f"\n[bold {ScribeTheme.ERROR}]Unexpected error:[/bold {ScribeTheme.ERROR}] "
@@ -73,10 +75,30 @@ def exit_on_cli_error(
         if log_file is not None:
             console.print(Text(f"Log file: {log_file}", style="dim"), soft_wrap=True)
         if recovery_hint is None:
-            console.print(
-                "[dim]Next: run `scribe doctor` to check setup. "
-                "Use `scribe support-bundle` when sharing diagnostics.[/dim]"
-            )
+            from scribe.exceptions import APIError, DownloadError, GPUError
+
+            if isinstance(exc, DownloadError):
+                console.print(
+                    "[dim]Next: check the URL or pass `--cookies chrome|firefox|edge` for "
+                    "protected media. Run `scribe doctor` or `scribe support-bundle` for "
+                    "diagnostics.[/dim]"
+                )
+            elif isinstance(exc, GPUError):
+                console.print(
+                    "[dim]Next: retry with `--quality balanced` or `SCRIBE_LOCAL_BACKEND=cpu`. "
+                    "Run `scribe doctor` or `scribe support-bundle` for diagnostics.[/dim]"
+                )
+            elif isinstance(exc, APIError):
+                console.print(
+                    "[dim]Next: run `scribe health` to check provider credentials or retry with "
+                    "`--method local`. Run `scribe doctor` or `scribe support-bundle` for "
+                    "diagnostics.[/dim]"
+                )
+            else:
+                console.print(
+                    "[dim]Next: run `scribe doctor` to check setup. "
+                    "Use `scribe support-bundle` when sharing diagnostics.[/dim]"
+                )
         else:
             console.print(Text(recovery_hint, style="dim"), soft_wrap=True)
     except TERMINAL_OUTPUT_ERRORS as terminal_error:

@@ -1689,7 +1689,10 @@ class VoiceTrayService:
                 "No usable audio captured. Speak a little longer and try again.",
             )
             return
-        # If a worker is somehow still busy, don't get stuck in "recording": reset.
+        # Transition to "transcribing" before spawning the worker so a concurrent
+        # CANCEL cannot observe stale "recording" state and skip cancellation.
+        self._set_state_if_running("transcribing", "Transcribing...")
+        # If a worker is somehow still busy, don't get stuck in "transcribing": reset.
         if not self._start_worker(self._transcribe_and_inject, pcm):
             self._return_to_idle()
             self._emit(
@@ -2295,6 +2298,9 @@ class VoiceTrayService:
                 # permanently break read-aloud. Fall back to the system voice once.
                 if backend != "kokoro":
                     raise
+                with self._state_lock:
+                    if self._tts_engine is speaker:
+                        self._tts_engine = None
                 self._close_speaker(speaker)
                 active_speaker = None
                 self._emit(

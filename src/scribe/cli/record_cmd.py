@@ -129,7 +129,7 @@ def _prepare_recording_audio(
     if chosen_method == "local":
         if skips_local_preconversion(transcriber):
             console.print()
-            console.print("[cyan]Transcribing locally (bounded raw PyAV front end)...[/cyan]")
+            console.print("[cyan]Transcribing locally...[/cyan]")
             return recording_path
 
         try:
@@ -142,7 +142,7 @@ def _prepare_recording_audio(
                 normalize=config.audio_frontend != "raw",
             )
             console.print()
-            console.print("[cyan]Transcribing with local NVIDIA GPU...[/cyan]")
+            console.print("[cyan]Transcribing locally...[/cyan]")
             return audio_file
         except ProcessError as exc:
             console.print(
@@ -311,7 +311,9 @@ def run_record_command(request: RecordCommandRequest, deps: RecordCommandDeps) -
             transcript_path, config.output_folder, session
         )
 
-        deps.write_structured_outputs(transcriber, transcript_path, config, None, session)
+        structured_outputs = (
+            deps.write_structured_outputs(transcriber, transcript_path, config, None, session) or []
+        )
         artifact_errors.extend(review_errors(session))
 
         try:
@@ -446,11 +448,13 @@ def run_record_command(request: RecordCommandRequest, deps: RecordCommandDeps) -
         console.print()
 
         def format_file_link(label: str, path: Path) -> str:
-            return f"  {label:<11} [link={file_uri(path)}]{path}[/link]"
+            return f"  {label:<11} [link={file_uri(path)}]{escape(str(path))}[/link]"
 
         console.print(format_file_link("Transcript:", transcript_path))
         if session.docx_file:
             console.print(format_file_link("Document:", session.docx_file))
+        for label, structured_path in structured_outputs:
+            console.print(format_file_link(f"{label}:", structured_path))
         if notes_path:
             console.print(format_file_link("Notes:", notes_path))
         console.print(format_file_link("Recording:", recording_path))

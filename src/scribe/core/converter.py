@@ -328,53 +328,61 @@ class Converter:
             progress_ctx = None
             task = None
 
+        process: subprocess.Popen[str] | None = None
         try:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                bufsize=1,
-                stdin=subprocess.DEVNULL,
-            )
+            with tempfile.TemporaryFile(
+                mode="w+t", encoding="utf-8", errors="replace"
+            ) as stderr_file:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr_file,
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                )
 
-            last_update = time.time()
+                last_update = time.time()
 
-            while process.poll() is None:
-                current_time = time.time()
-                elapsed = current_time - start_time
+                while process.poll() is None:
+                    current_time = time.time()
+                    elapsed = current_time - start_time
 
-                if elapsed > timeout_seconds:
+                    if elapsed > timeout_seconds:
+                        process.kill()
+                        with suppress(Exception):
+                            process.wait(timeout=5)
+                        raise ProcessError(
+                            f"Conversion timed out after {timeout_seconds}s",
+                            context={"timeout": timeout_seconds, "input_file": str(input_file)},
+                        )
+
+                    if current_time - last_update > 1.0:
+                        if duration and duration > 0:
+                            conversion_progress = min(1.0, elapsed / expected_total_time)
+                            progress_ratio = 0.50 + (conversion_progress * 0.50)
+                            overall_progress = progress_ratio * 100
+
+                            if progress_ctx is not None and task is not None:
+                                progress_ctx.update(task, completed=overall_progress)
+                            if progress_callback:
+                                progress_callback(progress_ratio)
+                        else:
+                            if progress_callback:
+                                progress_callback(0.75)
+
+                        last_update = current_time
+
+                    time.sleep(0.5)
+
+                try:
+                    _stdout, comm_stderr = process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
                     process.kill()
-                    raise ProcessError(
-                        f"Conversion timed out after {timeout_seconds}s",
-                        context={"timeout": timeout_seconds, "input_file": str(input_file)},
-                    )
+                    _stdout, comm_stderr = process.communicate()
+                    raise ProcessError("Process hung during final communication")
 
-                if current_time - last_update > 1.0:
-                    if duration and duration > 0:
-                        conversion_progress = min(1.0, elapsed / expected_total_time)
-                        progress_ratio = 0.50 + (conversion_progress * 0.50)
-                        overall_progress = progress_ratio * 100
-
-                        if progress_ctx is not None and task is not None:
-                            progress_ctx.update(task, completed=overall_progress)
-                        if progress_callback:
-                            progress_callback(progress_ratio)
-                    else:
-                        if progress_callback:
-                            progress_callback(0.75)
-
-                    last_update = current_time
-
-                time.sleep(0.5)
-
-            try:
-                _stdout, stderr = process.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                _stdout, stderr = process.communicate()
-                raise ProcessError("Process hung during final communication")
+                stderr_file.seek(0)
+                stderr = comm_stderr if comm_stderr else stderr_file.read()
 
             if progress_ctx is not None and task is not None:
                 progress_ctx.update(task, description="Converted to WAV", completed=100)
@@ -393,6 +401,11 @@ class Converter:
         except Exception as e:
             raise ProcessError(f"Conversion failed: {e}")
         finally:
+            if process is not None and process.poll() is None:
+                with suppress(Exception):
+                    process.kill()
+                with suppress(Exception):
+                    process.wait(timeout=5)
             _stop_progress_safely(progress_ctx)
 
     def convert_to_wav(
@@ -571,38 +584,47 @@ class Converter:
                 task = None
                 logger.warning("Conversion progress display disabled: %s", error)
 
+        process: subprocess.Popen[str] | None = None
         try:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                stdin=subprocess.DEVNULL,
-            )
+            with tempfile.TemporaryFile(
+                mode="w+t", encoding="utf-8", errors="replace"
+            ) as stderr_file:
+                process = subprocess.Popen(
+                    command,
+                    stdout=subprocess.DEVNULL,
+                    stderr=stderr_file,
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                )
 
-            while process.poll() is None:
-                elapsed = time.time() - start_time
+                while process.poll() is None:
+                    elapsed = time.time() - start_time
 
-                if elapsed > timeout_seconds:
+                    if elapsed > timeout_seconds:
+                        process.kill()
+                        with suppress(Exception):
+                            process.wait(timeout=5)
+                        raise ProcessError(
+                            f"{format_name} conversion timed out after {timeout_seconds}s",
+                            context={"timeout": timeout_seconds, "input_file": str(input_file)},
+                        )
+
+                    time.sleep(0.1)
+                    if progress is not None and task is not None:
+                        progress.update(task)
+
+                try:
+                    _stdout, comm_stderr = process.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
                     process.kill()
+                    _stdout, comm_stderr = process.communicate()
                     raise ProcessError(
-                        f"{format_name} conversion timed out after {timeout_seconds}s",
-                        context={"timeout": timeout_seconds, "input_file": str(input_file)},
+                        f"{format_name} process hung during final communication",
+                        context={"input_file": str(input_file)},
                     )
 
-                time.sleep(0.1)
-                if progress is not None and task is not None:
-                    progress.update(task)
-
-            try:
-                _stdout, stderr = process.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                _stdout, stderr = process.communicate()
-                raise ProcessError(
-                    f"{format_name} process hung during final communication",
-                    context={"input_file": str(input_file)},
-                )
+                stderr_file.seek(0)
+                stderr = comm_stderr if comm_stderr else stderr_file.read()
 
             if process.returncode != 0:
                 raise ProcessError(
@@ -613,6 +635,11 @@ class Converter:
                     },
                 )
         finally:
+            if process is not None and process.poll() is None:
+                with suppress(Exception):
+                    process.kill()
+                with suppress(Exception):
+                    process.wait(timeout=5)
             _stop_progress_safely(progress)
 
     def convert_to_mp3(
@@ -658,11 +685,21 @@ class Converter:
 
         logger.info(f"Converting {input_file.name} to MP3 ({bitrate}kbps)...")
 
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        staged_fd, staged_name = tempfile.mkstemp(
+            dir=output_file.parent,
+            prefix=f".{output_file.stem}.",
+            suffix=".tmp.mp3",
+        )
+        os.close(staged_fd)
+        staged_output = Path(staged_name)
+
         command = [
             str(self.ffmpeg_path),
             "-hide_banner",
             "-loglevel",
             "error",
+            "-nostdin",
             "-threads",
             "0",
             "-y",
@@ -679,17 +716,18 @@ class Converter:
             "libmp3lame",
             "-b:a",
             f"{bitrate}k",
-            str(output_file),
+            str(staged_output),
         ]
 
         duration = get_audio_duration(input_file)
         start_time = time.time()
 
         try:
-            self._execute_simple_conversion(command, input_file, output_file, duration, "MP3")
+            self._execute_simple_conversion(command, input_file, staged_output, duration, "MP3")
 
             elapsed = time.time() - start_time
-            verify_file_content(output_file, min_size=1024)
+            verify_file_content(staged_output, min_size=1024)
+            os.replace(staged_output, output_file)
 
             output_size_mb = output_file.stat().st_size / (1024 * 1024)
             logger.info(
@@ -700,8 +738,12 @@ class Converter:
             return output_file
 
         except ProcessError:
+            with suppress(OSError):
+                staged_output.unlink(missing_ok=True)
             raise
         except Exception as e:
+            with suppress(OSError):
+                staged_output.unlink(missing_ok=True)
             raise ProcessError(
                 f"MP3 conversion failed: {e}", context={"input": str(input_file), "error": str(e)}
             )
