@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -41,6 +42,19 @@ def _load_transcript(path: Path) -> dict[str, Any] | None:
     return data
 
 
+def _iter_transcript_documents(folder: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
+    """Yield (path, parsed_transcript) for structured transcripts under folder."""
+    for path in sorted(folder.rglob("*.json")):
+        # Each acoustic pass uses the transcript schema but is a review artifact.
+        if path.name in {"primary-acoustic.json", "secondary.json"} and re.search(
+            r"_review_[0-9a-f]{10}$", path.parent.name
+        ):
+            continue
+        data = _load_transcript(path)
+        if data is not None:
+            yield path, data
+
+
 def search_transcripts(
     folder: Path,
     text: str | None = None,
@@ -51,15 +65,7 @@ def search_transcripts(
     needle = text.casefold() if text else None
     speaker_needle = speaker.casefold() if speaker else None
     results: list[tuple[Path, float, str | None, str]] = []
-    for path in sorted(folder.rglob("*.json")):
-        # Each acoustic pass uses the transcript schema but is a review artifact.
-        if path.name in {"primary-acoustic.json", "secondary.json"} and re.search(
-            r"_review_[0-9a-f]{10}$", path.parent.name
-        ):
-            continue
-        data = _load_transcript(path)
-        if data is None:
-            continue
+    for path, data in _iter_transcript_documents(folder):
         segments = data.get("segments")
         if not isinstance(segments, list):
             continue
@@ -107,7 +113,7 @@ def run_query(
 
     results = search_transcripts(folder, text=text, speaker=speaker, limit=limit)
     if not results:
-        json_count = sum(1 for _ in folder.rglob("*.json"))
+        json_count = sum(1 for _ in _iter_transcript_documents(folder))
         if json_count == 0:
             console.print(
                 Text(

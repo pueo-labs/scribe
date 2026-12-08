@@ -393,3 +393,16 @@ def test_transcribe_cmd_duration_helper_and_cloud_key_guard() -> None:
         _require_explicit_cloud_key("openai", cfg, Console(file=buf, force_terminal=False))  # type: ignore[arg-type]
     assert exc.value.exit_code == 1
     assert "--method openai" in buf.getvalue()
+
+
+def test_query_ignores_session_summary_json_in_empty_count(tmp_path: Path) -> None:
+    from scribe.cli.query import run_query
+
+    (tmp_path / "meeting_session_summary.json").write_text(
+        '{"session_id": "abc", "outcome": "completed"}',
+        encoding="utf-8",
+    )
+    buf = io.StringIO()
+    count = run_query(Console(file=buf, force_terminal=False), tmp_path, text="hello")
+    assert count == 0
+    assert "No structured (.json) transcripts found" in buf.getvalue()
