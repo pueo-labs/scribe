@@ -6,7 +6,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from scribe.models.transcript import Transcript, TranscriptSegment
+from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from scribe.utils import transcript_writers as tw
 
 
@@ -105,3 +105,168 @@ def test_write_formats_writes_requested_and_skips_unknown(tmp_path):
     names = sorted(p.name for p in written)
     assert names == ["meeting.json", "meeting.vtt"]  # txt and bogus skipped
     assert all(p.exists() for p in written)
+
+
+def test_transcript_to_dict_and_write_json_words_metadata_and_formatting(tmp_path):
+    t = Transcript(
+        segments=[
+            TranscriptSegment(
+                0.1234,
+                1.5678,
+                "  Caf\u00e9 time  ",
+                speaker="SPEAKER_00",
+                confidence=0.92,
+                words=(
+                    TranscriptWord(
+                        0.1234, 0.7896, "Caf\u00e9", confidence=0.95, speaker="SPEAKER_00"
+                    ),
+                    TranscriptWord(0.8001, 1.5678, "time", confidence=0.88, speaker=None),
+                ),
+            )
+        ],
+        language="fr",
+        duration=1.57,
+        backend="mlx",
+        model="whisper-large-v3",
+        metadata={"source": "unit", "speaker_names": {"SPEAKER_00": {"name": "Alice"}}},
+    )
+    payload = tw.transcript_to_dict(t)
+    assert payload == {
+        "schema": tw.JSON_SCHEMA,
+        "language": "fr",
+        "duration": 1.57,
+        "backend": "mlx",
+        "model": "whisper-large-v3",
+        "speakers": ["SPEAKER_00"],
+        "metadata": {"source": "unit", "speaker_names": {"SPEAKER_00": {"name": "Alice"}}},
+        "segments": [
+            {
+                "start": 0.123,
+                "end": 1.568,
+                "text": "Caf\u00e9 time",
+                "speaker": "SPEAKER_00",
+                "confidence": 0.92,
+                "words": [
+                    {
+                        "start": 0.123,
+                        "end": 0.79,
+                        "text": "Caf\u00e9",
+                        "speaker": "SPEAKER_00",
+                        "confidence": 0.95,
+                    },
+                    {
+                        "start": 0.8,
+                        "end": 1.568,
+                        "text": "time",
+                        "speaker": None,
+                        "confidence": 0.88,
+                    },
+                ],
+            }
+        ],
+    }
+
+    out = tw.write_json(t, tmp_path / "unicode.json")
+    raw = out.read_text(encoding="utf-8")
+    assert raw.endswith("\n")
+    assert '\n  "schema":' in raw
+    assert "Caf\u00e9" in raw
+    assert "\\u00e9" not in raw
+
+
+def test_vtt_srt_and_markdown_skip_blanks_resolve_names_and_handle_unlabeled(tmp_path):
+    t = Transcript(
+        segments=[
+            TranscriptSegment(0.0, 0.5, "   ", speaker="SPEAKER_00"),
+            TranscriptSegment(0.5, 1.5, "  Hello  ", speaker="SPEAKER_00"),
+            TranscriptSegment(1.5, 2.5, "world", speaker="SPEAKER_00"),
+            TranscriptSegment(2.5, 3.0, "\t\n", speaker=None),
+            TranscriptSegment(3.0, 4.0, "Narrator line", speaker=None),
+        ],
+        language="en",
+        duration=4.0,
+        backend="faster-whisper",
+        model="small",
+        metadata={"speaker_names": {"SPEAKER_00": {"name": "Alice"}}},
+    )
+
+    vtt = tw.write_vtt(t, tmp_path / "t.vtt").read_text(encoding="utf-8")
+    assert vtt == (
+        "WEBVTT\n"
+        "\n"
+        "00:00:00.500 --> 00:00:01.500\n"
+        "<v Alice>Hello\n"
+        "\n"
+        "00:00:01.500 --> 00:00:02.500\n"
+        "<v Alice>world\n"
+        "\n"
+        "00:00:03.000 --> 00:00:04.000\n"
+        "Narrator line\n"
+    )
+
+    srt = tw.write_srt(t, tmp_path / "t.srt").read_text(encoding="utf-8")
+    assert srt == (
+        "1\n"
+        "00:00:00,500 --> 00:00:01,500\n"
+        "Alice: Hello\n"
+        "\n"
+        "2\n"
+        "00:00:01,500 --> 00:00:02,500\n"
+        "Alice: world\n"
+        "\n"
+        "3\n"
+        "00:00:03,000 --> 00:00:04,000\n"
+        "Narrator line\n"
+    )
+
+    md = tw.write_markdown(
+        t,
+        tmp_path / "t.md",
+        extra={"flag_t": True, "flag_f": False, "empty_val": None, "count": 3, "tags": ["a", "b"]},
+    ).read_text(encoding="utf-8")
+    assert md == (
+        "---\n"
+        'backend: "faster-whisper"\n'
+        'model: "small"\n'
+        'language: "en"\n'
+        "duration: 4.0\n"
+        'speakers: ["SPEAKER_00"]\n'
+        "flag_t: true\n"
+        "flag_f: false\n"
+        "empty_val: null\n"
+        "count: 3\n"
+        'tags: ["a", "b"]\n'
+        "---\n"
+        "\n"
+        "**Alice:** Hello world\n"
+        "\n"
+        "Narrator line\n"
+    )
+
+
+def test_yaml_scalar_types_validate_output_formats_and_case_insensitive_write(tmp_path):
+    assert tw._yaml_scalar(None) == "null"
+    assert tw._yaml_scalar(True) == "true"
+    assert tw._yaml_scalar(False) == "false"
+    assert tw._yaml_scalar(42) == "42"
+    assert tw._yaml_scalar(3.5) == "3.5"
+    assert tw._yaml_scalar("caf\u00e9") == '"caf\u00e9"'
+
+    assert tw.validate_output_formats(None) == []
+    assert tw.validate_output_formats(" , ") == []
+    assert tw.validate_output_formats(" JSON , vtt , json , TXT , md , srt ") == [
+        "json",
+        "vtt",
+        "txt",
+        "md",
+        "srt",
+    ]
+    with pytest.raises(
+        ValueError, match=r"Unknown format: foo, bar\. Choose from: json, vtt, srt, md"
+    ):
+        tw.validate_output_formats("foo, json, bar, foo")
+
+    txt = tmp_path / "clip.txt"
+    txt.write_text("hi", encoding="utf-8")
+    written = tw.write_formats(_sample(), txt, ["JSON", "SRT", "MD"])
+    assert [p.name for p in written] == ["clip.json", "clip.srt", "clip.md"]
