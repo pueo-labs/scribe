@@ -89,3 +89,89 @@ def test_speaker_turns_cover_all_segments_once(segs):
     t = Transcript(segments=segs)
     flat = [s for _, group in t.iter_speaker_turns() for s in group]
     assert flat == segs
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        (float("nan"), 1.0),
+        (0.0, float("nan")),
+        (float("inf"), float("inf")),
+        (0.0, float("inf")),
+    ],
+)
+def test_segment_rejects_non_finite_bounds(start: float, end: float):
+    with pytest.raises(ValueError, match="finite"):
+        TranscriptSegment(start=start, end=end, text="x")
+
+
+def test_within_duration_trims_and_drops_eof_padding():
+    w1 = TranscriptWord(0.5, 1.5, "hello")
+    w2 = TranscriptWord(1.5, 3.0, "world")
+    w3 = TranscriptWord(2.5, 3.5, "tail")
+    seg = TranscriptSegment(0.5, 3.5, "hello world tail", words=(w1, w2, w3))
+
+    # Segment starting at or past duration is dropped
+    assert seg.within_duration(0.5) is None
+    assert seg.within_duration(0.25) is None
+
+    # Unchanged segment within duration returns the exact same object
+    assert seg.within_duration(3.5) is seg
+    assert seg.within_duration(10.0) is seg
+
+    # Segment and words straddling duration are clamped; words at/past EOF are dropped
+    trimmed = seg.within_duration(2.5)
+    assert trimmed is not None
+    assert trimmed.start == 0.5
+    assert trimmed.end == 2.5
+    assert trimmed.words == (
+        TranscriptWord(0.5, 1.5, "hello"),
+        TranscriptWord(1.5, 2.5, "world"),
+    )
+
+    # Word end exceeding duration when segment end <= duration still trims word
+    word_overflow = TranscriptSegment(
+        0.0,
+        2.0,
+        "a b",
+        words=(TranscriptWord(0.0, 2.5, "a"),),
+    )
+    trimmed_word_only = word_overflow.within_duration(2.0)
+    assert trimmed_word_only is not None
+    assert trimmed_word_only.end == 2.0
+    assert trimmed_word_only.words == (TranscriptWord(0.0, 2.0, "a"),)
+
+    # Segment without words clamps end and preserves words=None
+    plain = TranscriptSegment(1.0, 4.0, "plain")
+    trimmed_plain = plain.within_duration(2.0)
+    assert trimmed_plain is not None
+    assert trimmed_plain.end == 2.0
+    assert trimmed_plain.words is None
+
+
+def test_speaker_name_has_speakers_and_empty_turns():
+    empty = Transcript(segments=[])
+    assert empty.has_speakers is False
+    assert list(empty.iter_speaker_turns()) == []
+    assert empty.speaker_name(None) is None
+    assert empty.speaker_name("SPEAKER_00") == "SPEAKER_00"
+
+    t = Transcript(
+        segments=[TranscriptSegment(0.0, 1.0, "hi", speaker=None)],
+        metadata={
+            "speaker_names": {
+                "SPEAKER_00": {"name": "Alice"},
+                "SPEAKER_01": {"name": ""},
+                "SPEAKER_02": "raw-string-not-dict",
+                "SPEAKER_03": {"name": 42},
+            }
+        },
+    )
+    assert t.has_speakers is False
+    assert t.speaker_name("SPEAKER_00") == "Alice"
+    assert t.speaker_name("SPEAKER_01") == "SPEAKER_01"
+    assert t.speaker_name("SPEAKER_02") == "SPEAKER_02"
+    assert t.speaker_name("SPEAKER_03") == "42"
+    assert t.speaker_name("SPEAKER_99") == "SPEAKER_99"
+    assert t.speaker_name(None) is None
+    assert t.speaker_name("") == ""
