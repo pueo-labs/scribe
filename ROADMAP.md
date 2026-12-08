@@ -458,8 +458,18 @@ On Linux x86-64, fresh processes from the 2.13.3 candidate
 entry point returned, none of Torch, TorchAudio, faster-whisper, CTranslate2,
 ONNX Runtime, sounddevice, pynput, pystray, OpenAI or obsws-python appeared in
 `sys.modules`. The isolated Python 3.12 tool had the tray extra installed.
-This measures imports on those paths. A clean install with the proposed lighter
-dependency set is a separate gate.
+On Windows 11 AMD64 (Python 3.14.7, `v2.15.1` commit `a50d9742562c4143eea0da5c364fb68ad61f2114`),
+fresh subprocess probes confirmed the same zero-heavy-import boundary across
+`--version`, `--help`, `version --json`, `vocab`, `query` (empty archive),
+`update --help`, `shortcut --help`, `clean --help`, `rec --help`, and
+`transcribe --help` (enforced by `tests/unit/test_cli_import_boundaries.py`),
+while `scribe info` loaded only `torch`, `faster_whisper`, and `ctranslate2`,
+and `scribe doctor` loaded `torch`, `faster_whisper`, `ctranslate2`, `openai`,
+and `yt_dlp`.
+This measures imports on those paths. Proposed 3.0.0 install profiles and
+fail-closed capability discovery are documented in
+[ADR-013](docs/adr/ADR-013-portable-core-install-profiles.md). A clean install
+with the proposed lighter dependency set remains a separate 3.0.0 gate.
 
 | Workflow | Existing runtime boundary | What a 3.x install profile must verify |
 |---|---|---|

@@ -1,5 +1,7 @@
 """Tests for the hardware-to-backend selection rule (core/backends/registry.py)."""
 
+from unittest.mock import patch
+
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -10,8 +12,13 @@ from scribe.core.backends import (
     VALID_BACKENDS,
     WHISPERCPP,
     HardwareInfo,
+    backend_availability,
+    build_backend,
     select_backend,
 )
+from scribe.core.backends.faster_whisper import FasterWhisperBackend
+from scribe.core.backends.mlx import MLXWhisperBackend
+from scribe.core.backends.whispercpp import WhisperCppBackend
 
 ALL_AVAILABLE = dict.fromkeys(VALID_BACKENDS, True)
 NONE_AVAILABLE = dict.fromkeys(VALID_BACKENDS, False)
@@ -87,3 +94,64 @@ def test_selection_is_total_and_deterministic(vendor, override, avail):
     norm = (override or "").strip().lower()
     if norm in VALID_BACKENDS and avail.get(norm, False):
         assert result == norm
+
+
+def test_override_normalization_and_default_keywords():
+    assert (
+        select_backend(_hw("nvidia"), override="  WHISPERCPP  ", available=ALL_AVAILABLE)
+        == WHISPERCPP
+    )
+    assert select_backend(_hw("apple"), override="  DEFAULT ", available=ALL_AVAILABLE) == MLX
+    assert select_backend(_hw("apple"), override="  AUTO ", available=ALL_AVAILABLE) == MLX
+    assert select_backend(_hw("nvidia"), override="  ", available=ALL_AVAILABLE) == FASTER_WHISPER
+
+
+def test_select_backend_uses_live_availability_and_handles_missing_keys():
+    with patch(
+        "scribe.core.backends.registry.backend_availability",
+        return_value={FASTER_WHISPER: True, MLX: False, WHISPERCPP: True, CPU: True},
+    ) as avail_probe:
+        assert select_backend(_hw("amd")) == WHISPERCPP
+    avail_probe.assert_called_once()
+
+    # Partial availability dict without all keys must default missing entries to False.
+    assert select_backend(_hw("nvidia"), override="mlx", available={}) == CPU
+    assert select_backend(_hw("apple"), available={WHISPERCPP: True}) == WHISPERCPP
+
+    # Unknown vendor falls through cleanly to CPU.
+    unknown_hw = HardwareInfo(vendor="unknown", memory_gb=0.0, accelerator_name=None)  # type: ignore[arg-type]
+    assert select_backend(unknown_hw, available=ALL_AVAILABLE) == CPU
+
+
+def test_backend_availability_maps_all_four_backends():
+    with (
+        patch.object(FasterWhisperBackend, "is_available", return_value=True),
+        patch.object(MLXWhisperBackend, "is_available", return_value=False),
+        patch.object(WhisperCppBackend, "is_available", return_value=True),
+    ):
+        assert backend_availability() == {
+            FASTER_WHISPER: True,
+            MLX: False,
+            WHISPERCPP: True,
+            CPU: True,
+        }
+
+    with (
+        patch.object(FasterWhisperBackend, "is_available", return_value=False),
+        patch.object(MLXWhisperBackend, "is_available", return_value=True),
+        patch.object(WhisperCppBackend, "is_available", return_value=False),
+    ):
+        assert backend_availability() == {
+            FASTER_WHISPER: False,
+            MLX: True,
+            WHISPERCPP: False,
+            CPU: False,
+        }
+
+
+def test_build_backend_returns_expected_adapter_instances():
+    assert isinstance(build_backend(MLX), MLXWhisperBackend)
+    assert isinstance(build_backend(WHISPERCPP), WhisperCppBackend)
+    assert isinstance(build_backend(FASTER_WHISPER), FasterWhisperBackend)
+    assert isinstance(build_backend(CPU), FasterWhisperBackend)
+    assert isinstance(build_backend("fallback"), FasterWhisperBackend)
