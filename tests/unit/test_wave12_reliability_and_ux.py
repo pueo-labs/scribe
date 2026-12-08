@@ -288,3 +288,54 @@ def test_query_empty_folder_and_limit_messages_are_actionable(tmp_path: Path) ->
     assert count == 0
     assert "No structured (.json) transcripts found" in buf.getvalue()
     assert "--folder" in buf.getvalue()
+
+
+def test_converter_mp3_failure_leaves_no_poisoned_output_cache(tmp_path: Path) -> None:
+    from scribe.core.converter import Converter
+    from scribe.exceptions import ProcessError
+
+    src = tmp_path / "meeting.wav"
+    src.write_bytes(b"RIFF-audio")
+    dst = tmp_path / "meeting.mp3"
+
+    conv = Converter.__new__(Converter)
+    conv.ffmpeg_path = Path("ffmpeg")
+    conv.output_path_factory = None
+    with (
+        patch.object(
+            conv,
+            "_execute_simple_conversion",
+            side_effect=ProcessError("ffmpeg failed"),
+        ),
+        pytest.raises(ProcessError, match="ffmpeg failed"),
+    ):
+        conv.convert_to_mp3(src, output_file=dst)
+
+    assert not dst.exists()
+    assert not list(tmp_path.glob("*.tmp.mp3"))
+
+
+def test_cli_errors_deduplicates_context_and_gives_targeted_hints(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import typer
+
+    from scribe.cli.errors import exit_on_cli_error
+    from scribe.exceptions import APIError, DownloadError, GPUError
+
+    with pytest.raises(typer.Exit):
+        exit_on_cli_error(
+            DownloadError("yt-dlp failed", context={"url": "https://example.com"}),
+            log_unexpected=False,
+        )
+    out = capsys.readouterr().out
+    assert out.count("https://example.com") == 1
+    assert "--cookies" in out
+
+    with pytest.raises(typer.Exit):
+        exit_on_cli_error(GPUError("out of VRAM"), log_unexpected=False)
+    assert "SCRIBE_LOCAL_BACKEND=cpu" in capsys.readouterr().out
+
+    with pytest.raises(typer.Exit):
+        exit_on_cli_error(APIError("unauthorized"), log_unexpected=False)
+    assert "scribe health" in capsys.readouterr().out
