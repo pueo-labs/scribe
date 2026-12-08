@@ -186,45 +186,32 @@ class VocalActivityDetector:
             return
 
         try:
+            import contextlib
             import os
-            import sys
             import warnings
 
             logger.info("Loading Silero VAD model...")
 
-            # Suppress all torch.hub output
-            old_stdout = sys.stdout
-            old_stderr = sys.stderr
+            with (
+                open(os.devnull, "w", encoding="utf-8") as devnull,
+                contextlib.redirect_stdout(devnull),
+                contextlib.redirect_stderr(devnull),
+                warnings.catch_warnings(),
+            ):
+                warnings.filterwarnings("ignore", category=UserWarning)
 
-            try:
-                # Redirect stdout/stderr to suppress cache messages
-                sys.stdout = open(os.devnull, "w")
-                sys.stderr = open(os.devnull, "w")
-
-                # Suppress warnings
-                with warnings.catch_warnings():
-                    warnings.filterwarnings("ignore", category=UserWarning)
-
-                    # Load only the reviewed immutable upstream revision. Updating
-                    # this SHA requires a source review because Torch Hub executes
-                    # repository Python code under the user's account.
-                    hub_load = cast(Any, torch.hub.load)
-                    self.model, self.utils = hub_load(
-                        repo_or_dir=(
-                            "snakers4/silero-vad:76e3dc408eb2a5c655c34e230d2d5459b4439daa"
-                        ),
-                        model="silero_vad",
-                        force_reload=False,
-                        onnx=False,
-                        trust_repo=True,
-                        verbose=False,
-                    )
-            finally:
-                # Restore stdout/stderr
-                sys.stdout.close()
-                sys.stderr.close()
-                sys.stdout = old_stdout
-                sys.stderr = old_stderr
+                # Load only the reviewed immutable upstream revision. Updating
+                # this SHA requires a source review because Torch Hub executes
+                # repository Python code under the user's account.
+                hub_load = cast(Any, torch.hub.load)
+                self.model, self.utils = hub_load(
+                    repo_or_dir=("snakers4/silero-vad:76e3dc408eb2a5c655c34e230d2d5459b4439daa"),
+                    model="silero_vad",
+                    force_reload=False,
+                    onnx=False,
+                    trust_repo=True,
+                    verbose=False,
+                )
 
             logger.info("Silero VAD model loaded")
 

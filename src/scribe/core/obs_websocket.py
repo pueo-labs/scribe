@@ -14,7 +14,21 @@ from scribe.core.obs_lifecycle import is_obs_auth_error
 from scribe.core.recording_policy import OBSActiveRecordingError, OBSAuthenticationError
 from scribe.exceptions import ProcessError
 
-OBS_SOCKET_ERRORS = (ConnectionError, OSError, TimeoutError)
+_socket_error_types: list[type[Exception]] = [ConnectionError, OSError, TimeoutError]
+try:
+    from websocket import WebSocketException as _WebSocketException
+
+    _socket_error_types.append(_WebSocketException)
+except ImportError:  # pragma: no cover
+    pass
+try:
+    from obsws_python.error import OBSSDKError as _OBSSDKError
+
+    _socket_error_types.append(_OBSSDKError)
+except ImportError:  # pragma: no cover
+    pass
+
+OBS_SOCKET_ERRORS: tuple[type[Exception], ...] = tuple(_socket_error_types)
 RECORDING_START_TIMEOUT_SECONDS = 15.0
 
 
@@ -436,10 +450,15 @@ def reconnect_obs_client(
                 new_client.get_record_status()
                 logger.info(f"Reconnected to OBS at ws://{host}:{port}")
                 return new_client
-            except OBS_SOCKET_ERRORS:
+            except Exception as exc:
                 if new_client is not None:
                     with suppress(Exception):
                         new_client.disconnect()
+                if is_obs_auth_error(exc):
+                    raise OBSAuthenticationError(
+                        f"OBS WebSocket authentication failed during reconnect: {exc}"
+                    ) from exc
+                logger.debug("OBS reconnect attempt failed at ws://%s:%s: %s", host, port, exc)
     return None
 
 

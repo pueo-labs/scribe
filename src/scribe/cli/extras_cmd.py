@@ -449,3 +449,8 @@ def run_vocab_command(name: str | None, *, console: Any) -> None:
             f"  [{ScribeTheme.TEXT_MUTED}]none; add .txt/.json files under "
             f"{vocabulary_dirs()[0]}/[/{ScribeTheme.TEXT_MUTED}]"
         )
+    else:
+        console.print(
+            f"[{ScribeTheme.TEXT_MUTED}]Custom glossaries folder: {vocabulary_dirs()[0]}/ "
+            f"(use with --vocab <name>)[/{ScribeTheme.TEXT_MUTED}]"
+        )

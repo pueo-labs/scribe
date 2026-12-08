@@ -885,10 +885,10 @@ def _silence_marker(
 ) -> str | None:
     """The "[NO AUDIO FOR ...]" marker for a 2+ minute silence before a segment."""
     for silence_start, silence_end in silence_periods or ():
-        if last_end < silence_start < next_start:
+        if last_end <= silence_start < next_start:
             silence_duration = silence_end - silence_start
             if silence_duration <= 120:
-                return None
+                continue
             span = f"{format_timestamp(silence_start)} to {format_timestamp(silence_end)}"
             silence_mins = silence_duration / 60
             if silence_mins > 60:

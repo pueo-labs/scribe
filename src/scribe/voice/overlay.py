@@ -44,6 +44,9 @@ def render_overlay(snapshot: Mapping[str, Any]) -> Panel:
     elif state == "error":
         banner = Text(" ERROR. Microphone is off. ", style="bold white on red")
         border = "red"
+    elif state == "offline":
+        banner = Text(" OFFLINE. Resident voice is not running. ", style="bold black on yellow")
+        border = "yellow"
     else:
         banner = Text(" microphone off ", style="bold white on green")
         border = "green"
@@ -115,22 +118,81 @@ def run_overlay(
             )
         return 0
 
+    from contextlib import nullcontext, suppress
+
     from rich.live import Live
 
-    key_reader = read_key or _read_key
-    with Live(frame(), console=console, screen=True, refresh_per_second=4) as live:
-        while True:
-            sleep(0.25)
-            key = key_reader()
-            if key == "q":
-                return 0
-            command = _LOCAL_KEYS.get(key or "")
-            if command is not None:
+    def _posix_cbreak() -> Any:
+        import sys
+
+        if sys.platform == "win32" or read_key is not None or not sys.stdin.isatty():
+            return nullcontext()
+        try:
+            import termios
+            import tty
+        except ImportError:
+            return nullcontext()
+
+        class _CbreakGuard:
+            def __init__(self) -> None:
+                self._fd: int | None = None
+                self._saved: list[Any] | None = None
+
+            def __enter__(self) -> None:
                 try:
-                    send_command(command)
-                except Exception as error:
-                    console.print(f"[red]Voice command failed:[/red] {error}")
-            live.update(frame())
+                    self._fd = sys.stdin.fileno()
+                    self._saved = termios.tcgetattr(self._fd)
+                    tty.setcbreak(self._fd)
+                except (OSError, ValueError, termios.error):
+                    self._fd = None
+                    self._saved = None
+
+            def __exit__(self, *_exc: object) -> None:
+                if self._fd is not None and self._saved is not None:
+                    with suppress(OSError, termios.error):
+                        termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
+
+        return _CbreakGuard()
+
+    key_reader = read_key or _read_key
+    last_command_error: str | None = None
+
+    def frame_with_error() -> Panel:
+        try:
+            snapshot: dict[str, Any] = dict(fetch_status())
+        except Exception as error:
+            snapshot = {
+                "state": "offline",
+                "status": f"Resident voice is not running ({error})",
+                "recording": False,
+                "transcript": "",
+                "error": str(error),
+            }
+        if last_command_error and not snapshot.get("error"):
+            snapshot["error"] = f"Voice command failed: {last_command_error}"
+        return render_overlay(snapshot)
+
+    try:
+        with (
+            _posix_cbreak(),
+            Live(frame_with_error(), console=console, screen=True, refresh_per_second=4) as live,
+        ):
+            while True:
+                sleep(0.25)
+                key = key_reader()
+                if key == "q":
+                    return 0
+                command = _LOCAL_KEYS.get(key or "")
+                if command is not None:
+                    try:
+                        send_command(command)
+                        last_command_error = None
+                    except Exception as error:
+                        last_command_error = str(error)
+                        console.print(f"[red]Voice command failed:[/red] {error}")
+                live.update(frame_with_error())
+    except KeyboardInterrupt:
+        return 0
 
 
 def _read_key() -> str | None:

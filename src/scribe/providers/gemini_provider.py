@@ -216,15 +216,13 @@ class GeminiProvider(AIProvider):
 
     def analyze_image(self, image_data: bytes, prompt: str, **kwargs: Any) -> str:
         """Analyze an image using Gemini vision."""
-        image = open_provider_image(image_data)
-
-        # Generate content with image and text
-        response = cast(Any, self.client.models).generate_content(
-            model=self.config.model,
-            contents=[image, prompt],
-        )
-
-        return str(response.text or "")
+        with open_provider_image(image_data) as image:
+            # Generate content with image and text
+            response = cast(Any, self.client.models).generate_content(
+                model=self.config.model,
+                contents=[image, prompt],
+            )
+            return str(response.text or "")
 
     def _size_to_aspect_ratio(self, size: str) -> str:
         """

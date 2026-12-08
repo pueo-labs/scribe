@@ -189,7 +189,7 @@ def wait_for_stop_with_input(
 
     has_tty = bool(sys.stdin and sys.stdin.isatty())
     inline_command = bool(has_tty and sys.platform == "win32")
-    live_status = bool(not has_tty or inline_command)
+    live_status = bool(has_tty and inline_command)
 
     if has_tty:
         console.print()
@@ -360,7 +360,7 @@ def wait_for_stop_cli(
     """Wait for stop in CLI fallback mode and stop via WebSocket only when available."""
     has_tty = bool(sys.stdin and sys.stdin.isatty())
     inline_command = bool(has_tty and sys.platform == "win32")
-    live_status = bool(not has_tty or inline_command)
+    live_status = bool(has_tty and inline_command)
 
     if has_tty:
         console.print()

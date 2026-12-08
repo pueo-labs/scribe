@@ -564,24 +564,15 @@ def check_disk_space(path: Path, required_gb: float = 1.0) -> bool:
         True if sufficient space available
     """
     try:
-        if is_windows():
-            import ctypes
-
-            free_bytes = ctypes.c_ulonglong(0)
-            windll = getattr(ctypes, "windll", None)
-            if windll is None:
-                return True
-            windll.kernel32.GetDiskFreeSpaceExW(str(path), None, None, ctypes.pointer(free_bytes))
-            free_gb = free_bytes.value / (1024**3)
-        else:
-            import os
-
-            statvfs = getattr(os, "statvfs", None)
-            if statvfs is None:
-                return True
-            stat = statvfs(str(path))
-            free_gb = (stat.f_bavail * stat.f_frsize) / (1024**3)
-
+        target = Path(path)
+        if target.is_file():
+            target = target.parent
+        while not target.exists() and target != target.parent:
+            target = target.parent
+        if not target.exists():
+            return True
+        usage = shutil.disk_usage(target)
+        free_gb = usage.free / (1024**3)
         return free_gb >= required_gb
     except Exception:
         # If we can't check, assume it's okay

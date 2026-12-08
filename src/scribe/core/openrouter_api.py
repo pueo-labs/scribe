@@ -524,6 +524,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
                         "OpenRouter did not report the prior chunk cost, so Scribe refused "
                         "to upload another chunk under the cloud spend guard",
                         context={
+                            "outcome": "partial",
                             "completed_chunks": index - 1,
                             "total_chunks": len(chunk_paths),
                             "partial_transcript": str(partial_path),
@@ -535,6 +536,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
                         "OpenRouter reported-cost limit reached; Scribe refused to upload "
                         "another chunk",
                         context={
+                            "outcome": "partial",
                             "completed_chunks": index - 1,
                             "total_chunks": len(chunk_paths),
                             "partial_transcript": str(partial_path),
@@ -563,6 +565,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
                     raise TranscriptionError(
                         "OpenRouter transcription stopped before all chunks completed",
                         context={
+                            **({"outcome": "partial"} if segments else {}),
                             "failed_chunk": index,
                             "total_chunks": len(chunk_paths),
                             "partial_transcript": str(partial_path) if segments else "none",

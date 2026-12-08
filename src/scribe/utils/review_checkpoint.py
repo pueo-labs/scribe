@@ -19,8 +19,8 @@ def verifier_populate_command(model: str) -> str:
     """Return the explicit cache-population command documented in docs/ACOUSTIC_REVIEW.md."""
     download_key = verifier_download_name(model)
     return (
-        "python -c 'from faster_whisper.utils import download_model; "
-        f'download_model("{download_key}")\''
+        'python -c "from faster_whisper.utils import download_model; '
+        f"download_model('{download_key}')\""
     )
 
 

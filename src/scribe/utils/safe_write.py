@@ -210,19 +210,24 @@ def atomic_write(
 
     temp_path = Path(temp_path_str)
     completed = False
+    fd_open = True
 
     try:
         # Write to temporary file
         if mode == "wb" or isinstance(content, bytes):
             # Binary mode
-            with os.fdopen(fd, "wb") as f:
+            binary_handle = os.fdopen(fd, "wb")
+            fd_open = False
+            with binary_handle as f_bin:
                 if isinstance(content, str):
                     content = content.encode(encoding or "utf-8")
-                f.write(content)
+                f_bin.write(content)
         else:
             # Text mode
-            with os.fdopen(fd, "w", encoding=encoding) as f:
-                f.write(content)
+            text_handle = os.fdopen(fd, "w", encoding=encoding)
+            fd_open = False
+            with text_handle as f_txt:
+                f_txt.write(content)
 
         # Replace in one filesystem operation. os.replace supports an existing
         # destination on Windows and POSIX, so the original remains intact if
@@ -233,11 +238,12 @@ def atomic_write(
         return path
 
     except OSError as e:
-        with suppress(OSError):
-            os.close(fd)
         logger.error(f"Failed to write file atomically: {path} - {e}")
         raise OSError(f"Failed to write file: {e}") from e
     finally:
+        if fd_open:
+            with suppress(OSError):
+                os.close(fd)
         if not completed:
             _cleanup_temp_file(temp_path)
 
@@ -290,6 +296,7 @@ def safe_write_context(
 
     temp_path = Path(temp_path_str)
     completed = False
+    fd_open = True
 
     try:
         # Open file handle
@@ -297,6 +304,7 @@ def safe_write_context(
             TextIO | BinaryIO,
             os.fdopen(fd, mode) if "b" in mode else os.fdopen(fd, mode, encoding=encoding),
         )
+        fd_open = False
 
         try:
             yield f
@@ -312,6 +320,9 @@ def safe_write_context(
         logger.error(f"Failed to write file atomically: {path} - {e}")
         raise
     finally:
+        if fd_open:
+            with suppress(OSError):
+                os.close(fd)
         if not completed:
             _cleanup_temp_file(temp_path)
 

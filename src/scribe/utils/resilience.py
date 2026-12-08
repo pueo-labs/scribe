@@ -112,11 +112,11 @@ def run_fallback_chain(
     on_error: Callable[[BaseException, int], None] | None = None,
 ) -> T:
     """Try strategies in order; raise the last error when all fail."""
-    last_error: BaseException | None = None
+    last_error: Exception | None = None
     for index, strategy in enumerate(strategies):
         try:
             return strategy()
-        except BaseException as exc:
+        except Exception as exc:
             last_error = exc
             if on_error is not None:
                 on_error(exc, index)

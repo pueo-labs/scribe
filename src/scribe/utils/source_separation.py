@@ -297,7 +297,6 @@ class VocalSeparator:
 
         try:
             import os
-            import sys
 
             import torch
             from demucs.apply import apply_model
@@ -313,32 +312,25 @@ class VocalSeparator:
             # Move to device
             wav = wav.to(self.device)
 
-            # Suppress Demucs progress bar spam
-            old_stdout = sys.stdout
-            old_stderr = sys.stderr
-            try:
-                # Redirect to devnull to suppress tqdm progress bars
-                sys.stdout = open(os.devnull, "w")
-                sys.stderr = open(os.devnull, "w")
+            # Suppress Demucs progress bar spam safely
+            import contextlib
 
-                # Apply separation (progress=False to disable tqdm)
-                with torch.no_grad():
-                    apply_model_fn = cast(Any, apply_model)
-                    sources = apply_model_fn(
-                        model,
-                        wav[None],  # Add batch dimension
-                        device=self.device,
-                        shifts=1,
-                        split=True,
-                        overlap=0.25,
-                        progress=False,  # Disable progress bar
-                    )[0]
-            finally:
-                # Restore stdout/stderr
-                sys.stdout.close()
-                sys.stderr.close()
-                sys.stdout = old_stdout
-                sys.stderr = old_stderr
+            with (
+                open(os.devnull, "w", encoding="utf-8") as devnull,
+                contextlib.redirect_stdout(devnull),
+                contextlib.redirect_stderr(devnull),
+                torch.no_grad(),
+            ):
+                apply_model_fn = cast(Any, apply_model)
+                sources = apply_model_fn(
+                    model,
+                    wav[None],  # Add batch dimension
+                    device=self.device,
+                    shifts=1,
+                    split=True,
+                    overlap=0.25,
+                    progress=False,  # Disable progress bar
+                )[0]
 
             # Extract vocals (index 3 in htdemucs: drums, bass, other, vocals)
             vocals = sources[3].cpu()

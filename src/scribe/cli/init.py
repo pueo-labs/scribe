@@ -410,8 +410,10 @@ def run_wizard(console: Console | None = None, *, force: bool = False) -> Path:
         checks = []
         if cfg.obs_password:
             checks.append("[green]+[/green] OBS password configured")
-        else:
+        elif configure_obs:
             checks.append("[yellow]![/yellow] OBS password not set")
+        else:
+            checks.append("[green]+[/green] Config valid (OBS not configured)")
         console.print("  " + "  ".join(checks))
     except Exception as e:
         console.print(f"[yellow]! Config validation issue: {e}[/yellow]")
@@ -437,11 +439,14 @@ def run_wizard(console: Console | None = None, *, force: bool = False) -> Path:
 
     console.print("\n[bold green]Setup complete![/bold green]")
     console.print("[dim]Next steps:[/dim]")
-    console.print("  [cyan]scribe doctor[/cyan]          - full system health check")
+    console.print("  [cyan]scribe doctor[/cyan]              - full system health check")
+    console.print(
+        "  [cyan]scribe meeting.mp4[/cyan]         - transcribe a local audio or video file"
+    )
     console.print(
         '  [cyan]scribe rec "Meeting Name"[/cyan]  - start a recording (or use the desktop shortcut)'
     )
-    console.print("  [cyan]scribe shortcut[/cyan]        - create Quick Record launcher")
+    console.print("  [cyan]scribe shortcut[/cyan]            - create Quick Record launcher")
     console.print("[dim]Re-run `scribe init` anytime to change these settings.[/dim]")
 
     # Extremely polished QOL: offer to create the launcher right now as part of setup
