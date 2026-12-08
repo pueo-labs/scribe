@@ -9,7 +9,7 @@ As an installed `uv` tool:
 
 ```bash
 uv tool install --force --torch-backend auto --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.2"
 scribe tray --setup
 scribe tray --check
 ```
@@ -168,7 +168,7 @@ Install the tray extra, then add only the marked user blocks:
 
 ```bash
 uv tool install --force --torch-backend auto --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.15.2"
 scribe voice check
 scribe voice omarchy-install
 ```

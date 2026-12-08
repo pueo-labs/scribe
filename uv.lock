@@ -8024,7 +8024,7 @@ wheels = [
 
 [[package]]
 name = "scribe"
-version = "2.15.1"
+version = "2.15.2"
 source = { editable = "." }
 dependencies = [
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },

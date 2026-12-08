@@ -141,4 +141,4 @@ an exact Scribe commit demonstrates:
 - Sanitized evidence without user paths, secrets, participant names, or company
   data.
 
-Version baseline: Scribe 2.15.1.
+Version baseline: Scribe 2.15.2.

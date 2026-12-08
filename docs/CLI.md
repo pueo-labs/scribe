@@ -243,7 +243,7 @@ scribe version
 scribe version --json
 scribe update --check
 scribe update
-scribe update --to v2.15.0
+scribe update --to v2.15.1
 scribe support-bundle
 ```
 

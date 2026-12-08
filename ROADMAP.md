@@ -6,7 +6,7 @@ roadmap records only unfinished work and the evidence required to ship it.
 
 ## Current position
 
-Version 2.15.1 is the current GitHub release. The source repository is public.
+Version 2.15.2 is the current GitHub release. The source repository is public.
 The supported package remains the versioned GitHub wheel and
 source distribution. Scribe is not published on PyPI, and no native executable is
 an official release artifact.
@@ -79,8 +79,9 @@ The detailed version-sync and release workflow is in
 | 2.14.1 | Released | Fix `scribe update` non-`uv tool` exit code, OpenAI partial chunk preservation and balanced chunk planning, Rust `f64` dBFS accumulation, Unicode combining-mark and edge-tolerant acoustic review, non-tautological music gate with major/minor key detection, and `stable_language` cleanup | 2.14.0 |
 | 2.15.0 | Released | Upgrade evaluation to `scribe.evaluation/v2` with CER, S/D/I, intervals, and `--compare`, unify audio front-end provenance and A/B mode, extract `recording_media.py` with fault-injection tests, ratchet coverage to 83 percent, and streamline README | 2.14.1 |
 | 2.15.1 | Released | Extract remaining CLI (`music`, `extras`, `record`, `transcribe`/`url`/`batch`) and OBS recorder (`obs_lifecycle`, `obs_websocket`, `obs_monitor`) boundaries, fix expected exit handling, Windows parallel archive race, and batch OpenAI size guard, ratchet combined coverage to 85 percent, refresh locked dependencies, and align documentation | 2.15.0 |
-| 2.15.2 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.1 |
-| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.2 evidence gate |
+| 2.15.2 | Released | Harden security boundaries (init prompts, PowerShell/desktop quoting, Ollama URLs/redirects, FFmpeg args/pipes, private logs/tokens, Rust audio bounds), fix core reliability/concurrency/DOCX/notes/voice bugs, polish CLI/voice UX and docs, add ADR-013, and expand mutation/fault coverage | 2.15.1 |
+| 2.15.3 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.2 |
+| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.3 evidence gate |
 | 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.16.0 behavior contract and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
 
@@ -208,7 +209,21 @@ the completed maintainability scope moves out of `2.17.0` into shipped `2.15.1`.
 Issue #80 tracks the outstanding candidate-specific live hardware and provider
 checks.
 
-## Next release: 2.15.2 operational proof
+The 2.15.2 security, reliability, UX, and documentation patch lands multi-round
+security hardening (init password prompt, PowerShell/desktop quoting, Ollama
+URL/redirect/local-only validation, FFmpeg filtergraph/subprocess hardening,
+private log/token/fallback permissions, and Rust audio-core header bounds),
+core reliability fixes (`atomic_write` FD ownership, FFmpeg pipe/staging, OBS
+WebSocket reconnects, OpenAI seek-on-retry and OpenRouter partial preservation,
+audio sample-rate/silence/DOCX/notes/validation/voice fixes), CLI and voice
+overlay UX polish, proposed ADR-013, mutation/fault test expansion (over 87.6
+percent combined coverage), and README/docs alignment. It does not claim
+completion of the clean-machine, real OBS, or desktop hardware records. The
+unchanged operational proof moves from `2.15.2` to `2.15.3`, and desktop
+validation stays `2.16.0`. Issue #80 tracks the outstanding candidate-specific
+live hardware and provider checks.
+
+## Next release: 2.15.3 operational proof
 
 ### Objective
 
