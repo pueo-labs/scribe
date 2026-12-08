@@ -20,7 +20,7 @@ Studio is needed only for `scribe rec`. Scribe is installed from GitHub and is
 not published on PyPI.
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.2
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.15.3
 uv tool update-shell
 
 scribe init
@@ -132,7 +132,7 @@ Full index: [docs/README.md](docs/README.md). Planned work and release history:
 
 ## Project status
 
-Version 2.15.2 is the current GitHub release. Linux compositor voice is
+Version 2.15.3 is the current GitHub release. Linux compositor voice is
 experimental; live desktop, OBS, and authorized provider records are tracked in
 [issue #80](https://github.com/pueo-labs/scribe/issues/80), and Python 3.15
 wheel readiness is tracked in

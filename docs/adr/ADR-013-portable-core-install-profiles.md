@@ -1,6 +1,6 @@
 # ADR-013: Portable Core Install Profiles and Capability Discovery for 3.0.0
 
-- Status: Proposed (gated on 2.15.2 operational proof and 2.16.0 desktop validation)
+- Status: Proposed (gated on 2.15.4 operational proof and 2.16.0 desktop validation)
 - Date: 2026-12-07
 - Deciders: Scribe maintainers
 - Related: [ADR-001](ADR-001-python-312-baseline.md), [ADR-006](ADR-006-hardware-adaptive-backends.md), [ADR-009](ADR-009-dependency-preference-policy.md), [ROADMAP.md](../../ROADMAP.md)
@@ -87,4 +87,4 @@ CI so future changes cannot accidentally regress startup imports.
   upgrading across the major version boundary.
 - **No 2.x contract change**: This ADR records the design and verified import
   boundaries only; `pyproject.toml` dependencies remain unchanged throughout the
-  2.x release line until `2.15.2` and `2.16.0` exit criteria are satisfied.
+  2.x release line until `2.15.4` and `2.16.0` exit criteria are satisfied.

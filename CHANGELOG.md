@@ -4,11 +4,48 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.2 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.3 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.3] - 2026-12-08
+
+This security, reliability, and CLI quality-of-life patch hardens downloader
+and Kokoro voice-model redirect handling, makes tracker and meme writes atomic
+with explicit UTF-8 encoding, adds fail-fast cloud API key checks across `url`
+and `batch`, aligns `scribe info` and `scribe health` key discovery with `.env`
+and `SCRIBE_*` variables, and fixes `scribe query` empty-result transcript
+counting. It does not claim completion of the clean-machine, real OBS, or
+desktop hardware records; operational proof moves from `2.15.3` to `2.15.4`.
+
+### Security
+
+- Closed rejected HTTP redirect responses before raising in
+  `URLDownloader._install_request_guard()` (`src/scribe/core/downloader.py`).
+- Replaced open redirect following in Kokoro voice-model downloads
+  (`src/scribe/voice/setup.py`) with a bounded HTTPS-only per-hop
+  `validate_public_url()` redirect loop (`follow_redirects=False`,
+  `trust_env=False`).
+
+### Fixed
+
+- Made `PerformanceTracker` (`src/scribe/utils/performance_tracker.py`) use
+  explicit UTF-8 reads and `atomic_write_json()`, made
+  `src/scribe/utils/meme_generator.py` replace output files atomically via
+  `os.replace()`, and passed explicit `encoding="utf-8"` on sysfs reads in
+  `src/scribe/core/backends/hardware.py`.
+- Added shared `_require_explicit_cloud_key()` fail-fast validation across
+  `transcribe`, `url`, and `batch` (`src/scribe/cli/transcribe_cmd.py`), enabled
+  language resolution hints in `batch`, formatted sub-minute durations as `Xs`,
+  and escaped dynamic filenames/titles in Rich panels.
+- Resolved `.env` and `SCRIBE_*` API keys for xAI, Gemini, and Anthropic in
+  `scribe info` and `scribe health` (`src/scribe/cli/system.py`) and widened
+  health error details from 30 characters to 120 characters.
+- Excluded `*_session_summary.json`, acoustic review artifacts, and other
+  non-transcript JSON files from `scribe query` empty-result transcript counts
+  (`src/scribe/cli/query.py`).
 
 ## [2.15.2] - 2026-12-08
 
