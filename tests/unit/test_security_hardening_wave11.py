@@ -180,4 +180,3 @@ def test_init_obs_password_prompt_never_echoes_default() -> None:
         show_default=False,
     ).make_prompt("SUPER_SECRET_OBS_VALUE")
     assert "SUPER_SECRET_OBS_VALUE" not in rendered.plain
-
