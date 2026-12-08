@@ -13,7 +13,7 @@ therefore describe Windows as the only live-validated resident-voice platform.
 
 ## Automated Evidence Available
 
-Automated evidence in the current Scribe 2.15.2 baseline (carried forward since 2.9.3):
+Automated evidence in the current Scribe 2.15.3 baseline (carried forward since 2.9.3):
 
 - `tray_platform_matrix` classifies Windows as `validated`, macOS/Linux as
   `experimental`, and other systems as `unsupported`.
