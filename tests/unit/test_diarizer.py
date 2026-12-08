@@ -7,11 +7,13 @@ behavior, which is the platform-independent surface that matters for correctness
 """
 
 from pathlib import Path
+from unittest.mock import patch
 
 from hypothesis import given
 from hypothesis import strategies as st
 
 from scribe.core.diarizer import (
+    DiarizationResult,
     LocalDiarizer,
     SpeakerTurn,
     assign_speakers,
@@ -125,9 +127,52 @@ def test_apply_is_noop_when_pipeline_yields_nothing(tmp_path: Path):
 def test_apply_labels_when_pipeline_returns_turns(tmp_path: Path):
     transcript = _transcript((0.0, 1.0, "hi"), (1.0, 2.0, "you"))
     diarizer = LocalDiarizer("fake-token")
-    diarizer._run_pipeline = lambda _p: [  # type: ignore[method-assign]
-        SpeakerTurn(0.0, 1.0, "SPEAKER_00"),
-        SpeakerTurn(1.0, 2.0, "SPEAKER_01"),
-    ]
-    result = diarizer.apply(tmp_path / "a.wav", transcript)
+    seen_paths: list[Path] = []
+
+    def _fake_run(path: Path) -> list[SpeakerTurn]:
+        seen_paths.append(path)
+        return [
+            SpeakerTurn(0.0, 1.0, "SPEAKER_00"),
+            SpeakerTurn(1.0, 2.0, "SPEAKER_01"),
+        ]
+
+    diarizer._run_pipeline = _fake_run  # type: ignore[method-assign]
+    audio_path = tmp_path / "a.wav"
+    result = diarizer.apply(audio_path, transcript)
+    assert seen_paths == [audio_path]
     assert [s.speaker for s in result.segments] == ["SPEAKER_00", "SPEAKER_01"]
+
+
+def test_local_diarizer_init_and_run_pipeline_delegate_to_pyannote(tmp_path: Path):
+    synthetic_value = "hf-tok"
+    with patch(
+        "scribe.core.diarization.pyannote.resolve_torch_device",
+        side_effect=lambda dev: dev or "cpu",
+    ) as resolve_device:
+        diarizer = LocalDiarizer(synthetic_value, device="cuda")
+        default_diarizer = LocalDiarizer("hf-tok-default")
+
+    assert resolve_device.call_args_list == [((("cuda"),), {}), (((None),), {})]
+    assert diarizer.hf_token == synthetic_value
+    assert diarizer.device == "cuda"
+    assert diarizer.pipeline_name == LocalDiarizer.PIPELINE
+    assert default_diarizer.device == "cpu"
+    assert default_diarizer.pipeline_name == "pyannote/speaker-diarization-3.1"
+
+    audio_path = tmp_path / "clip.wav"
+    expected_turns = [SpeakerTurn(0.5, 2.5, "SPEAKER_00")]
+    with patch.object(
+        LocalDiarizer,
+        "diarize",
+        return_value=DiarizationResult(
+            turns=expected_turns,
+            backend="pyannote",
+            model=LocalDiarizer.PIPELINE,
+            speaker_count=1,
+        ),
+    ) as diarize_mock:
+        turns = diarizer._run_pipeline(audio_path)
+
+    diarize_mock.assert_called_once_with(audio_path)
+    assert turns == expected_turns
+    assert turns is not expected_turns
