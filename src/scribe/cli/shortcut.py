@@ -467,6 +467,23 @@ exec scribe rec "$@"
     return wrapper
 
 
+def _desktop_exec_arg(value: str) -> str:
+    """Quote one freedesktop Exec argument without relying on shell syntax."""
+    if "\0" in value:
+        raise ValueError("desktop startup arguments cannot contain NUL bytes")
+    escaped = (
+        value.replace("%", "%%")
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
 def _install_linux(target: str, args: list[str], desktop: bool) -> list[Path]:
     icon = _linux_icon_path()
     icon.parent.mkdir(parents=True, exist_ok=True)
@@ -480,8 +497,6 @@ def _install_linux(target: str, args: list[str], desktop: bool) -> list[Path]:
     entry = _linux_desktop_entry(str(wrapper), [], icon)  # wrapper takes no extra target args
     # But to support name arg via .desktop edit, we can adjust; for now bare wrapper is fine
     # Simpler: keep using bare if possible, but since we generated wrapper, point to it.
-    from scribe.voice.startup import _desktop_exec_arg
-
     entry = (
         "[Desktop Entry]\n"
         "Type=Application\n"
