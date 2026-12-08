@@ -18,13 +18,14 @@ Everything here degrades gracefully: if the Ollama server is unreachable, model
 discovery returns an empty list and selection falls back to a sensible default.
 """
 
-import json
+import ipaddress
 import logging
 import os
 import platform
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -74,12 +75,54 @@ class OllamaModel:
         return not any(token in lowered for token in _SPECIALIZED_TOKENS)
 
 
+def _is_loopback_host(hostname: str) -> bool:
+    host = hostname.strip().lower().rstrip(".")
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _local_only_enabled() -> bool:
+    raw = os.getenv("SCRIBE_LOCAL_ONLY", "").strip().lower()
+    return raw in {"1", "true", "yes", "on"}
+
+
+def validate_ollama_base_url(base_url: str | None, *, require_loopback: bool | None = None) -> str:
+    """Validate and normalize an Ollama server root URL.
+
+    Allows only ``http``/``https`` URLs without embedded credentials. When
+    ``require_loopback`` is True (or ``SCRIBE_LOCAL_ONLY`` is enabled), rejects
+    non-loopback hosts so local-only runs cannot send transcripts over the LAN
+    or internet.
+    """
+    raw = (base_url or DEFAULT_OLLAMA_BASE_URL).strip()
+    if not raw:
+        raw = DEFAULT_OLLAMA_BASE_URL
+    parsed = urlsplit(raw)
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"}:
+        raise ValueError(f"Unsupported Ollama URL scheme '{parsed.scheme}'; use http or https")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Ollama base URL must not contain embedded credentials")
+    if not parsed.hostname:
+        raise ValueError("Ollama base URL must include a hostname")
+    must_be_loopback = _local_only_enabled() if require_loopback is None else require_loopback
+    if must_be_loopback and not _is_loopback_host(parsed.hostname):
+        raise ValueError(
+            f"Refusing non-loopback Ollama host '{parsed.hostname}' while local-only mode is active"
+        )
+    normalized = raw.rstrip("/")
+    if normalized.endswith("/v1"):
+        normalized = normalized[: -len("/v1")]
+    return normalized
+
+
 def _tags_url(base_url: str | None) -> str:
     """Derive the native ``/api/tags`` URL from an OpenAI-compatible base URL."""
-    base = (base_url or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
-    # Callers may pass the OpenAI-compatible ".../v1" base; tags lives at the root.
-    if base.endswith("/v1"):
-        base = base[: -len("/v1")]
+    base = validate_ollama_base_url(base_url)
     return f"{base}/api/tags"
 
 
@@ -89,16 +132,23 @@ def list_installed_models(base_url: str | None = None, timeout: float = 5.0) -> 
 
     Returns an empty list if the server is unreachable or returns no models.
     """
-    url = _tags_url(base_url)
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310 - localhost only
-            payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
-        logger.debug("Could not list Ollama models from %s: %s", url, exc)
+        url = _tags_url(base_url)
+        with httpx.Client(follow_redirects=False, trust_env=False, timeout=timeout) as client:
+            response = client.get(url)
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
+        logger.debug("Could not list Ollama models from %s: %s", base_url, exc)
+        return []
+
+    if not isinstance(payload, dict):
         return []
 
     models: list[OllamaModel] = []
     for entry in payload.get("models", []):
+        if not isinstance(entry, dict):
+            continue
         name = entry.get("name") or entry.get("model")
         size_bytes = entry.get("size")
         if not name or not isinstance(size_bytes, int | float):

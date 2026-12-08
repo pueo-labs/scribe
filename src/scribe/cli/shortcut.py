@@ -155,25 +155,38 @@ def _create_windows_lnk(
     can monkeypatch it without invoking PowerShell.
     """
 
-    def ps(value: str) -> str:
-        return "'" + value.replace("'", "''") + "'"
-
+    # Pass all shortcut values through environment variables so no path or
+    # description is ever interpolated into PowerShell syntax (Windows
+    # PowerShell treats Unicode smart quotes such as U+2019 as string
+    # terminators, making quote-escaping brittle).
     script = (
         "$ws = New-Object -ComObject WScript.Shell; "
-        f"$s = $ws.CreateShortcut({ps(str(lnk_path))}); "
-        f"$s.TargetPath = {ps(target)}; "
-        f"$s.Arguments = {ps(arguments)}; "
-        f"$s.WorkingDirectory = {ps(str(workdir))}; "
-        f"$s.IconLocation = {ps(str(icon) + ',0')}; "
-        f"$s.WindowStyle = {int(window_style)}; "
-        f"$s.Description = {ps(description)}; "
+        "$s = $ws.CreateShortcut($env:SCRIBE_LNK_PATH); "
+        "$s.TargetPath = $env:SCRIBE_LNK_TARGET; "
+        "$s.Arguments = $env:SCRIBE_LNK_ARGS; "
+        "$s.WorkingDirectory = $env:SCRIBE_LNK_WORKDIR; "
+        "$s.IconLocation = $env:SCRIBE_LNK_ICON; "
+        "$s.WindowStyle = [int]$env:SCRIBE_LNK_WINDOW_STYLE; "
+        "$s.Description = $env:SCRIBE_LNK_DESCRIPTION; "
         "$s.Save()"
     )
+    env = {
+        **os.environ,
+        "SCRIBE_LNK_PATH": str(lnk_path),
+        "SCRIBE_LNK_TARGET": target,
+        "SCRIBE_LNK_ARGS": arguments,
+        "SCRIBE_LNK_WORKDIR": str(workdir),
+        "SCRIBE_LNK_ICON": f"{icon},0",
+        "SCRIBE_LNK_WINDOW_STYLE": str(int(window_style)),
+        "SCRIBE_LNK_DESCRIPTION": description,
+    }
     subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
         check=True,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=env,
         timeout=30,
     )
 
@@ -454,6 +467,23 @@ exec scribe rec "$@"
     return wrapper
 
 
+def _desktop_exec_arg(value: str) -> str:
+    """Quote one freedesktop Exec argument without relying on shell syntax."""
+    if "\0" in value:
+        raise ValueError("desktop startup arguments cannot contain NUL bytes")
+    escaped = (
+        value.replace("%", "%%")
+        .replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("`", "\\`")
+        .replace("$", "\\$")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
 def _install_linux(target: str, args: list[str], desktop: bool) -> list[Path]:
     icon = _linux_icon_path()
     icon.parent.mkdir(parents=True, exist_ok=True)
@@ -472,7 +502,7 @@ def _install_linux(target: str, args: list[str], desktop: bool) -> list[Path]:
         "Type=Application\n"
         f"Name={LAUNCHER_NAME}\n"
         "Comment=Start a Scribe recording (auto-transcribes when you stop)\n"
-        f"Exec={shlex.quote(str(wrapper))}\n"
+        f"Exec={_desktop_exec_arg(str(wrapper))}\n"
         "Terminal=true\n"
         f"Icon={icon}\n"
         "Categories=AudioVideo;Utility;\n"

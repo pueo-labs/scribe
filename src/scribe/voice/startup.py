@@ -19,7 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scribe.cli.shortcut import resolve_scribe_command
+from scribe.cli.shortcut import _desktop_exec_arg, resolve_scribe_command
 from scribe.utils.platform import is_linux, is_macos, is_windows
 from scribe.utils.safe_write import atomic_write
 
@@ -128,23 +128,6 @@ def _linux_autostart_path() -> Path:
     from scribe.paths import config_home
 
     return config_home() / "autostart" / LINUX_AUTOSTART_ID
-
-
-def _desktop_exec_arg(value: str) -> str:
-    """Quote one freedesktop Exec argument without relying on shell syntax."""
-    if "\0" in value:
-        raise ValueError("desktop startup arguments cannot contain NUL bytes")
-    escaped = (
-        value.replace("%", "%%")
-        .replace("\\", "\\\\")
-        .replace('"', '\\"')
-        .replace("`", "\\`")
-        .replace("$", "\\$")
-        .replace("\n", "\\n")
-        .replace("\r", "\\r")
-        .replace("\t", "\\t")
-    )
-    return f'"{escaped}"'
 
 
 def _install_linux() -> Path:  # pragma: no cover - file I/O

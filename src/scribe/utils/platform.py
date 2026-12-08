@@ -462,19 +462,30 @@ def open_file_with_default_app(file_path: Path) -> bool:
         True if successful, False otherwise
     """
     try:
+        resolved = Path(file_path).resolve()
         if is_windows():
             startfile = getattr(os, "startfile", None)
             if startfile is None:
                 return False
-            startfile(str(file_path))
+            startfile(str(resolved))
         elif is_macos():
             import subprocess
 
-            subprocess.run(["open", str(file_path)], check=True)
+            subprocess.run(
+                ["open", "--", str(resolved)],
+                check=True,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+            )
         else:  # Linux
             import subprocess
 
-            subprocess.run(["xdg-open", str(file_path)], check=True)
+            subprocess.run(
+                ["xdg-open", "--", str(resolved)],
+                check=True,
+                stdin=subprocess.DEVNULL,
+                timeout=15,
+            )
         return True
     except Exception:
         return False

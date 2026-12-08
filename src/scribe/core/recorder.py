@@ -7,10 +7,9 @@ live monitoring, and media finalization to typed core modules.
 """
 
 import logging
-import os  # noqa: F401  # Preserved for monkeypatches targeting scribe.core.recorder.os.path
+import os  # Preserved for monkeypatches targeting scribe.core.recorder.os.path
 import socket
 import subprocess
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -139,6 +138,9 @@ from scribe.core.recording_media import (
     normalized_media_path as _normalized_media_path_impl,
 )
 from scribe.core.recording_media import (
+    private_obs_fallback_dir,
+)
+from scribe.core.recording_media import (
     recording_media_snapshot as _recording_media_snapshot_impl,
 )
 from scribe.core.recording_media import (
@@ -236,9 +238,12 @@ class OBSRecorder:
             self._ensure_dir_writable(self.output_folder)
         except (ProcessError, OSError) as exc:
             logger.warning(f"Cannot use configured output folder: {exc}")
-            fallback = Path(tempfile.gettempdir()) / "obs_recordings"
+            fallback = private_obs_fallback_dir()
             logger.warning(f"Falling back to: {fallback}")
             self.output_folder = self._ensure_dir_writable(fallback)
+            if os.name == "posix":
+                with suppress(OSError):
+                    os.chmod(self.output_folder, 0o700)
 
         stop_event, restore_sigint = self._start_stop_listener()
 

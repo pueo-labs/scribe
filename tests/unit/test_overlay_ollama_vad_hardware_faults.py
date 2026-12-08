@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -146,13 +145,17 @@ def test_ollama_models_discovery_memory_and_selection_faults(
         ]
     }
     fake_resp = MagicMock()
-    fake_resp.__enter__.return_value.read.return_value = json.dumps(payload).encode("utf-8")
-    with patch("urllib.request.urlopen", return_value=fake_resp):
+    fake_resp.json.return_value = payload
+    fake_client = MagicMock()
+    fake_client.__enter__.return_value.get.return_value = fake_resp
+    with patch("scribe.utils.ollama_models.httpx.Client", return_value=fake_client):
         models = list_installed_models("http://127.0.0.1:11434/v1")
     assert [m.name for m in models] == ["large:14b", "small:1b"]
 
     # Network error returns empty list gracefully
-    with patch("urllib.request.urlopen", side_effect=OSError("refused")):
+    failing_client = MagicMock()
+    failing_client.__enter__.return_value.get.side_effect = OSError("refused")
+    with patch("scribe.utils.ollama_models.httpx.Client", return_value=failing_client):
         assert list_installed_models() == []
 
     # Memory budget: NVIDIA vs Apple Silicon vs fallback 0.0

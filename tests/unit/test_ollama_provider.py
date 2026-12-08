@@ -141,10 +141,20 @@ class TestPostChatErrors:
     def test_connection_error_wrapped(self, monkeypatch):
         import scribe.providers.ollama_provider as mod
 
-        def boom(*args, **kwargs):
-            raise ConnectionError("refused")
+        class _BrokenClient:
+            def __init__(self, **_kwargs):
+                pass
 
-        monkeypatch.setattr(mod.urllib.request, "urlopen", boom)
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def post(self, *_args, **_kwargs):
+                raise ConnectionError("refused")
+
+        monkeypatch.setattr(mod.httpx, "Client", _BrokenClient)
         provider = _make_provider()
         with pytest.raises(RuntimeError, match="Is the Ollama server running"):
             provider.chat_completion([{"role": "user", "content": "hi"}])

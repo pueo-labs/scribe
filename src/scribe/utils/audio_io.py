@@ -38,6 +38,8 @@ def _read_pcm_wav(path: Path) -> tuple[AudioArray, int] | None:
             raw = wf.readframes(wf.getnframes())
     except (wave.Error, EOFError, OSError):
         return None
+    if channels <= 0 or rate <= 0:
+        return None
     if width == 1:
         samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
     elif width in _PCM_DTYPE:
@@ -49,10 +51,10 @@ def _read_pcm_wav(path: Path) -> tuple[AudioArray, int] | None:
     return samples[:usable].reshape(-1, channels).T.copy(), rate
 
 
-def _probe_channels(path: Path) -> int | None:
+def _probe_stream_info(path: Path) -> tuple[int | None, int | None]:
     ffprobe = get_ffprobe_path()
     if ffprobe is None:
-        return None
+        return None, None
     try:
         result = subprocess.run(  # noqa: S603 - trusted local ffprobe binary
             [
@@ -62,20 +64,33 @@ def _probe_channels(path: Path) -> int | None:
                 "-select_streams",
                 "a:0",
                 "-show_entries",
-                "stream=channels",
+                "stream=channels,sample_rate",
                 "-of",
                 "json",
-                str(path),
+                "--",
+                str(path.resolve()),
             ],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=30,
             check=False,
         )
         streams = json.loads(result.stdout or "{}").get("streams") or []
-        return int(streams[0]["channels"]) if streams else None
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
-        return None
+        if not streams:
+            return None, None
+        first = streams[0]
+        raw_ch = first.get("channels")
+        raw_sr = first.get("sample_rate")
+        probed_ch = int(raw_ch) if raw_ch is not None and int(raw_ch) > 0 else None
+        probed_sr = int(raw_sr) if raw_sr is not None and int(raw_sr) > 0 else None
+        return probed_ch, probed_sr
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+        return None, None
+
+
+def _probe_channels(path: Path) -> int | None:
+    return _probe_stream_info(path)[0]
 
 
 def _decode_with_ffmpeg(
@@ -84,18 +99,27 @@ def _decode_with_ffmpeg(
     ffmpeg = get_ffmpeg_path()
     if ffmpeg is None:
         raise RuntimeError("FFmpeg is required to decode this audio file but was not found")
-    out_channels = channels or _probe_channels(path) or 1
-    out_rate = sample_rate or 16000
-    if sample_rate is None:
-        # Preserve the native rate when the caller did not ask for one.
+    probed_ch, probed_sr = _probe_stream_info(path)
+    out_channels = channels or probed_ch or 1
+    force_resample_rate: int | None = sample_rate
+    if sample_rate is not None:
+        out_rate = sample_rate
+    elif probed_sr is not None:
+        out_rate = probed_sr
+    else:
         native = _read_pcm_wav(path)
         if native is not None:
             out_rate = native[1]
+        else:
+            out_rate = 16000
+            force_resample_rate = 16000
     command = [
         str(ffmpeg),
         "-v",
         "error",
         "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
         "-i",
         str(path),
         "-f",
@@ -105,10 +129,16 @@ def _decode_with_ffmpeg(
         "-ac",
         str(out_channels),
     ]
-    if sample_rate is not None:
-        command += ["-ar", str(sample_rate)]
+    if force_resample_rate is not None:
+        command += ["-ar", str(force_resample_rate)]
     command.append("-")
-    result = subprocess.run(command, capture_output=True, check=False)  # noqa: S603
+    result = subprocess.run(  # noqa: S603
+        command,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=300,
+        check=False,
+    )
     if result.returncode != 0:
         message = result.stderr.decode("utf-8", errors="replace").strip()[:300]
         raise RuntimeError(f"FFmpeg could not decode {path.name}: {message}")

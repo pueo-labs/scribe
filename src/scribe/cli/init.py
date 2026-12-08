@@ -338,10 +338,17 @@ def run_wizard(console: Console | None = None, *, force: bool = False) -> Path:
         except ValueError:
             console.print("[yellow]Invalid OBS port; using 4455.[/yellow]")
             obs_port = 4455
+        existing_obs_password = obs_defaults["password"]
+        password_prompt = (
+            "  OBS WebSocket password (Enter to keep existing)"
+            if existing_obs_password
+            else "  OBS WebSocket password (blank if auth is disabled)"
+        )
         obs_password = Prompt.ask(
-            "  OBS WebSocket password (blank if auth is disabled)",
-            default=obs_defaults["password"],
+            password_prompt,
+            default=existing_obs_password,
             password=True,
+            show_default=False,
             console=console,
         )
 
