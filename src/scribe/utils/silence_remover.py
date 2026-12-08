@@ -5,11 +5,39 @@ Useful for recordings left running overnight or with long pauses.
 """
 
 import logging
+import math
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+_SILENCE_THRESHOLD_RE = re.compile(r"^-?\d+(?:\.\d+)?(?:dB)?$", re.IGNORECASE)
+_TIMESTAMP_RE = re.compile(r"^(?:\d+:)?(?:\d+:)?\d+(?:\.\d+)?$")
+_FFMPEG_CLEAN_TIMEOUT_SECONDS = 3600
+
+
+def _validate_silence_threshold(value: str) -> str:
+    cleaned = str(value).strip()
+    if not _SILENCE_THRESHOLD_RE.fullmatch(cleaned):
+        raise ValueError(
+            f"Invalid silence_threshold '{value}'; expected numeric value like '-50dB' or '0.01'"
+        )
+    return cleaned
+
+
+def _validate_silence_duration(value: float) -> float:
+    if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"silence_duration must be a positive finite number, got {value!r}")
+    return float(value)
+
+
+def _validate_timestamp(value: str, *, field_name: str) -> str:
+    cleaned = str(value).strip()
+    if not _TIMESTAMP_RE.fullmatch(cleaned):
+        raise ValueError(f"Invalid {field_name} '{value}'; expected HH:MM:SS, MM:SS, or seconds")
+    return cleaned
 
 
 def _ffmpeg() -> str:
@@ -58,29 +86,35 @@ def remove_silence(
     if not input_path.exists():
         raise FileNotFoundError(f"Input file not found: {input_path}")
 
+    threshold = _validate_silence_threshold(silence_threshold)
+    duration = _validate_silence_duration(silence_duration)
+
     # Default output path
     if output_path is None:
         output_path = input_path.parent / f"{input_path.stem}_cleaned{input_path.suffix}"
 
     logger.info(f"Removing silence from: {input_path.name}")
-    logger.info(f"Threshold: {silence_threshold}, Min duration: {silence_duration}s")
+    logger.info(f"Threshold: {threshold}, Min duration: {duration}s")
 
     # Use silenceremove filter
     # This reduces silent sections to near-silence, making transcription much faster
     filter_complex = (
         f"silenceremove="
         f"start_periods=1:"
-        f"start_threshold={silence_threshold}:"
-        f"start_duration={silence_duration}:"
+        f"start_threshold={threshold}:"
+        f"start_duration={duration}:"
         f"stop_periods=-1:"
-        f"stop_threshold={silence_threshold}:"
-        f"stop_duration={silence_duration}:"
+        f"stop_threshold={threshold}:"
+        f"stop_duration={duration}:"
         f"detection=peak"
     )
 
     # Build FFmpeg command
     cmd = [
         _ffmpeg(),
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
         "-i",
         str(input_path),
         "-af",
@@ -98,7 +132,14 @@ def remove_silence(
     try:
         logger.info("Running FFmpeg silence removal...")
         logger.info("Note: This reduces silent sections for faster transcription")
-        subprocess.run(cmd, capture_output=True, text=True, check=True)
+        subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=_FFMPEG_CLEAN_TIMEOUT_SECONDS,
+        )
 
         logger.info(f"Silence removed successfully: {output_path}")
         return output_path
@@ -132,15 +173,21 @@ def analyze_silence(
     if not input_path.exists():
         raise FileNotFoundError(f"Input file not found: {input_path}")
 
+    threshold = _validate_silence_threshold(silence_threshold)
+    duration = _validate_silence_duration(silence_duration)
+
     logger.info(f"Analyzing silence in: {input_path.name}")
 
     # Use silencedetect filter to analyze
     cmd = [
         _ffmpeg(),
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
         "-i",
         str(input_path),
         "-af",
-        f"silencedetect=noise={silence_threshold}:d={silence_duration}",
+        f"silencedetect=noise={threshold}:d={duration}",
         "-f",
         "null",
         "-",
@@ -149,9 +196,11 @@ def analyze_silence(
     try:
         result = subprocess.run(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,  # Don't raise on non-zero exit (expected for analysis)
+            timeout=_FFMPEG_CLEAN_TIMEOUT_SECONDS,
         )
 
         # Parse silence periods from stderr
@@ -222,23 +271,29 @@ def trim_file(
     if not end_time:
         raise ValueError("end_time is required")
 
+    safe_start = _validate_timestamp(start_time, field_name="start_time")
+    safe_end = _validate_timestamp(end_time, field_name="end_time")
+
     # Default output path
     if output_path is None:
         output_path = input_path.parent / f"{input_path.stem}_trimmed{input_path.suffix}"
 
     logger.info(f"Trimming file: {input_path.name}")
-    logger.info(f"Time range: {start_time} to {end_time}")
+    logger.info(f"Time range: {safe_start} to {safe_end}")
 
     # Build FFmpeg command
     # Using -t for duration or -to for end time
     cmd = [
         _ffmpeg(),
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
         "-i",
         str(input_path),
         "-ss",
-        start_time,  # Start time
+        safe_start,  # Start time
         "-to",
-        end_time,  # End time
+        safe_end,  # End time
         "-c",
         "copy",  # Copy without re-encoding (fast!)
         "-y",  # Overwrite output file
@@ -247,7 +302,14 @@ def trim_file(
 
     try:
         logger.info("Running FFmpeg trim...")
-        subprocess.run(cmd, capture_output=True, text=True, check=True)
+        subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=_FFMPEG_CLEAN_TIMEOUT_SECONDS,
+        )
 
         logger.info(f"File trimmed successfully: {output_path}")
         return output_path

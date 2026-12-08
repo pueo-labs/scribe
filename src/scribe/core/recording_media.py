@@ -11,7 +11,6 @@ import logging
 import os
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -25,10 +24,16 @@ from scribe.core.recording_policy import (
     recording_media_candidate_dirs,
 )
 from scribe.exceptions import ProcessError
+from scribe.paths import state_dir
 from scribe.utils.platform import get_ffmpeg_path
 
 _SUBPROCESS_PROBE_ERRORS = (OSError, subprocess.SubprocessError)
 _RECORDING_MEDIA_SUFFIXES = frozenset({".mp4", ".mkv"})
+
+
+def private_obs_fallback_dir() -> Path:
+    """Return a user-private fallback directory for OBS recordings (never shared /tmp)."""
+    return state_dir() / "obs_recordings"
 
 
 def normalized_media_path(path: str | Path) -> str:
@@ -68,6 +73,8 @@ def newest_media_since(dir_path: str, since_ts: float) -> tuple[str | None, str 
             continue
 
         full_path = os.path.join(dir_path, name)
+        if os.path.islink(full_path):
+            continue
         try:
             # Use mtime: getctime on Linux is inode change time, not creation time.
             mtime = os.path.getmtime(full_path)
@@ -92,7 +99,7 @@ def recording_media_snapshot(
     snapshot: set[str] = set()
     for directory in recording_media_candidate_dirs(
         primary_dir,
-        temp_obs_dir=temp_obs_dir or (Path(tempfile.gettempdir()) / "obs_recordings"),
+        temp_obs_dir=temp_obs_dir or private_obs_fallback_dir(),
     ):
         try:
             entries = tuple(directory.iterdir())
@@ -119,7 +126,7 @@ def confirm_recording_file_progress(
     """Confirm that a fresh, non-excluded OBS media file exists and strictly grows."""
     candidate_dirs = recording_media_candidate_dirs(
         primary_dir,
-        temp_obs_dir=Path(tempfile.gettempdir()) / "obs_recordings",
+        temp_obs_dir=private_obs_fallback_dir(),
     )
     excluded = exclude or set()
     sizes: dict[str, int] = {}
@@ -163,7 +170,7 @@ def discover_recorded_media(
     logger: logging.Logger | None = None,
 ) -> tuple[str, str]:
     """Search adaptive candidate folders for media written after ``start_ts``."""
-    temp_obs = Path(tempfile.gettempdir()) / "obs_recordings"
+    temp_obs = private_obs_fallback_dir()
     candidate_dirs = recording_media_candidate_dirs(primary_dir, temp_obs_dir=temp_obs)
     searched = ", ".join(str(path) for path in candidate_dirs)
     excluded = exclude or set()

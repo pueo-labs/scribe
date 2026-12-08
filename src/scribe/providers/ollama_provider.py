@@ -19,14 +19,14 @@ Cross-platform (stdlib ``urllib`` only) and free: every response is tagged
 ``cost_usd=0.0`` / ``cost_source="local"``.
 """
 
-import json
 import logging
 import os
-import urllib.error
-import urllib.request
 from typing import Any
 
+import httpx
+
 from scribe.providers.base import AIProvider, ProviderConfig
+from scribe.utils.ollama_models import validate_ollama_base_url
 
 logger = logging.getLogger(__name__)
 
@@ -93,46 +93,51 @@ class OllamaProvider(AIProvider):
     def __init__(self, config: ProviderConfig) -> None:
         super().__init__(config)
         self.base_url = self._normalize_base_url(config.base_url)
-        self.max_ctx = int(os.getenv("SCRIBE_OLLAMA_MAX_CTX", str(_DEFAULT_MAX_CTX)))
+        raw_max_ctx = (os.getenv("SCRIBE_OLLAMA_MAX_CTX") or "").strip()
+        self.max_ctx = int(raw_max_ctx) if raw_max_ctx else _DEFAULT_MAX_CTX
         # 0 / unset -> auto-size; a positive value pins the context window.
-        self.ctx_override = int(os.getenv("SCRIBE_OLLAMA_NUM_CTX", "0"))
+        raw_num_ctx = (os.getenv("SCRIBE_OLLAMA_NUM_CTX") or "").strip()
+        self.ctx_override = int(raw_num_ctx) if raw_num_ctx else 0
         # Optional: pin GPU layers (e.g. 999 to force all layers on GPU).
-        raw_num_gpu = os.getenv("SCRIBE_OLLAMA_NUM_GPU")
+        raw_num_gpu = (os.getenv("SCRIBE_OLLAMA_NUM_GPU") or "").strip()
         self.num_gpu = int(raw_num_gpu) if raw_num_gpu else None
         self.keep_alive = os.getenv("SCRIBE_OLLAMA_KEEP_ALIVE", "5m")
 
     @staticmethod
     def _normalize_base_url(base_url: str | None) -> str:
-        """Return the server root, tolerating a .../v1 or trailing-slash URL."""
-        base = (base_url or DEFAULT_OLLAMA_BASE_URL).rstrip("/")
-        if base.endswith("/v1"):
-            base = base[: -len("/v1")]
-        return base
+        """Validate and return the server root, tolerating a .../v1 or trailing-slash URL."""
+        return validate_ollama_base_url(base_url)
 
     def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         """POST to /api/chat and return the parsed JSON response."""
-        url = f"{self.base_url}/api/chat"
-        data = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(  # noqa: S310 - localhost Ollama server
-            url, data=data, headers={"Content-Type": "application/json"}, method="POST"
-        )
+        base_url = validate_ollama_base_url(self.base_url)
+        url = f"{base_url}/api/chat"
         try:
-            with urllib.request.urlopen(  # noqa: S310 - localhost Ollama server
-                request, timeout=self.config.timeout
-            ) as response:
-                body = response.read().decode("utf-8")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace") if hasattr(exc, "read") else ""
+            with httpx.Client(
+                follow_redirects=False,
+                trust_env=False,
+                timeout=self.config.timeout,
+            ) as client:
+                response = client.post(url, json=payload)
+                if 300 <= response.status_code < 400:
+                    raise RuntimeError(
+                        f"Ollama request redirected (HTTP {response.status_code}); "
+                        "redirects are blocked for security"
+                    )
+                response.raise_for_status()
+                parsed = response.json()
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text if exc.response is not None else ""
+            code = exc.response.status_code if exc.response is not None else 0
             raise RuntimeError(
-                f"Ollama request failed (model '{self.config.model}', HTTP {exc.code}): {detail}"
+                f"Ollama request failed (model '{self.config.model}', HTTP {code}): {detail}"
             ) from exc
-        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
+        except (httpx.HTTPError, TimeoutError, ConnectionError, OSError) as exc:
             raise RuntimeError(
                 f"Ollama request failed (model '{self.config.model}'). Is the Ollama server "
-                f"running at {self.base_url}? Original error: {exc}"
+                f"running at {base_url}? Original error: {exc}"
             ) from exc
 
-        parsed = json.loads(body)
         if not isinstance(parsed, dict):
             raise RuntimeError(f"Unexpected Ollama response for model '{self.config.model}'")
         return parsed

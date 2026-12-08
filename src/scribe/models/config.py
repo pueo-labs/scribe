@@ -458,11 +458,12 @@ class ScribeConfig(BaseSettings):
         except Exception as e:
             raise ValidationError(f"Cannot create directory: {v}", context={"error": str(e)})
 
-        # Test write permissions
-        test_file = v / ".write_test"
+        # Test write permissions with an unpredictable temporary file
+        import tempfile
+
         try:
-            test_file.touch()
-            test_file.unlink()
+            with tempfile.TemporaryFile(dir=v, prefix=".scribe-write-"):
+                pass
         except Exception as e:
             raise ValidationError(f"Directory not writable: {v}", context={"error": str(e)})
 

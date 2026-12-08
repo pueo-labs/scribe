@@ -345,9 +345,7 @@ def write_token(path: Path, token: str) -> None:
     from scribe.paths import validate_runtime_file
 
     validate_runtime_file(path)
-    import sys
-
-    if sys.platform == "linux":
+    if os.name == "posix":
         descriptor = os.open(
             path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600
         )

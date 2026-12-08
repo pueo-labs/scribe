@@ -358,7 +358,19 @@ def _configure_resident_logging(console: Console) -> Path | None:
             if filename is not None and Path(str(filename)).resolve() == resolved:
                 return log_path
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
+        if os.name == "posix":
+            with suppress(OSError):
+                os.chmod(log_path.parent, 0o700)
+
+        class _PrivateRotatingFileHandler(RotatingFileHandler):
+            def _open(self) -> Any:
+                if os.name != "posix":
+                    return super()._open()
+                flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(self.baseFilename, flags, 0o600)
+                return os.fdopen(fd, self.mode, encoding=self.encoding)
+
+        handler = _PrivateRotatingFileHandler(
             log_path,
             maxBytes=1_000_000,
             backupCount=3,
@@ -497,6 +509,7 @@ def _native_tray_environment() -> dict[str, str]:
     sensitive_markers = (
         "API_KEY",
         "ACCESS_TOKEN",
+        "TOKEN",
         "PRIVATE_KEY",
         "PASSWORD",
         "CREDENTIAL",

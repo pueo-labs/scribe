@@ -38,6 +38,16 @@ impl DbfsAccumulator {
     }
 }
 
+const MAX_SAMPLE_RATE_HZ: usize = 768_000;
+const MAX_CHUNKS: u32 = 1_000_000;
+
+fn validate_sample_rate(sample_rate: usize) -> Result<usize, &'static str> {
+    if sample_rate == 0 || sample_rate > MAX_SAMPLE_RATE_HZ {
+        return Err("sample_rate must be between 1 and 768000 Hz");
+    }
+    Ok(sample_rate)
+}
+
 fn bounded_chunk_endpoints(
     candidate_points_ms: &[u32],
     duration_ms: u32,
@@ -62,6 +72,9 @@ fn bounded_chunk_endpoints(
     candidates.dedup();
 
     let total_chunks = duration_ms.div_ceil(cap_ms);
+    if total_chunks > MAX_CHUNKS {
+        return Err("chunk count exceeds safety limit");
+    }
     let mut endpoints = Vec::with_capacity(total_chunks as usize);
     let mut chunk_start_ms: u64 = 0;
     let duration = u64::from(duration_ms);
@@ -147,7 +160,8 @@ fn get_split_timestamps(
         .as_ref()
         .and_then(|params| params.audio())
         .ok_or_else(|| PyRuntimeError::new_err("Audio codec parameters are missing"))?;
-    let sample_rate = audio_params.sample_rate.unwrap_or(16_000) as usize;
+    let sample_rate = validate_sample_rate(audio_params.sample_rate.unwrap_or(16_000) as usize)
+        .map_err(PyValueError::new_err)?;
 
     let dec_opts: AudioDecoderOptions = Default::default();
     let mut decoder = symphonia::default::get_codecs()
@@ -156,8 +170,8 @@ fn get_split_timestamps(
 
     let mut samples = Vec::<f32>::new();
 
-    // We will process audio in ~10ms windows
-    let window_size_samples = sample_rate / 100;
+    // We will process audio in ~10ms windows (clamped to at least 1 sample for low rates).
+    let window_size_samples = (sample_rate / 100).max(1);
     let mut current_window = Vec::with_capacity(window_size_samples);
 
     let mut current_ms: f64 = 0.0;
@@ -242,6 +256,12 @@ fn get_split_timestamps(
                 current_window.clear();
             }
         }
+    }
+
+    if !current_ms.is_finite() || current_ms < 0.0 || current_ms > f64::from(u32::MAX) {
+        return Err(PyValueError::new_err(
+            "decoded audio duration is outside supported range",
+        ));
     }
 
     bounded_chunk_endpoints(&silence_points, current_ms as u32, max_duration_ms)
@@ -349,7 +369,16 @@ fn scribe_audio_core(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DbfsAccumulator, bounded_chunk_endpoints};
+    use super::{DbfsAccumulator, bounded_chunk_endpoints, validate_sample_rate};
+
+    #[test]
+    fn validates_sample_rate_and_caps_total_chunks() {
+        assert!(validate_sample_rate(0).is_err());
+        assert!(validate_sample_rate(1_000_000).is_err());
+        assert_eq!(validate_sample_rate(16_000), Ok(16_000));
+        assert_eq!(validate_sample_rate(768_000), Ok(768_000));
+        assert!(bounded_chunk_endpoints(&[], u32::MAX, 2).is_err());
+    }
 
     #[test]
     fn balances_chunks_without_silence() {

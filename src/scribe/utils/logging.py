@@ -243,7 +243,9 @@ module handles both with appropriate detail levels.
 """
 
 import logging
+import os
 import sys
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -310,15 +312,22 @@ def setup_logging(
     Returns:
         Configured logger instance
     """
-    # Create log directory
+    # Create log directory (owner-only on POSIX)
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        with suppress(OSError):
+            os.chmod(log_dir, 0o700)
 
-    # Generate log filename
+    # Generate log filename with sanitized/bounded session stem so long or
+    # path-like media names never escape log_dir or exceed NAME_MAX.
+    import re
     from datetime import datetime
 
+    safe_session = re.sub(r"[^A-Za-z0-9._-]+", "_", str(session_name)).strip("._-")
+    safe_session = (safe_session[:80] or "session").rstrip("._-") or "session"
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_file = log_dir / f"scribe_{session_name}_{timestamp}.log"
+    log_file = log_dir / f"scribe_{safe_session}_{timestamp}.log"
 
     # Get root logger
     logger = logging.getLogger("scribe")
@@ -331,8 +340,16 @@ def setup_logging(
         logger.removeHandler(handler)
         handler.close()
 
-    # File handler with detailed format
-    file_handler = logging.FileHandler(log_file, encoding="utf-8")
+    # File handler with owner-only permissions on POSIX (0o600 + O_NOFOLLOW)
+    class _PrivateFileHandler(logging.FileHandler):
+        def _open(self) -> Any:
+            if os.name != "posix":
+                return super()._open()
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(self.baseFilename, flags, 0o600)
+            return os.fdopen(fd, self.mode, encoding=self.encoding)
+
+    file_handler: logging.FileHandler = _PrivateFileHandler(log_file, encoding="utf-8")
     file_handler.setLevel(file_level)
     file_formatter = logging.Formatter(
         "%(asctime)s - %(name)s - %(levelname)s - %(funcName)s:%(lineno)d - %(message)s",

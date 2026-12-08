@@ -1,8 +1,5 @@
 """Unit tests for Ollama model discovery and VRAM-aware selection."""
 
-import json
-from io import BytesIO
-
 from scribe.utils import ollama_models
 from scribe.utils.ollama_models import (
     DEFAULT_OLLAMA_MODEL,
@@ -13,17 +10,36 @@ from scribe.utils.ollama_models import (
 )
 
 
-class _FakeCtx:
-    """Minimal context manager standing in for urlopen's response."""
+class _FakeResponse:
+    """Minimal HTTP response standing in for httpx.Response."""
 
-    def __init__(self, body: BytesIO):
-        self._body = body
+    def __init__(self, payload: dict | None):
+        self._payload = payload
 
-    def __enter__(self) -> BytesIO:
-        return self._body
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict | None:
+        return self._payload
+
+
+class _FakeClient:
+    """Minimal context manager standing in for httpx.Client."""
+
+    def __init__(self, payload: dict | None, raise_exc: Exception | None = None):
+        self._payload = payload
+        self._raise_exc = raise_exc
+
+    def __enter__(self) -> "_FakeClient":
+        return self
 
     def __exit__(self, *args: object) -> bool:
         return False
+
+    def get(self, url: str) -> _FakeResponse:
+        if self._raise_exc is not None:
+            raise self._raise_exc
+        return _FakeResponse(self._payload)
 
 
 class TestOllamaModel:
@@ -96,12 +112,11 @@ class TestSelectOllamaModel:
 
 class TestListInstalledModels:
     def _patch_urlopen(self, monkeypatch, payload: dict | None, raise_exc: Exception | None = None):
-        def fake_urlopen(url, timeout=5.0):
-            if raise_exc is not None:
-                raise raise_exc
-            return _FakeCtx(BytesIO(json.dumps(payload).encode("utf-8")))
-
-        monkeypatch.setattr(ollama_models.urllib.request, "urlopen", fake_urlopen)
+        monkeypatch.setattr(
+            ollama_models.httpx,
+            "Client",
+            lambda **_kwargs: _FakeClient(payload, raise_exc),
+        )
 
     def test_parses_and_sorts_by_size_desc(self, monkeypatch):
         payload = {
