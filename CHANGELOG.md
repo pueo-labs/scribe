@@ -4,11 +4,105 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.1 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.2 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.2] - 2026-12-08
+
+This security, reliability, UX, and documentation release hardens CLI/subprocess,
+Ollama URL, private log/token, and Rust audio-header boundaries, fixes
+concurrency, FFmpeg pipe/staging, OBS WebSocket reconnect, cloud retry/partial,
+and DOCX/notes/validation bugs, refines CLI and voice overlay ergonomics, adds
+ADR-013 for 3.0.0 portable-core install profiles, lifts combined coverage above
+87.6 percent, and aligns README and linked guides with the live codebase. It
+does not claim completion of the clean-machine, real OBS, or desktop hardware
+records; operational proof moves from `2.15.2` to `2.15.3`.
+
+### Security
+
+- Prevented `scribe init` from echoing existing OBS WebSocket passwords in
+  cleartext by passing `show_default=False` to Rich password prompts.
+- Eliminated PowerShell string interpolation in Windows `.lnk` creation
+  (`src/scribe/cli/shortcut.py`) by passing shortcut properties via child
+  environment variables (`$env:SCRIBE_LNK_*`), closing Unicode smart-quote
+  breakout vectors, and switched Linux `.desktop` `Exec=` quoting to
+  freedesktop double-quote escaping.
+- Added `validate_ollama_base_url()` in `src/scribe/utils/ollama_models.py`
+  (shared by `OllamaProvider`) blocking non-HTTP(S) schemes (`file://`),
+  embedded credentials, HTTP redirects, and non-loopback hosts when
+  `SCRIBE_LOCAL_ONLY` is active, and migrated Ollama HTTP calls to
+  `httpx.Client(follow_redirects=False, trust_env=False)`.
+- Validated `silence_threshold`, `silence_duration`, and trim timestamps in
+  `src/scribe/utils/silence_remover.py` to block FFmpeg filtergraph injection;
+  added `-nostdin`, `-protocol_whitelist file,pipe`, `stdin=DEVNULL`, and
+  bounded timeouts to local FFmpeg/ffprobe invocations; added `--` and resolved
+  paths to `open`, `xdg-open`, and `ffprobe`.
+- Restricted log directories (`0o700`), session/resident log files (`0o600` +
+  `O_NOFOLLOW`), and POSIX voice control tokens (all POSIX hosts, not Linux
+  only); sanitized and bounded log session stems; scrubbed `*TOKEN*` env vars
+  from native tray child processes; replaced predictable `.write_test` probes
+  with `tempfile.TemporaryFile`; moved OBS fallback recording storage from
+  `/tmp/obs_recordings` to user-private `state_dir() / "obs_recordings"` and
+  skipped symlinks in media discovery.
+- Validated `1 <= sample_rate <= 768_000`, clamped `window_size_samples >= 1`,
+  checked finite duration bounds, and capped chunk counts in
+  `crates/scribe-audio-core/src/lib.rs` to prevent OOM aborts on crafted audio
+  headers.
+
+### Fixed
+
+- Fixed multithreaded FD double-close and leak paths in `atomic_write()` and
+  `safe_write_context()` (`src/scribe/utils/safe_write.py`).
+- Fixed FFmpeg pipe deadlocks and orphan subprocess leaks in `Converter`, and
+  staged `convert_to_mp3()` via temporary `.tmp.mp3` + atomic `os.replace()` so
+  failed conversions never poison cached MP3 reuse.
+- Included `WebSocketException` and `OBSSDKError` in `OBS_SOCKET_ERRORS`,
+  disconnected failed reconnect clients, removed re-entrant `console.print()`
+  from the OBS `SIGINT` handler, unlinked failed MKV-to-MP4 remux outputs, and
+  guarded against `SameFileError` when finalizing in-place media.
+- Rewound `audio_file.seek(0)` before OpenAI server-chunking fallback retries,
+  guarded non-finite `dBFS`, sample-width normalization, zero-variance stereo
+  correlation, and `response.duration is None`, and added `"outcome": "partial"`
+  to OpenRouter partial-chunk errors so local fallback does not overwrite
+  partial cloud transcripts.
+- Probed native sample rates via `ffprobe` in `audio_io._decode_with_ffmpeg()`,
+  guarded `channels <= 0` in `_read_pcm_wav()`, clamped float64 cancellation
+  before `np.sqrt` in `detect_silence_periods()`, fixed `_silence_marker()`
+  continuing past 60-120s gaps and detecting leading `0.0` silence, and clamped
+  inverted Whisper word timestamps in `review_engine._owned_segment()`.
+- Replaced unsafe `sys.stdout`/`sys.stderr` reassignment with
+  `contextlib.redirect_stdout`/`redirect_stderr` in `vad.py` and
+  `source_separation.py`, fixed Windows `check_disk_space()` via
+  `shutil.disk_usage()` on nearest existing ancestor, fixed DOCX converter ASCII
+  separator duplication / unreachable `[NO AUDIO` branch / `title` support,
+  preserved valid escaped quotes in `NotesGenerator._repair_json_lenient()`,
+  hardened `validation.py` (`NaN`/`inf`/`bool` and post-truncation trailing
+  dots), synchronized `GPUResourceManager.__init__`, stopped
+  `run_fallback_chain()` from swallowing `KeyboardInterrupt`/`SystemExit`,
+  hardened Anthropic text-block extraction and Gemini image cleanup, recovered
+  from stale Unix voice control sockets, cleared `_tts_engine` before Kokoro
+  fallback, eliminated a `CANCEL` state race in `VoiceTrayService`, and
+  re-downloaded truncated Kokoro assets below size floors.
+
+### Changed
+
+- Preserved active acoustic review step descriptions across
+  `UnifiedProgress.refresh()`, updated `verifier_populate_command()` to
+  cross-shell double quotes, added POSIX `termios` cbreak mode and explicit
+  `OFFLINE` banner to `voice/overlay.py`, skipped the first-run wizard on `-V`,
+  `doctor`, and `info`, wired `--banner` to `show_banner()`, respected
+  `SCRIBE_COLOR=never` in root help, deduplicated CLI `ScribeError` context with
+  targeted recovery hints, removed misleading hardware/front-end jargon and
+  listed structured outputs in `scribe record`, and added actionable folder and
+  hint lines in `scribe batch`, `scribe query`, `scribe vocab`, and `scribe init`.
+- Added proposed `docs/adr/ADR-013-portable-core-install-profiles.md` with
+  Linux and Windows CLI import inventories, expanded import-boundary, mutation,
+  and fault-injection tests (lifting combined coverage from 86.16 percent to
+  87.65 percent and pure-core killed mutants from 527 to 690), and polished
+  `README.md` and 15 linked docs under `docs/`.
 
 ## [2.15.1] - 2026-12-07
 
