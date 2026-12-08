@@ -155,3 +155,27 @@ def test_build_backend_returns_expected_adapter_instances():
     assert isinstance(build_backend(FASTER_WHISPER), FasterWhisperBackend)
     assert isinstance(build_backend(CPU), FasterWhisperBackend)
     assert isinstance(build_backend("fallback"), FasterWhisperBackend)
+
+
+def test_select_backend_strict_override_and_missing_availability_keys():
+    # "auto" and "default" never match even if spuriously present in availability
+    apple = HardwareInfo(vendor="apple", memory_gb=32.0)
+    assert (
+        select_backend(apple, override="auto", available={"auto": True, WHISPERCPP: True})
+        == WHISPERCPP
+    )
+    assert (
+        select_backend(apple, override="default", available={"default": True, WHISPERCPP: True})
+        == WHISPERCPP
+    )
+    # Unknown override is rejected even if present in availability map
+    assert (
+        select_backend(apple, override="bogus", available={"bogus": True, WHISPERCPP: True})
+        == WHISPERCPP
+    )
+    # Valid override missing from availability map is treated as unavailable (False)
+    assert select_backend(apple, override=MLX, available={WHISPERCPP: True}) == WHISPERCPP
+    # Missing vendor preference keys default to False, falling through to available entry
+    assert select_backend(apple, available={CPU: True}) == CPU
+    # Missing all keys still returns CPU floor
+    assert select_backend(apple, available={}) == CPU
