@@ -85,6 +85,11 @@ moves a file that is still growing.
 ### Transcription
 
 `src/scribe/core/transcriber.py` selects the method and coordinates artifacts.
+The default `max` file profile runs bounded primary transcription plus a required
+local secondary acoustic review pass (`core/review_engine.py`,
+`core/transcription_review.py`, `core/language_evidence.py`, and
+`cli/transcription_review.py`) that surfaces uncertainty and disagreements without
+silently downloading checkpoints or falling back to cloud APIs.
 The local backend registry in `src/scribe/core/backends/` separates hardware
 detection from faster-whisper, MLX, and whisper.cpp adapters. Experimental local
 diarization is off by default and uses `core/diarization/` when explicitly enabled.
@@ -138,7 +143,9 @@ is the source of truth for current model defaults.
 ### Resident voice
 
 `src/scribe/voice/` implements single-instance control, local dictation, local
-read-aloud, startup integration, and the tray surface. Windows is the validated
+read-aloud, startup integration, the tray surface, and the experimental Omarchy
+compositor voice control plane (`control.py`, `omarchy.py`, `overlay.py`,
+`status_projection.py`, `wayland_paste.py`). Windows is the validated
 resident path. macOS and Linux remain experimental pending the live validation
 matrix in
 [VOICE_TRAY_MAC_LINUX_VALIDATION.md](features/VOICE_TRAY_MAC_LINUX_VALIDATION.md).
@@ -195,7 +202,9 @@ coverage floor, dependency audits, native source checks, and package build check
   three claimed desktop operating systems.
 - Resident voice has not completed its live macOS and Linux matrix.
 - The base dependency set is heavier than the long-term portable target because
-  PyTorch-backed transcription remains in the core install.
+  PyTorch-backed transcription remains in the core install (see proposed
+  [ADR-013](adr/ADR-013-portable-core-install-profiles.md) for the 3.0.0 profile
+  split).
 - Native binary distribution needs signing and provenance before release.
 
 These constraints are prioritized in [ROADMAP.md](../ROADMAP.md).

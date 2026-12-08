@@ -34,8 +34,9 @@ executing shell code. It supports the documented quoted `$HOME/Path` and absolut
 `/Path` forms, including shell escapes. If no usable entry is present, it uses
 `~/Videos/Transcriptions`. See the upstream
 [user directory format](https://manpages.ubuntu.com/manpages/noble/man5/user-dirs.dirs.5.html).
-A configured `[output].folder`, `SCRIBE_OUTPUT_FOLDER`, or `-o/--output` keeps its
-usual precedence.
+A configured `[output].folder`, `SCRIBE_OUTPUT_FOLDER`, or `-o`/`--output-dir`
+(for transcription commands; `-o`/`--output` for standalone artifact commands)
+keeps its usual precedence.
 
 ## Existing Linux installations
 

@@ -145,7 +145,7 @@ fallback rather than claiming beam parity. See the
 The optional whisper.cpp adapter is available through the `whispercpp` extra:
 
 ```bash
-uv tool install --force --python 3.14 \
+uv tool install --force --torch-backend auto --python 3.14 \
   "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.15.1"
 ```
 
@@ -186,8 +186,8 @@ recoverable original.
 ## Language and vocabulary
 
 The untouched file default detects the speech language; it does not force English.
-An explicit language from CLI, `SCRIBE_DEFAULT_LANGUAGE`, or `[transcription]
-`language` wins. Use `--language auto` to override a forced setting for one run:
+An explicit language from CLI, `SCRIBE_DEFAULT_LANGUAGE`, or `[transcription].language`
+wins. Use `--language auto` to override a forced setting for one run:
 
 ```bash
 scribe transcribe sample.wav --language en

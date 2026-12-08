@@ -57,7 +57,7 @@ hardware, software revisions, corpus hashes, and per-sample evidence.
 
 Music mode distinguishes:
 
-- `complete`: all requested work produced usable output.
+- `success`: all requested work produced usable output.
 - `partial`: output survived, but one or more segments or optional stages failed.
 - `instrumental`: no usable vocal content was detected.
 - `failed`: no usable requested output was produced.

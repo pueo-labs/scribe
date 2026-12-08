@@ -30,7 +30,7 @@ falls back to a paid API, or uses primary text as its prompt. In the Python
 environment where Scribe is installed, explicitly populate the cache when desired:
 
 ```bash
-python -c 'from faster_whisper.utils import download_model; download_model("large-v3"); download_model("turbo")'
+python -c "from faster_whisper.utils import download_model; download_model('large-v3'); download_model('turbo')"
 ```
 
 This setup command downloads substantial weights. Inspection commands and

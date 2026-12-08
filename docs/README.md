@@ -19,10 +19,13 @@ Documentation for Scribe, a local-first transcription and recording CLI.
 
 ### Architecture & Design
 - [ARCHITECTURE.md](ARCHITECTURE.md) - System architecture and design patterns
+- [STRUCTURE.md](STRUCTURE.md) - Repository documentation map and authoring boundaries
 - [AGENTIC_BALANCE.md](AGENTIC_BALANCE.md) - Where Scribe uses deterministic rules versus model judgment
 - [Music Mode Architecture](features/MUSIC_MODE_ARCHITECTURE.md) - Segment-based transcription deep dive
 - [Resident Voice Tray Utility Plan](features/VOICE_TRAY_UTILITY_PLAN.md) - Current Windows implementation, native prototype boundary, and remaining validation
+- [Resident Voice macOS & Linux Validation](features/VOICE_TRAY_MAC_LINUX_VALIDATION.md) - Live hardware validation matrix and completion criteria
 - [Polyglot Architecture Plan](features/POLYGLOT_ARCHITECTURE_PLAN.md) - Current Go and Rust extraction status and distribution gaps
+- [ADR-013: Portable Core Install Profiles](adr/ADR-013-portable-core-install-profiles.md) - Proposed 3.0.0 install-profile split and measured import boundaries
 
 ### Development
 - [DEVELOPMENT.md](DEVELOPMENT.md) - Development setup and workflows
@@ -43,8 +46,8 @@ Documentation for Scribe, a local-first transcription and recording CLI.
 
 ## Additional Resources
 
-- **features/** - Feature-specific documentation
-- **adr/** - Accepted architecture and policy decisions
+- [features/](features/) - Feature-specific architecture and validation plans
+- [adr/](adr/) - Accepted and proposed architecture and policy decisions
 
 ## Documentation Philosophy
 
