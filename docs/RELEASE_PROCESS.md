@@ -80,7 +80,9 @@ The command set and current coverage floor are maintained in
 - Refresh `uv.lock` and verify all three values match.
 - Move `Unreleased` entries into the versioned changelog section and recreate an
   empty `Unreleased` section.
-- Update README and deployment install examples to the candidate version.
+- Update README and deployment install examples to the candidate version, and
+  refresh sanitized README CLI previews with `uv run python scripts/capture_cli_preview.py`
+  when CLI help or recording output changes.
 - Update roadmap state: mark the release objective complete, identify the next
   target, and keep unfinished scope in its proper later version.
 - Build the wheel and source distribution from a clean candidate tree.
