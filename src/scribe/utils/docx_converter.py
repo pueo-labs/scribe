@@ -66,21 +66,22 @@ def txt_to_docx(txt_path: Path, docx_path: Path | None = None, title: str | None
             section.left_margin = Inches(1)
             section.right_margin = Inches(1)
 
-        # Parse header (first 3-4 lines before separator)
-        header_lines = []
+        # Parse header only when a transcript separator line is present (Unicode or ASCII)
+        header_lines: list[str] = []
         body_start = 0
 
         for i, line in enumerate(lines):
-            if "─" * 20 in line:  # Separator line
+            if "─" * 20 in line or "-" * 20 in line:  # Separator line
                 body_start = i + 1
+                header_lines = [hdr.strip() for hdr in lines[:i] if hdr.strip()]
                 break
-            if line.strip():
-                header_lines.append(line.strip())
 
         # Add title (centered, bold, 16pt)
-        if header_lines:
+        if title or header_lines:
             title_text = (
-                header_lines[0].replace("Meeting:", "").replace("Transcription:", "").strip()
+                title.strip()
+                if title and title.strip()
+                else header_lines[0].replace("Meeting:", "").replace("Transcription:", "").strip()
             )
             title_para = doc.add_paragraph()
             title_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -89,7 +90,8 @@ def txt_to_docx(txt_path: Path, docx_path: Path | None = None, title: str | None
             title_run.font.size = Pt(16)
 
             # Add date/duration (centered, 12pt)
-            for header_line in header_lines[1:]:
+            meta_lines = header_lines if title else header_lines[1:]
+            for header_line in meta_lines:
                 meta_para = doc.add_paragraph()
                 meta_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 meta_run = meta_para.add_run(header_line)
@@ -107,8 +109,15 @@ def txt_to_docx(txt_path: Path, docx_path: Path | None = None, title: str | None
 
             para = doc.add_paragraph()
 
+            # Check silence marker before generic [timestamp] branch
+            if line.startswith("[NO AUDIO"):
+                marker_run = para.add_run(line)
+                marker_run.font.size = Pt(11)
+                marker_run.italic = True
+                marker_run.font.color.rgb = None  # Gray
+
             # Check if line starts with timestamp
-            if line.startswith("[") and "]" in line:
+            elif line.startswith("[") and "]" in line:
                 # Split timestamp and text
                 timestamp_end = line.index("]") + 1
                 timestamp = line[:timestamp_end]
@@ -123,13 +132,6 @@ def txt_to_docx(txt_path: Path, docx_path: Path | None = None, title: str | None
                 if text:
                     text_run = para.add_run(text)
                     text_run.font.size = Pt(11)
-
-            # Check if line is silence marker
-            elif line.startswith("[NO AUDIO"):
-                marker_run = para.add_run(line)
-                marker_run.font.size = Pt(11)
-                marker_run.italic = True
-                marker_run.font.color.rgb = None  # Gray
 
             else:
                 # Regular text

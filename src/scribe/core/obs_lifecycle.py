@@ -303,7 +303,7 @@ def start_stop_listener(
             restored = True
 
     def _sigint_handler(_signum: int, _frame: Any) -> None:
-        console.print("\n[yellow]Ctrl-C received - stopping recording...[/yellow]")
+        # Keep the signal handler async-signal-safe (never call Rich/stdout I/O here).
         ev.set()
         _restore()
 

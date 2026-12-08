@@ -112,27 +112,35 @@ def scan_language(model: WhisperEngine, audio: PreparedAudio) -> list[LanguageWi
 def _owned_segment(
     segment: SegmentResult, offset: float, start: float, end: float, duration: float
 ) -> TranscriptSegment | None:
-    words = tuple(
-        TranscriptWord(
-            start=max(0.0, word.start + offset),
-            end=word.end + offset,
-            text=word.word,
-            confidence=_score(word.probability),
-        )
-        for word in segment.words or []
-        if start <= (word.start + word.end) / 2 + offset < end
-    )
+    word_list: list[TranscriptWord] = []
+    for word in segment.words or []:
+        if start <= (word.start + word.end) / 2 + offset < end:
+            w_start = max(0.0, word.start + offset)
+            w_end = max(w_start, word.end + offset)
+            word_list.append(
+                TranscriptWord(
+                    start=w_start,
+                    end=w_end,
+                    text=word.word,
+                    confidence=_score(word.probability),
+                )
+            )
     if segment.words:
-        if not words:
+        if not word_list:
             return None
+        seg_start = min(w.start for w in word_list)
+        seg_end = max(seg_start, max(w.end for w in word_list))
         return TranscriptSegment(
-            words[0].start, words[-1].end, "".join(w.text for w in words), words=words
+            seg_start,
+            seg_end,
+            "".join(w.text for w in word_list),
+            words=tuple(word_list),
         ).within_duration(duration)
     if not start <= (segment.start + segment.end) / 2 + offset < end:
         return None
-    return TranscriptSegment(
-        max(start, segment.start + offset), min(end, segment.end + offset), segment.text
-    )
+    seg_start = max(0.0, max(start, segment.start + offset))
+    seg_end = max(seg_start, min(end, segment.end + offset))
+    return TranscriptSegment(seg_start, seg_end, segment.text)
 
 
 def bounded_pass(

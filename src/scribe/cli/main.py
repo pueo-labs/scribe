@@ -235,8 +235,9 @@ class CleanGroup(typer.core.TyperGroup):
         from rich.console import Console
 
         from scribe.utils.banner import show_banner
+        from scribe.utils.terminal_ui import get_terminal_ui_config
 
-        help_console = Console()
+        help_console = Console(no_color=not get_terminal_ui_config().use_color)
         if len(sys.argv) <= 1:
             show_banner(help_console)
             help_console.print()
@@ -1420,10 +1421,9 @@ def help_command() -> None:
     import click
 
     ctx = click.get_current_context()
-    if ctx.parent:
-        click.echo(ctx.parent.get_help())
-    else:
-        click.echo(ctx.get_help())
+    help_text = ctx.parent.get_help() if ctx.parent else ctx.get_help()
+    if help_text:
+        click.echo(help_text)
 
 
 @app.command()
@@ -1754,12 +1754,15 @@ def main() -> None:
     """Main entry point with smart command detection."""
     import sys
 
-    # Handle --banner flag (show animated banner and exit)
+    # Handle --banner flag (show banner and exit)
     if "--banner" in sys.argv:
         from rich.console import Console as BannerConsole
 
-        c = BannerConsole()
-        _show_command_banner(c)
+        from scribe.utils.banner import show_banner
+        from scribe.utils.terminal_ui import get_terminal_ui_config
+
+        c = BannerConsole(no_color=not get_terminal_ui_config().use_color)
+        show_banner(c)
         return
 
     # If first argument looks like a file path, inject 'transcribe' command
@@ -1792,8 +1795,20 @@ def main() -> None:
                 sys.argv.insert(1, "transcribe")
 
     # First-run setup: prompt to create the platform user config if missing.
-    # Skipped for init/version/help/banner and when stdin is not a TTY.
-    skip_for = {"init", "shortcut", "version", "--help", "-h", "--version", "--banner", "help"}
+    # Skipped for init/diagnostics/version/help/banner and when stdin is not a TTY.
+    skip_for = {
+        "init",
+        "shortcut",
+        "doctor",
+        "info",
+        "version",
+        "--help",
+        "-h",
+        "--version",
+        "-V",
+        "--banner",
+        "help",
+    }
     if len(sys.argv) <= 1 or sys.argv[1] not in skip_for:
         try:
             from scribe.cli.init import maybe_prompt_first_run

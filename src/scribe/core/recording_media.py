@@ -358,6 +358,8 @@ def finalize_recording_media(
                 if logger is not None:
                     logger.info("MKV to MP4 conversion complete")
             else:
+                with suppress(OSError):
+                    tmp_mp4.unlink(missing_ok=True)
                 target_ext = ".mkv"
                 if notify_fn is not None:
                     notify_fn("[yellow]Conversion failed, keeping MKV format[/yellow]")
@@ -373,12 +375,13 @@ def finalize_recording_media(
         if Path(src_path).parent != output_folder:
             ensure_writable_fn(output_folder)
 
-        try:
-            os.replace(src_path, str(final_path))
-        except OSError:
-            shutil.copy2(src_path, str(final_path))
-            with suppress(OSError):
-                os.remove(src_path)
+        if normalized_media_path(src_path) != normalized_media_path(final_path):
+            try:
+                os.replace(src_path, str(final_path))
+            except OSError:
+                shutil.copy2(src_path, str(final_path))
+                with suppress(OSError):
+                    os.remove(src_path)
     except OSError as exc:
         raise ProcessError(f"Failed to place final file: {exc}") from exc
 

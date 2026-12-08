@@ -466,7 +466,8 @@ def detect_silence_periods(
         if len(starts) == 0:
             return []
         energy = np.concatenate(([0.0], np.cumsum(samples * samples)))
-        rms = np.sqrt((energy[starts + window_size] - energy[starts]) / window_size)
+        mean_sq = np.maximum(0.0, (energy[starts + window_size] - energy[starts]) / window_size)
+        rms = np.sqrt(mean_sq)
         silent = 20 * np.log10(rms + 1e-10) < silence_threshold
 
         silence_periods: list[tuple[float, float]] = []

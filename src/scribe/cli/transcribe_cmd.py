@@ -1229,6 +1229,7 @@ def run_batch_command(
         console.print(f"  [green]+ Successful:[/green] {success_count}")
         console.print(f"  [yellow]! Partial:[/yellow] {partial_count}")
         console.print(f"  [red]x Failed:[/red] {failed_count}")
+        console.print(f"  [dim]Output folder:[/dim] {escape(str(config.output_folder))}")
         console.print()
 
         if partial_count > 0 or failed_count > 0:

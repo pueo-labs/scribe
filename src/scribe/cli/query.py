@@ -107,7 +107,22 @@ def run_query(
 
     results = search_transcripts(folder, text=text, speaker=speaker, limit=limit)
     if not results:
-        console.print("[yellow]No matching transcript segments.[/yellow]")
+        json_count = sum(1 for _ in folder.rglob("*.json"))
+        if json_count == 0:
+            console.print(
+                Text(
+                    f"No structured (.json) transcripts found in {folder}. "
+                    "Pass --folder <dir> or transcribe a file first.",
+                    style="yellow",
+                )
+            )
+        else:
+            console.print(
+                Text(
+                    f"No matching transcript segments in {json_count} transcript(s) under {folder}.",
+                    style="yellow",
+                )
+            )
         return 0
 
     for path, start, seg_speaker, seg_text in results:
@@ -119,5 +134,5 @@ def run_query(
         line.append(" " + seg_text)
         console.print(line)
     if limit > 0 and len(results) >= limit:
-        console.print(f"[dim](showing the first {limit} matches)[/dim]")
+        console.print(f"[dim](showing the first {limit} matches; pass --limit 0 for all)[/dim]")
     return len(results)

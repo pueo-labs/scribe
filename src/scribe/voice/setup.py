@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from scribe.voice.tts import (
+    _KOKORO_MODEL_MIN_BYTES,
+    _KOKORO_VOICES_MIN_BYTES,
     KOKORO_MODEL_FILE,
     KOKORO_MODEL_URL,
     KOKORO_VOICES_FILE,
@@ -193,10 +195,16 @@ def download_kokoro_assets(
     else:
         download_errors = (*download_errors, httpx.HTTPError)
 
+    def _asset_complete(path: Path, min_bytes: int) -> bool:
+        try:
+            return path.is_file() and path.stat().st_size >= min_bytes
+        except OSError:
+            return False
+
     try:
-        if not model_path.is_file():
+        if not _asset_complete(model_path, _KOKORO_MODEL_MIN_BYTES):
             _download_file(KOKORO_MODEL_URL, model_path, console, KOKORO_MODEL_FILE)
-        if not voices_path.is_file():
+        if not _asset_complete(voices_path, _KOKORO_VOICES_MIN_BYTES):
             _download_file(KOKORO_VOICES_URL, voices_path, console, KOKORO_VOICES_FILE)
     except download_errors as e:
         # Defensive: a failed optional download degrades to the system voice.

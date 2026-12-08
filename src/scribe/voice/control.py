@@ -220,13 +220,17 @@ class ControlServer:
         self._thread.start()
 
     def close(self) -> None:
-        """Stop accepting and remove the socket file."""
+        """Stop accepting, wait briefly for the server thread, and remove the socket file."""
         self._stop.set()
         server = self._socket
         self._socket = None
         if server is not None:
             with suppress(OSError):
                 server.close()
+        thread = self._thread
+        self._thread = None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=1.5)
         with suppress(OSError):
             from scribe.paths import validate_runtime_file
 
@@ -329,6 +333,12 @@ def transact(
                 return send_command(socket_path, token, command, timeout=min(2.0, timeout))
             except ControlError as error:
                 last_error = str(error)
+                if "not reachable" in last_error:
+                    if spawn is not None and not started:
+                        spawn()
+                        started = True
+                    elif spawn is None:
+                        break
         elif spawn is not None and not started:
             spawn()
             started = True

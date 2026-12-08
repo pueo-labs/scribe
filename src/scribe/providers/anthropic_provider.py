@@ -127,8 +127,13 @@ class AnthropicProvider(AIProvider):
 
         response = cast(Any, self.client.messages).create(**params)
 
-        # Extract content from response
-        content = response.content[0].text if response.content else ""
+        # Extract first text content block (ignoring non-text blocks such as ThinkingBlock)
+        content = ""
+        for block in getattr(response, "content", None) or ():
+            block_text = getattr(block, "text", None)
+            if isinstance(block_text, str):
+                content = block_text
+                break
 
         return {
             "content": content,

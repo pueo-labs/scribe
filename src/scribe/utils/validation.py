@@ -280,7 +280,7 @@ def sanitize_meeting_name(name: str) -> str:
     # Limit length (leave room for timestamps and extensions)
     max_length = 100
     if len(name) > max_length:
-        name = name[:max_length].rstrip("_")
+        name = name[:max_length].rstrip("_. ")
 
     # Ensure we still have a valid name
     if not name:
@@ -509,7 +509,7 @@ def validate_language_code(language: str) -> str:
     )
 
 
-@deal.pre(lambda port: isinstance(port, int))
+@deal.pre(lambda port: isinstance(port, int) and not isinstance(port, bool))
 @deal.post(lambda result: 1 <= result <= 65535)
 def validate_port(port: int) -> int:
     """
@@ -524,7 +524,7 @@ def validate_port(port: int) -> int:
     Raises:
         ValidationError: If port is invalid
     """
-    if not isinstance(port, int):
+    if isinstance(port, bool) or not isinstance(port, int):
         raise ValidationError(
             "Port must be an integer", context={"provided": port, "type": type(port).__name__}
         )
@@ -551,10 +551,15 @@ def validate_positive_number(value: float, name: str = "value", min_value: float
     Raises:
         ValidationError: If number is invalid
     """
-    if not isinstance(value, int | float):
+    import math
+
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValidationError(
             f"{name} must be a number", context={"provided": value, "type": type(value).__name__}
         )
+
+    if not math.isfinite(value):
+        raise ValidationError(f"{name} must be finite", context={"provided": value})
 
     if value < min_value:
         raise ValidationError(

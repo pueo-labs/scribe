@@ -157,15 +157,14 @@ class GPUResourceManager:
 
     def __init__(self) -> None:
         """Initialize GPU resource manager."""
-        if self._initialized:
-            return
-
-        self._model_lock = threading.Lock()
-        self._current_model: str | None = None
-        self._current_model_obj: Any | None = None
-        self._initialized = True
-
-        logger.debug("GPU resource manager initialized")
+        with self._lock:
+            if self._initialized:
+                return
+            self._model_lock = threading.Lock()
+            self._current_model: str | None = None
+            self._current_model_obj: Any | None = None
+            self._initialized = True
+            logger.debug("GPU resource manager initialized")
 
     @contextmanager
     def acquire_gpu(
@@ -233,15 +232,11 @@ class GPUResourceManager:
                 logger.info(f"Unloading GPU model: {self._current_model}")
 
                 if self._current_model_obj is not None:
-                    try:
-                        del self._current_model_obj
-                    except Exception as e:
-                        logger.warning(f"Error deleting model object: {e}")
+                    self._current_model_obj = None
 
                 clear_gpu_cache()
 
                 self._current_model = None
-                self._current_model_obj = None
 
     def get_current_model(self) -> str | None:
         """

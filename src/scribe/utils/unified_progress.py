@@ -174,6 +174,7 @@ class UnifiedProgress:
         self.progress: Progress | None = None
         self.task: TaskID | None = None
         self.current_phase: str | None = None
+        self._current_step_description: str | None = None
         self.phase_start_times: dict[str, float] = {}
         self.phases: dict[str, tuple[float, float, float]] = {}
         self.tracker: PerformanceTracker | None = None
@@ -299,6 +300,7 @@ class UnifiedProgress:
         if phase != self.current_phase:
             self.phase_start_times[phase] = time.time()
             self.current_phase = phase
+            self._current_step_description = None
 
         start_pct, end_pct, time_multiplier = self.phases[phase]
 
@@ -329,9 +331,12 @@ class UnifiedProgress:
         if overall_progress > 99.0:
             overall_progress = 99.0
 
-        # Build description with step if provided
+        # Build description with step if provided, preserving active sub-step across refreshes
         if step_description:
+            self._current_step_description = step_description
             description = step_description
+        elif self._current_step_description:
+            description = self._current_step_description
         else:
             # Default descriptions
             descriptions = {

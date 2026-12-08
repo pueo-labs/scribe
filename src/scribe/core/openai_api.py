@@ -261,6 +261,7 @@ class OpenAITranscriber:
                     if "chunking_strategy" in str(api_error) and "chunking_strategy" in params:
                         logger.warning("chunking_strategy not supported, retrying without it...")
                         del params["chunking_strategy"]
+                        audio_file.seek(0)
                         transcript_response = cast(Any, self.client.audio.transcriptions).create(
                             **params
                         )
@@ -341,8 +342,9 @@ class OpenAITranscriber:
 
         # Get duration if available
         duration_str = "Unknown"
-        if hasattr(response, "duration"):
-            duration_str = format_duration_minutes(int(response.duration))
+        raw_duration = getattr(response, "duration", None)
+        if isinstance(raw_duration, int | float) and math.isfinite(raw_duration):
+            duration_str = format_duration_minutes(int(raw_duration))
 
         # Build header
         lines = [
@@ -514,17 +516,17 @@ class OpenAITranscriber:
         # Analyze stereo for phase issues
         if audio.channels >= 2:
             probe = audio[: min(30_000, len(audio))]
-            samples = (
-                np.array(probe.get_array_of_samples())
-                .reshape((-1, audio.channels))
-                .astype(np.int16)
-            )
+            samples = np.array(probe.get_array_of_samples()).reshape((-1, audio.channels))
+            max_amplitude = float(1 << max(7, 8 * int(getattr(probe, "sample_width", 2)) - 1))
 
-            L = samples[:, 0].astype(np.float32)
-            R = samples[:, 1].astype(np.float32)
-            corr = float(np.corrcoef(L + 1e-6, R + 1e-6)[0, 1])
-            rmsL = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(L * L)) / 32768.0))
-            rmsR = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(R * R)) / 32768.0))
+            L = samples[:, 0].astype(np.float64)
+            R = samples[:, 1].astype(np.float64)
+            if float(np.std(L)) > 0.0 and float(np.std(R)) > 0.0:
+                corr = float(np.corrcoef(L, R)[0, 1])
+            else:
+                corr = 1.0
+            rmsL = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(L * L)) / max_amplitude))
+            rmsR = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(R * R)) / max_amplitude))
 
             logger.debug(
                 f"Stereo analysis: corr={corr:+.3f}, rmsL={rmsL:.1f}dBFS, rmsR={rmsR:.1f}dBFS"
@@ -543,19 +545,19 @@ class OpenAITranscriber:
         else:
             stable = audio.set_channels(1).set_frame_rate(16000)
 
-        # Normalize audio level if too quiet
+        # Normalize audio level if too quiet (skip silent / -inf tracks)
         current_dbfs = stable.dBFS
         logger.debug(f"Current audio level: {current_dbfs:.1f}dBFS")
 
         # Target -20dBFS for good transcription (not too loud, not too quiet)
         target_dbfs = -20.0
-        if current_dbfs < -35:  # If very quiet
-            gain_needed = target_dbfs - current_dbfs
+        if math.isfinite(current_dbfs) and current_dbfs < -35:  # If very quiet
+            gain_needed = min(40.0, target_dbfs - current_dbfs)
             logger.info(
                 f"Audio is quiet ({current_dbfs:.1f}dBFS), normalizing with +{gain_needed:.1f}dB gain"
             )
             stable = stable.apply_gain(gain_needed)
-        elif current_dbfs < -25:  # If somewhat quiet
+        elif math.isfinite(current_dbfs) and current_dbfs < -25:  # If somewhat quiet
             gain_needed = target_dbfs - current_dbfs
             logger.info(f"Boosting audio level by +{gain_needed:.1f}dB for better transcription")
             stable = stable.apply_gain(gain_needed)

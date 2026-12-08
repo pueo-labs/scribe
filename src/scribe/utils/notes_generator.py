@@ -482,9 +482,6 @@ class NotesGenerator:
         # Remove trailing commas in common places
         raw = re.sub(r",(\s*[}\]])", r"\1", raw)
 
-        # Fix common quote issues
-        raw = raw.replace('\\"', '"')  # Unescape quotes
-
         return raw
 
     @retry(
