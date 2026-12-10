@@ -79,7 +79,7 @@ whispercpp = [
 # Optional SDKs for non-OpenAI cloud intelligence providers.
 providers = [
     "anthropic>=2.16.0",
-    "google-genai>=3.6.1",
+    "google-genai>=3.8.0",
 ]
 
 # Local speaker diarization ("who said what") via pyannote.audio. Needs a Hugging
@@ -313,7 +313,7 @@ dev = [
     "pytest-cov>=5.0",
     "pytest-asyncio>=0.23",
     "pytest-mock>=3.14",
-    "hypothesis>=6.0",
+    "hypothesis>=6.170.33",
     "mypy>=1.13",
     "pre-commit>=4.0",
     "pip>=26.2",  # Fix PYSEC-2026-3721 in the developer audit environment
