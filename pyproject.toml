@@ -52,7 +52,7 @@ dependencies = [
     "Pillow>=13.0.0",
     # Torch and Hugging Face Hub install filelock. 4.3.0 closes the 30 advisories
     # affecting 4.2.4 (including CVE-2026-144352 and CVE-2026-144385).
-    "filelock>=4.3.0",
+    "filelock>=4.4.1",
     # Torch installs setuptools. 84.1.0 closes GHSA-xmj3-9gf7-h52w.
     "setuptools>=84.1.0",
     "obsws-python>=1.5.0",
@@ -313,14 +313,14 @@ dev = [
     "pytest-cov>=5.0",
     "pytest-asyncio>=0.23",
     "pytest-mock>=3.14",
-    "hypothesis>=6.170.33",
+    "hypothesis>=6.170.35",
     "mypy>=1.13",
     "pre-commit>=4.0",
     "pip>=26.2",  # Fix PYSEC-2026-3721 in the developer audit environment
     "pip-audit>=2.7",
     # virtualenv is a developer tool, not a transcription dependency.
     # 21.14.9 closes the 21.14.5 activation advisories.
-    "virtualenv>=21.14.9",
+    "virtualenv>=21.17.0",
     "msgpack>=1.2.3",  # CVE-2026-114613; cachecontrol still allows older releases
     "mutmut>=3.0",  # mutation testing (Linux/WSL only); advisory CI job, see [tool.mutmut]
     "types-tqdm",
