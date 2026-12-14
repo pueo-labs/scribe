@@ -10,6 +10,11 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep Python 3.11 on the compatible NumPy line while allowing NumPy 2.5 on
+  Python 3.12 and newer. The lockfile resolves both interpreter ranges.
+
 ## [2.15.3] - 2026-12-08
 
 This security, reliability, and CLI quality-of-life patch hardens downloader
