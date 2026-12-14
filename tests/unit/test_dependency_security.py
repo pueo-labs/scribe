@@ -21,11 +21,11 @@ SECURITY_RELEASES = {
 }
 DIRECT_SECURITY_FLOORS = {
     "pillow": ("12.3.0", "13.0.0"),
-    "filelock": ("4.2.4", "4.3.0"),
+    "filelock": ("4.2.4", "4.5.0"),
     "setuptools": ("84.0.0", "84.1.0"),
 }
 DEV_SECURITY_FLOORS = {
-    "virtualenv": ("21.14.8", "21.14.9"),
+    "virtualenv": ("21.14.8", "21.17.3"),
     "msgpack": ("1.2.2", "1.2.3"),
 }
 TRANSITIVE_SECURITY_FLOORS = {
