@@ -7,6 +7,7 @@ media-retention invariants can be fault-tested independently of OBS WebSocket I/
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import shutil
@@ -14,8 +15,9 @@ import subprocess
 import threading
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 
 from scribe.core.recording_policy import (
@@ -39,6 +41,180 @@ def private_obs_fallback_dir() -> Path:
 def normalized_media_path(path: str | Path) -> str:
     """Normalize a media path for stable cross-platform identity checks."""
     return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+@dataclass(frozen=True)
+class MediaIdentity:
+    """File identity captured before Scribe moves, remuxes, or deletes a recording."""
+
+    path: str
+    device: int
+    inode: int
+    size: int
+    digest: str
+
+
+def capture_media_identity(path: str | Path) -> MediaIdentity:
+    """Read device, inode, size, and a content sample for ``path``."""
+    target = Path(path)
+    info = os.stat(target, follow_symlinks=False)
+    return MediaIdentity(
+        path=str(target),
+        device=int(info.st_dev),
+        inode=int(info.st_ino),
+        size=int(info.st_size),
+        digest=_media_digest(target, int(info.st_size)),
+    )
+
+
+def media_identity_matches(identity: MediaIdentity) -> bool:
+    """Return True when ``identity.path`` is still the same bytestream."""
+    try:
+        current = capture_media_identity(identity.path)
+    except OSError:
+        return False
+    return (
+        current.device == identity.device
+        and current.inode == identity.inode
+        and current.size == identity.size
+        and current.digest == identity.digest
+    )
+
+
+def _media_digest(path: Path, size: int) -> str:
+    """Hash the ends of a recording without reading a multi-gigabyte file whole."""
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        head = handle.read(65536)
+        hasher.update(head)
+        if size > len(head):
+            handle.seek(max(len(head), size - 65536))
+            hasher.update(handle.read(65536))
+    hasher.update(str(size).encode("ascii"))
+    return hasher.hexdigest()
+
+
+def _fresh_media_file(path: Path, start_ts: float, exclude: set[str]) -> bool:
+    """Return True for a non-link MP4/MKV that appeared for this session."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    if path.suffix.lower() not in _RECORDING_MEDIA_SUFFIXES:
+        return False
+    if normalized_media_path(path) in exclude:
+        return False
+    try:
+        modified = path.stat().st_mtime
+    except OSError:
+        return False
+    return modified >= start_ts - 5
+
+
+def _fresh_media_in(directories: Sequence[Path], start_ts: float, exclude: set[str]) -> list[Path]:
+    """List fresh MP4/MKV files in ``directories``, ignoring unreadable folders."""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for directory in directories:
+        if not directory.exists():
+            continue
+        try:
+            entries = tuple(directory.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            key = normalized_media_path(entry)
+            if key in seen or not _fresh_media_file(entry, start_ts, exclude):
+                continue
+            seen.add(key)
+            found.append(entry)
+    return found
+
+
+def select_recording_media(
+    *,
+    reported_path: str | None,
+    primary_dir: str | Path,
+    start_ts: float,
+    confirmed_path: str | None = None,
+    exclude: set[str] | None = None,
+    candidate_dirs: Sequence[Path] | None = None,
+) -> tuple[str, str, MediaIdentity]:
+    """Choose the one capture Scribe may move.
+
+    A usable path reported by OBS wins even when a newer file sits in another
+    folder. An empty report may use the file Scribe already saw growing, or the
+    single fresh file in the candidate folders. A wrong format, a partial path,
+    or more than one fresh file leaves every file in place.
+    """
+    excluded = exclude or set()
+    reported = (reported_path or "").strip()
+    if reported:
+        named = Path(reported)
+        try:
+            named_exists = named.exists()
+        except OSError:
+            named_exists = False
+        if (
+            named_exists
+            and not named.is_symlink()
+            and named.is_file()
+            and named.suffix.lower() not in _RECORDING_MEDIA_SUFFIXES
+        ):
+            raise ProcessError(
+                "OBS reported a file that is not an MP4 or MKV, so Scribe left "
+                f"every recording untouched: {named}. Set OBS Settings -> Output "
+                "-> Recording Format to mp4 or mkv."
+            )
+        if _fresh_media_file(named, start_ts, excluded):
+            identity = capture_media_identity(named)
+            return str(named), named.suffix.lower(), identity
+        raise ProcessError(
+            "OBS reported a recording path that is not a fresh MP4 or MKV, so "
+            f"Scribe left every other file untouched: {reported}. The report was "
+            "partial or pointed at a file from outside this session."
+        )
+
+    confirmed = (confirmed_path or "").strip()
+    if confirmed:
+        # Growth proof already chose this file. Do not drop it because a later
+        # snapshot or clock skew would call it pre-existing.
+        chosen = Path(confirmed)
+        try:
+            named_media = (
+                not chosen.is_symlink()
+                and chosen.is_file()
+                and chosen.suffix.lower() in _RECORDING_MEDIA_SUFFIXES
+            )
+        except OSError:
+            named_media = False
+        if named_media:
+            identity = capture_media_identity(chosen)
+            return str(chosen), chosen.suffix.lower(), identity
+
+    directories = (
+        tuple(candidate_dirs)
+        if candidate_dirs is not None
+        else recording_media_candidate_dirs(
+            primary_dir,
+            temp_obs_dir=private_obs_fallback_dir(),
+        )
+    )
+    fresh = _fresh_media_in(directories, start_ts, excluded)
+    if len(fresh) == 1:
+        chosen = fresh[0]
+        identity = capture_media_identity(chosen)
+        return str(chosen), chosen.suffix.lower(), identity
+    if len(fresh) > 1:
+        listed = ", ".join(str(path) for path in fresh)
+        raise ProcessError(
+            "More than one fresh recording file matches this session, and OBS "
+            f"did not name one, so Scribe left all of them untouched: {listed}."
+        )
+    searched = ", ".join(str(path) for path in directories)
+    raise ProcessError(
+        "Could not locate recorded media after stopping OBS. "
+        f"Searched: {searched}. OBS may be saving to a different folder - check "
+        "OBS Settings -> Output -> Recording Path."
+    )
 
 
 def usable_reported_media(path: str | None, start_ts: float) -> tuple[str, str] | None:
@@ -317,6 +493,22 @@ def ensure_dir_writable(path: Path) -> Path:
     return target
 
 
+def _require_same_media(path: str, identity: MediaIdentity | None) -> None:
+    """Refuse to move or delete a recording whose bytes no longer match."""
+    if identity is None:
+        return
+    if normalized_media_path(path) != normalized_media_path(identity.path):
+        raise ProcessError(
+            "Scribe refused to move a different file from the one it identified: "
+            f"{path}. The original was left untouched: {identity.path}."
+        )
+    if not media_identity_matches(identity):
+        raise ProcessError(
+            "The recording changed before Scribe could move it, so the file was "
+            f"left untouched: {identity.path}."
+        )
+
+
 def finalize_recording_media(
     media_path: str | Path,
     ext: str,
@@ -324,6 +516,7 @@ def finalize_recording_media(
     start_ts: float,
     output_folder: Path,
     *,
+    identity: MediaIdentity | None = None,
     ffmpeg_path_fn: Callable[[], Path | None] = get_ffmpeg_path,
     remux_fn: Callable[[str, str], bool] | None = None,
     safe_filename_fn: Callable[[str, float, str], str] = safe_recording_filename,
@@ -333,6 +526,7 @@ def finalize_recording_media(
 ) -> Path:
     """Remux MKV when safe, then move or copy the recording into ``output_folder``."""
     src_path = str(media_path)
+    _require_same_media(src_path, identity)
     target_ext = ".mp4"
 
     if ext == ".mkv":
@@ -352,6 +546,12 @@ def finalize_recording_media(
                 )
             )
             if remux_ok:
+                try:
+                    _require_same_media(str(media_path), identity)
+                except ProcessError:
+                    with suppress(OSError):
+                        tmp_mp4.unlink(missing_ok=True)
+                    raise
                 with suppress(Exception):
                     os.remove(str(media_path))
                 src_path = str(tmp_mp4)
@@ -376,6 +576,10 @@ def finalize_recording_media(
             ensure_writable_fn(output_folder)
 
         if normalized_media_path(src_path) != normalized_media_path(final_path):
+            if identity is not None and normalized_media_path(src_path) == normalized_media_path(
+                identity.path
+            ):
+                _require_same_media(src_path, identity)
             try:
                 os.replace(src_path, str(final_path))
             except OSError:
