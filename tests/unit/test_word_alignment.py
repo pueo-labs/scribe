@@ -8,6 +8,7 @@ from scribe.core.diarization.alignment import (
     align_words,
     resegment_by_words,
     resegment_transcript,
+    word_speaker_support,
 )
 from scribe.core.diarization.base import DiarizationResult, SpeakerTurn
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
@@ -299,3 +300,106 @@ def test_smoothing_crosses_segment_boundaries() -> None:
     # "Is" and "he?" straddle a segment boundary but form one sentence: one speaker.
     assert words[0].speaker == words[1].speaker
     assert words[2].speaker == "A"
+
+
+def _interjection_words() -> tuple[TranscriptWord, ...]:
+    return (
+        TranscriptWord(start=0.0, end=0.35, text=" We"),
+        TranscriptWord(start=0.35, end=0.70, text=" should"),
+        TranscriptWord(start=0.70, end=1.05, text=" go"),
+        TranscriptWord(start=1.05, end=1.35, text=" no"),
+        TranscriptWord(start=1.35, end=1.70, text=" wait"),
+        TranscriptWord(start=1.70, end=2.20, text=" here."),
+    )
+
+
+def _export_words(transcript: Transcript) -> list[TranscriptWord]:
+    return [word for segment in transcript.segments for word in (segment.words or ())]
+
+
+def test_unique_short_interjection_stays_with_its_speaker() -> None:
+    words = _interjection_words()
+    turns = (
+        SpeakerTurn(start=0.0, end=1.05, speaker="A"),
+        SpeakerTurn(start=1.05, end=1.35, speaker="B"),
+        SpeakerTurn(start=1.35, end=2.20, speaker="A"),
+    )
+    raw = align_words(words, turns)
+    assert [word.speaker for word in raw] == ["A", "A", "A", "B", "A", "A"]
+    assert word_speaker_support(words[3].start, words[3].end, turns) == ("B", "strong")
+
+    segment = TranscriptSegment(
+        start=0.0,
+        end=2.20,
+        text="We should go no wait here.",
+        words=words,
+    )
+    exported = resegment_transcript(Transcript(segments=[segment], duration=2.20), turns)
+    exported_words = _export_words(exported)
+    assert [word.speaker for word in exported_words] == ["A", "A", "A", "B", "A", "A"]
+    assert [(word.start, word.end, word.text) for word in exported_words] == [
+        (word.start, word.end, word.text) for word in words
+    ]
+    structured = transcript_to_dict(exported)
+    speakers = [word["speaker"] for segment in structured["segments"] for word in segment["words"]]
+    assert speakers[3] == "B"
+    assert "no" in structured["segments"][1]["text"]
+
+
+def test_boundary_straddle_does_not_invent_a_second_speaker() -> None:
+    words = _interjection_words()
+    # Most of "no" belongs to A. B only covers the last 20 ms.
+    turns = (
+        SpeakerTurn(start=0.0, end=1.33, speaker="A"),
+        SpeakerTurn(start=1.33, end=1.37, speaker="B"),
+        SpeakerTurn(start=1.37, end=2.20, speaker="A"),
+    )
+    assert word_speaker_support(words[3].start, words[3].end, turns) == ("A", "weak")
+    segment = TranscriptSegment(start=0.0, end=2.20, text="We should go no wait here.", words=words)
+    exported = resegment_transcript(Transcript(segments=[segment], duration=2.20), turns)
+    assert {word.speaker for word in _export_words(exported)} == {"A"}
+
+
+def test_tie_and_missing_overlap_are_not_strong_attribution() -> None:
+    word = TranscriptWord(start=1.0, end=1.4, text=" no")
+    tie_turns = (
+        SpeakerTurn(start=1.0, end=1.2, speaker="A"),
+        SpeakerTurn(start=1.2, end=1.4, speaker="B"),
+    )
+    assert word_speaker_support(word.start, word.end, tie_turns) == ("A", "tie")
+
+    gap_turns = (SpeakerTurn(start=0.0, end=0.4, speaker="A"),)
+    assert word_speaker_support(word.start, word.end, gap_turns) == (None, "none")
+
+    words = (
+        TranscriptWord(start=0.0, end=0.4, text=" We"),
+        word,
+        TranscriptWord(start=1.4, end=1.9, text=" wait."),
+    )
+    segment = TranscriptSegment(start=0.0, end=1.9, text="We no wait.", words=words)
+    exported = resegment_transcript(Transcript(segments=[segment], duration=1.9), tie_turns)
+    # The tie is not protected, so the export does not positively attribute it to B.
+    assert word_speaker_support(word.start, word.end, tie_turns)[1] != "strong"
+    assert "B" not in [item.speaker for item in _export_words(exported)]
+
+
+def test_punctuated_backchannel_keeps_text_and_time_anchors() -> None:
+    words = (
+        TranscriptWord(start=0.0, end=0.3, text=" We"),
+        TranscriptWord(start=0.3, end=0.6, text=" shipped"),
+        TranscriptWord(start=0.6, end=1.0, text=" it."),
+        TranscriptWord(start=1.2, end=1.5, text=" Yeah."),
+        TranscriptWord(start=1.6, end=2.0, text=" Great."),
+    )
+    turns = (
+        SpeakerTurn(start=0.0, end=1.05, speaker="A"),
+        SpeakerTurn(start=1.15, end=1.55, speaker="B"),
+        SpeakerTurn(start=1.55, end=2.05, speaker="A"),
+    )
+    segment = TranscriptSegment(start=0.0, end=2.0, text="We shipped it. Yeah. Great.", words=words)
+    exported = resegment_transcript(Transcript(segments=[segment], duration=2.0), turns)
+    exported_words = _export_words(exported)
+    assert [word.speaker for word in exported_words] == ["A", "A", "A", "B", "A"]
+    assert [(word.start, word.end, word.text) for word in exported_words] == [
+        (word.start, word.end, word.text) for word in words
+    ]

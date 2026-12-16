@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -219,10 +220,11 @@ def test_unified_progress_preserves_step_description_across_refresh() -> None:
     assert next_call.kwargs["description"] == "Finalizing"
 
 
-def test_verifier_populate_command_uses_cross_shell_double_quotes() -> None:
+def test_verifier_populate_command_uses_the_running_interpreter() -> None:
     cmd = verifier_populate_command("large-v3-turbo")
-    assert 'python -c "' in cmd
+    assert cmd.startswith(f'"{sys.executable}" -c "')
     assert "download_model('turbo')" in cmd
+    assert "python -c" not in cmd or sys.executable.endswith("python")
 
 
 def test_overlay_offline_state_renders_offline_banner_not_green_mic_off() -> None:

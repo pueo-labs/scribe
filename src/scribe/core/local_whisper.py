@@ -1,6 +1,10 @@
 """Local CPU and NVIDIA transcription through faster-whisper."""
 
+import logging
 import time
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -55,6 +59,26 @@ _LARGE_MODEL_VRAM_GB = 5.0
 # Parameter counts provide a lower bound, not a peak-memory fit prediction.
 _MODEL_PARAMETERS_M = {"tiny": 39, "base": 74, "small": 244, "medium": 769, "turbo": 809}
 
+# Approximate public faster-whisper checkpoint sizes for the first-download notice.
+# These are planning figures, not a measurement of the bytes transferred.
+_APPROXIMATE_DOWNLOAD = {
+    "tiny": "75 MB",
+    "tiny.en": "75 MB",
+    "base": "145 MB",
+    "base.en": "145 MB",
+    "small": "488 MB",
+    "small.en": "488 MB",
+    "medium": "1.5 GB",
+    "medium.en": "1.5 GB",
+    "large-v1": "3.1 GB",
+    "large-v2": "3.1 GB",
+    "large-v3": "3.1 GB",
+    "large": "3.1 GB",
+    "turbo": "1.6 GB",
+    "large-v3-turbo": "1.6 GB",
+}
+_UNAUTHENTICATED_HUB_NOTICE = "unauthenticated requests to the HF Hub"
+
 
 def check_model_memory(
     model_size: str, free_gb: float | None, *, device: str, bytes_per_weight: int
@@ -72,6 +96,79 @@ def check_model_memory(
             "No smaller model or cloud service was selected.",
             context={"model": model_size, "device": device, "free_gb": free_gb},
         )
+
+
+def public_whisper_download_message(model_name: str) -> str:
+    """Explain a public Whisper download without asking for a Hugging Face token."""
+    size = _APPROXIMATE_DOWNLOAD.get(model_name)
+    size_text = f" (about {size})" if size else ""
+    return (
+        f"Downloading public Whisper model '{model_name}'{size_text}. "
+        "No Hugging Face token is required. "
+        "An optional HF_TOKEN only raises Hub rate limits."
+    )
+
+
+def _missing_model_cache(error: BaseException) -> bool:
+    if type(error).__name__ in {"LocalEntryNotFoundError", "CacheNotFound"}:
+        return True
+    if isinstance(error, FileNotFoundError):
+        return True
+    text = str(error).lower()
+    return "cached snapshot" in text or "local_files_only" in text or "offline mode" in text
+
+
+class _DropUnauthenticatedHubNotice(logging.Filter):
+    """Hide the Hub's anonymous rate-limit warning during a public model download."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return _UNAUTHENTICATED_HUB_NOTICE not in record.getMessage()
+
+
+@contextmanager
+def _quiet_unauthenticated_hub_notice() -> Iterator[None]:
+    """Drop the Hub warning that a public download needs ``HF_TOKEN``."""
+    notice_filter = _DropUnauthenticatedHubNotice()
+    loggers = [
+        logging.getLogger(),
+        logging.getLogger("huggingface_hub"),
+        logging.getLogger("huggingface_hub.utils._http"),
+    ]
+    for hub_logger in loggers:
+        hub_logger.addFilter(notice_filter)
+        for handler in hub_logger.handlers:
+            handler.addFilter(notice_filter)
+    try:
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r".*unauthenticated requests to the HF Hub.*",
+            )
+            yield
+    finally:
+        for hub_logger in loggers:
+            hub_logger.removeFilter(notice_filter)
+            for handler in hub_logger.handlers:
+                handler.removeFilter(notice_filter)
+
+
+def announce_public_whisper_download(model_name: str) -> str | None:
+    """Warn once, with an approximate size, when a public Whisper model is not cached."""
+    try:
+        from faster_whisper.utils import download_model
+    except ImportError:
+        return None
+    try:
+        download_model(model_name, local_files_only=True)
+    except Exception as exc:
+        if not _missing_model_cache(exc):
+            logger.debug("Could not inspect the Whisper cache for %s: %s", model_name, exc)
+            return None
+    else:
+        return None
+    message = public_whisper_download_message(model_name)
+    logger.warning(message)
+    return message
 
 
 def _vram_key(model_size: str) -> str:
@@ -425,13 +522,15 @@ class LocalWhisperTranscriber:
                 model_name = "turbo"
                 logger.info("Using turbo model (large-v3-turbo alias)")
 
-            self.model = WhisperModel(
-                model_name,
-                device=device,
-                device_index=0,
-                compute_type=compute_type,
-                num_workers=num_workers,
-            )
+            with _quiet_unauthenticated_hub_notice():
+                announce_public_whisper_download(model_name)
+                self.model = WhisperModel(
+                    model_name,
+                    device=device,
+                    device_index=0,
+                    compute_type=compute_type,
+                    num_workers=num_workers,
+                )
             self.device = device
             actual_compute_type = getattr(getattr(self.model, "model", None), "compute_type", None)
             self.compute_type = (

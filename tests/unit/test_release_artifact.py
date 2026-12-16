@@ -84,6 +84,21 @@ def test_release_artifact_check_accepts_portable_wheel(tmp_path):
     assert "Artifact contract passed" in result.stdout
 
 
+def test_release_artifact_check_accepts_a_higher_filelock_floor(tmp_path):
+    repo_root = Path(__file__).resolve().parents[2]
+    wheel = tmp_path / "scribe-2.8.1-py3-none-any.whl"
+    requirements = tuple(
+        "filelock>=4.5.3" if requirement.startswith("filelock") else requirement
+        for requirement in (*_SECURE_REQUIREMENTS, "typer>=0.9")
+    )
+    _write_wheel(wheel, requirements=requirements)
+
+    result = _run_check(repo_root, wheel)
+
+    assert result.returncode == 0, result.stderr
+    assert "Artifact contract passed" in result.stdout
+
+
 def test_release_artifact_check_accepts_build_directory(tmp_path):
     repo_root = Path(__file__).resolve().parents[2]
     wheel = tmp_path / "scribe-2.8.1-py3-none-any.whl"

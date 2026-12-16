@@ -26,17 +26,25 @@ a separate decode is not statistically independent evidence.
 
 The verifier requires a complete existing local checkpoint, including its
 configuration and tokenizer. It never downloads a missing model or tokenizer,
-falls back to a paid API, or uses primary text as its prompt. In the Python
-environment where Scribe is installed, explicitly populate the cache when desired:
+falls back to a paid API, or uses primary text as its prompt. `scribe doctor`
+prints a populate command that uses the interpreter actually running Scribe.
+Copy that command. After `uv tool install`, a bare `python` on `PATH` is often
+a different environment and does not have `faster-whisper`.
+
+The command has this shape:
 
 ```bash
-python -c "from faster_whisper.utils import download_model; download_model('large-v3'); download_model('turbo')"
+"<scribe-interpreter>" -c "from faster_whisper.utils import download_model; download_model('large-v3'); download_model('turbo')"
 ```
 
 This setup command downloads substantial weights. Inspection commands and
 `scribe init` do not download them. The primary retains its existing first-use
-model download behavior. Set `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` to
-require cached primary weights too. Full-v3 CPU int8 weights alone need about
+model download behavior. That first download names the public model and an
+approximate checkpoint size. Public Whisper weights do not need a Hugging Face
+token. A Hub notice about `HF_TOKEN` only concerns anonymous rate limits, and
+Scribe does not treat it as a missing key. Set `HF_TOKEN` only for higher Hub
+rate limits or for a gated model such as pyannote. Set `HF_HUB_OFFLINE=1` and
+`TRANSFORMERS_OFFLINE=1` to require cached primary weights too. Full-v3 CPU int8 weights alone need about
 1.6 GB of memory; the secondary is loaded after primary weights are unloaded.
 Decoding and speaker labels need additional memory. No memory or speed guarantee
 follows from this planning estimate.

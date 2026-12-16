@@ -47,8 +47,10 @@ functional, it exhibited architectural limitations:
      token and runs on CPU, so it is preferred when labeling is explicitly enabled.
    - Local labeling is disabled by default, including when extras are installed.
      Explicit CLI or configuration opt-ins enable it. The two-second speaker
-     filter and sentence smoothing can hide participants; four-or-more-speaker
-     quality evidence is required before reconsidering automatic labeling.
+     filter and sentence smoothing can still hide a weakly supported boundary.
+     A word that one speaker covers completely is kept, including a short
+     unpunctuated turn. Four-or-more-speaker quality evidence is required before
+     reconsidering automatic labeling.
    - `resolve_diarizer` tries an explicit backend first, then the preference order,
      and skips any backend whose extra or credentials are missing. pyannote without
      a token is skipped rather than chosen and then abandoned.

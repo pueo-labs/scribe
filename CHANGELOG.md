@@ -14,6 +14,22 @@ milestones that predate this repository's Git history.
 
 - Keep Python 3.11 on the compatible NumPy line while allowing NumPy 2.5 on
   Python 3.12 and newer. The lockfile resolves both interpreter ranges.
+- Accept a dependency floor newer than the recorded security fix. `filelock>=4.5.3`
+  still meets the `>=4.5.0` advisory floor, so routine updates no longer fail
+  the release-artifact and fresh-install checks.
+- Point the acoustic-review cache command at the interpreter that is running
+  Scribe. The first public Whisper download names an approximate checkpoint
+  size and does not ask for a Hugging Face token. An optional `HF_TOKEN` only
+  raises Hub rate limits.
+- Keep a short speaker turn when one speaker uniquely covers that word. A
+  boundary straddle, an exact tie, and a word with no direct overlap stay
+  distinguishable from that strong attribution.
+
+### Changed
+
+- Raised the locked minimums for `openai` 3.71.0, `filelock` 4.6.1, `yt-dlp`
+  2026.12.12, `transformers` 5.27.1, `hypothesis` 6.177.0, and `virtualenv`
+  21.18.1. The filelock and virtualenv advisory floors are unchanged.
 
 ## [2.15.3] - 2026-12-08
 
