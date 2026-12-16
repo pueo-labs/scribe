@@ -1,10 +1,17 @@
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
 
-from scribe.core.local_whisper import LocalWhisperTranscriber, transcribe_with_local_whisper
+from scribe.core.local_whisper import (
+    LocalWhisperTranscriber,
+    _quiet_unauthenticated_hub_notice,
+    announce_public_whisper_download,
+    public_whisper_download_message,
+    transcribe_with_local_whisper,
+)
 from scribe.exceptions import TranscriptionError
 from scribe.models.gpu import GPUConfig
 from scribe.models.transcript import Transcript, TranscriptSegment
@@ -83,6 +90,50 @@ def test_load_model_maps_legacy_turbo_alias() -> None:
     whisper_model.assert_called_once()
     assert whisper_model.call_args.args[0] == "turbo"
     assert transcriber.model == whisper_model.return_value
+
+
+def test_public_download_notice_names_size_and_does_not_require_a_token() -> None:
+    message = public_whisper_download_message("tiny")
+    assert "tiny" in message
+    assert "about 75 MB" in message
+    assert "No Hugging Face token is required" in message
+    assert "HF_TOKEN" in message
+
+
+def test_announce_public_download_only_when_the_model_is_missing() -> None:
+    with patch(
+        "faster_whisper.utils.download_model",
+        side_effect=FileNotFoundError("local_files_only"),
+    ):
+        missing = announce_public_whisper_download("tiny")
+    assert missing is not None
+    assert "about 75 MB" in missing
+
+    with patch("faster_whisper.utils.download_model", return_value="/cache/tiny"):
+        assert announce_public_whisper_download("tiny") is None
+
+
+def test_unauthenticated_hub_notice_is_hidden_during_public_download() -> None:
+    hub_logger = logging.getLogger("huggingface_hub.utils._http")
+    records: list[str] = []
+
+    class Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record.getMessage())
+
+    handler = Capture(level=logging.WARNING)
+    hub_logger.addHandler(handler)
+    hub_logger.setLevel(logging.WARNING)
+    try:
+        with _quiet_unauthenticated_hub_notice():
+            hub_logger.warning(
+                "You are sending unauthenticated requests to the HF Hub. "
+                "Please set a HF_TOKEN to enable higher rate limits and faster downloads."
+            )
+            hub_logger.warning("model download failed")
+    finally:
+        hub_logger.removeHandler(handler)
+    assert records == ["model download failed"]
 
 
 def test_load_model_wraps_missing_dependency() -> None:

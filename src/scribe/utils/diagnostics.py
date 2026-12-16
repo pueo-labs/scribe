@@ -349,7 +349,7 @@ class SystemDiagnostics:
                 message=f"{verifier} not cached; {consequence}",
                 details=cache_status.reason,
                 fix_suggestion=(
-                    f"Cache it in Scribe's Python environment: {cache_status.populate_command} "
+                    f"Cache it with Scribe's interpreter: {cache_status.populate_command} "
                     "(or use --quality accurate / --verification off for one-pass output)"
                 ),
             )

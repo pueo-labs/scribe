@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,11 +16,21 @@ def verifier_download_name(model: str) -> str:
     return "turbo" if model == "large-v3-turbo" else model
 
 
+def _quote_interpreter(executable: str) -> str:
+    """Quote an interpreter path for cmd, PowerShell, and POSIX shells."""
+    return '"' + executable.replace('"', "") + '"'
+
+
 def verifier_populate_command(model: str) -> str:
-    """Return the explicit cache-population command documented in docs/ACOUSTIC_REVIEW.md."""
+    """Return a cache command for the interpreter that is running Scribe.
+
+    ``uv tool install`` puts faster-whisper in that interpreter. A bare ``python``
+    on ``PATH`` is often a different environment.
+    """
     download_key = verifier_download_name(model)
+    executable = _quote_interpreter(sys.executable)
     return (
-        'python -c "from faster_whisper.utils import download_model; '
+        f'{executable} -c "from faster_whisper.utils import download_model; '
         f"download_model('{download_key}')\""
     )
 
@@ -33,7 +44,7 @@ class VerifierNotCachedError(TranscriptionError):
         detail = f" ({reason})" if reason else ""
         super().__init__(
             f"Acoustic review verifier '{model}' is not cached locally{detail}. "
-            f"Populate it in Scribe's Python environment with: {self.populate_command}"
+            f"Populate it with Scribe's interpreter: {self.populate_command}"
         )
 
 

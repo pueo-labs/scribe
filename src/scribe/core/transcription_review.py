@@ -157,7 +157,7 @@ def complete_review(
                 f"Local acoustic review skipped: verifier model '{verifier}' is not cached locally "
                 "(no download or cloud fallback was attempted). "
                 "Primary transcript and source audio retained. "
-                f"Cache it in Scribe's Python environment with: {populate_cmd} "
+                f"Cache it with Scribe's interpreter: {populate_cmd} "
                 "(or use --quality accurate or --verification off for deliberate one-pass output)."
             )
         else:

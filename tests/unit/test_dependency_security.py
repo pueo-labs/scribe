@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
@@ -70,6 +71,17 @@ def _named_requirements(requirements: list[str]) -> dict[str, Requirement]:
     }
 
 
+def _accepts_known_fix_or_newer(specifier: SpecifierSet, fixed: str) -> bool:
+    """A floor at or above the known fix still rejects the vulnerable release."""
+    fixed_version = Version(fixed)
+    if fixed_version in specifier:
+        return True
+    lower_bounds = [
+        Version(spec.version) for spec in specifier if spec.operator in {">=", ">", "=="}
+    ]
+    return bool(lower_bounds) and max(lower_bounds) >= fixed_version
+
+
 def test_direct_metadata_rejects_vulnerable_releases_and_accepts_the_fix():
     configuration = tomllib.loads((ROOT / "pyproject.toml").read_text())
     project = configuration["project"]
@@ -82,21 +94,21 @@ def test_direct_metadata_rejects_vulnerable_releases_and_accepts_the_fix():
         requirement = base[name]
         assert requirement.marker is None
         assert Version(vulnerable) not in requirement.specifier
-        assert Version(fixed) in requirement.specifier
+        assert _accepts_known_fix_or_newer(requirement.specifier, fixed)
     pillow = tray["pillow"]
     assert Version("12.3.0") not in pillow.specifier
-    assert Version("13.0.0") in pillow.specifier
+    assert _accepts_known_fix_or_newer(pillow.specifier, "13.0.0")
     assert pillow.marker is None
 
     setuptools = build["setuptools"]
     assert Version("83.0.0") not in setuptools.specifier
-    assert Version("84.1.0") in setuptools.specifier
+    assert _accepts_known_fix_or_newer(setuptools.specifier, "84.1.0")
 
     for name, (vulnerable, fixed) in DEV_SECURITY_FLOORS.items():
         requirement = dev[name]
         assert requirement.marker is None
         assert Version(vulnerable) not in requirement.specifier
-        assert Version(fixed) in requirement.specifier
+        assert _accepts_known_fix_or_newer(requirement.specifier, fixed)
         assert name not in base
 
 

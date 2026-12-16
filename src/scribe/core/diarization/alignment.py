@@ -9,9 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import Literal
 
 from scribe.core.diarization.base import DiarizationResult, SpeakerTurn
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
+
+SpeakerSupport = Literal["strong", "weak", "tie", "none"]
+# Ignore sub-millisecond overlap left by timestamp rounding.
+_UNIQUE_COVERAGE_SLACK = 0.001
 
 
 def _union_length(intervals: list[tuple[float, float]]) -> float:
@@ -52,6 +57,42 @@ def dominant_speaker(start: float, end: float, turns: Sequence[SpeakerTurn]) -> 
     totals = {speaker: _union_length(intervals) for speaker, intervals in clipped.items()}
     # Most coverage wins; earliest-appearing speaker breaks ties.
     return min(totals, key=lambda s: (-totals[s], order[s]))
+
+
+def word_speaker_support(
+    start: float, end: float, turns: Sequence[SpeakerTurn]
+) -> tuple[str | None, SpeakerSupport]:
+    """Classify direct speaker evidence on ``[start, end]``.
+
+    ``strong`` means one speaker covers the word and no other speaker overlaps it.
+    ``weak`` means one speaker leads on a partial word or a boundary straddle.
+    ``tie`` means the leading coverages are equal. The returned speaker is then the
+    earliest turn, matching :func:`dominant_speaker`, and the kind is what keeps a
+    tie from looking like strong attribution. ``none`` means no turn overlaps.
+    """
+    duration = end - start
+    if duration <= 0:
+        return None, "none"
+    clipped: dict[str, list[tuple[float, float]]] = {}
+    order: dict[str, int] = {}
+    for index, turn in enumerate(turns):
+        lo = max(start, turn.start)
+        hi = min(end, turn.end)
+        if hi > lo:
+            clipped.setdefault(turn.speaker, []).append((lo, hi))
+            order.setdefault(turn.speaker, index)
+    if not clipped:
+        return None, "none"
+    totals = {speaker: _union_length(intervals) for speaker, intervals in clipped.items()}
+    ranked = sorted(totals, key=lambda speaker: (-totals[speaker], order[speaker]))
+    winner = ranked[0]
+    best = totals[winner]
+    second = totals[ranked[1]] if len(ranked) > 1 else 0.0
+    if len(ranked) > 1 and abs(best - second) <= _UNIQUE_COVERAGE_SLACK:
+        return winner, "tie"
+    if second <= _UNIQUE_COVERAGE_SLACK and best >= duration - _UNIQUE_COVERAGE_SLACK:
+        return winner, "strong"
+    return winner, "weak"
 
 
 def assign_speakers(transcript: Transcript, turns: Sequence[SpeakerTurn]) -> Transcript:
@@ -130,7 +171,10 @@ def _sentences(words: Sequence[TranscriptWord]) -> list[range]:
     return ranges
 
 
-def smooth_word_speakers(words: Sequence[TranscriptWord]) -> tuple[TranscriptWord, ...]:
+def smooth_word_speakers(
+    words: Sequence[TranscriptWord],
+    protected: Sequence[bool] | None = None,
+) -> tuple[TranscriptWord, ...]:
     """Remove speaker flips that are diarization jitter rather than real turns.
 
     Diarizers are least certain at turn edges, so word-level assignment can hand
@@ -138,9 +182,13 @@ def smooth_word_speakers(words: Sequence[TranscriptWord]) -> tuple[TranscriptWor
     each sentence, short sentences take their majority speaker (by speaking time)
     and short minority runs in longer sentences are absorbed into the majority.
     Sentences are never merged, so a one-word backchannel such as "Yeah." from
-    another participant is kept.
+    another participant is kept. ``protected`` marks words whose speaker uniquely
+    covers them; those labels are not replaced by the sentence majority.
     """
     smoothed = list(words)
+    keep = tuple(protected) if protected is not None else (False,) * len(smoothed)
+    if len(keep) != len(smoothed):
+        raise ValueError("protected flags must match the word sequence")
     for sentence in _sentences(smoothed):
         members = [smoothed[i] for i in sentence]
         durations: dict[str, float] = {}
@@ -154,7 +202,8 @@ def smooth_word_speakers(words: Sequence[TranscriptWord]) -> tuple[TranscriptWor
         majority = max(durations, key=lambda speaker: durations[speaker])
         if len(members) <= _SHORT_SENTENCE_WORDS:
             for i in sentence:
-                smoothed[i] = replace(smoothed[i], speaker=majority)
+                if not keep[i]:
+                    smoothed[i] = replace(smoothed[i], speaker=majority)
             continue
         # Absorb short minority runs into the sentence majority.
         run_start = sentence.start
@@ -165,8 +214,10 @@ def smooth_word_speakers(words: Sequence[TranscriptWord]) -> tuple[TranscriptWor
             run = range(run_start, i)
             speaker = smoothed[run_start].speaker
             seconds = smoothed[i - 1].end - smoothed[run_start].start
-            if speaker != majority and (
-                len(run) <= _ISLAND_MAX_WORDS or seconds <= _ISLAND_MAX_SECONDS
+            if (
+                speaker != majority
+                and not any(keep[j] for j in run)
+                and (len(run) <= _ISLAND_MAX_WORDS or seconds <= _ISLAND_MAX_SECONDS)
             ):
                 for j in run:
                     smoothed[j] = replace(smoothed[j], speaker=majority)
@@ -219,8 +270,18 @@ def _split_by_speaker(
 def label_words(
     words: Sequence[TranscriptWord], ordered_turns: Sequence[SpeakerTurn]
 ) -> tuple[TranscriptWord, ...]:
-    """Label, gap-fill, and smooth a word sequence against sorted speaker turns."""
-    return smooth_word_speakers(_fill_unlabeled(align_words(words, ordered_turns)))
+    """Label, gap-fill, and smooth a word sequence against sorted speaker turns.
+
+    A word that one speaker covers completely is protected from smoothing. A
+    boundary straddle, an exact tie, and a word with no overlapping turn are not.
+    """
+    protected = tuple(
+        word_speaker_support(word.start, word.end, ordered_turns)[1] == "strong" for word in words
+    )
+    return smooth_word_speakers(
+        _fill_unlabeled(align_words(words, ordered_turns)),
+        protected=protected,
+    )
 
 
 def resegment_by_words(

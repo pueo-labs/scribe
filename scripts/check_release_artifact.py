@@ -15,6 +15,12 @@ import zipfile
 from email.parser import BytesParser
 from pathlib import Path, PurePosixPath
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.check_installed_requirements import requirement_meets_floor
+
 WORKSPACE_ONLY_REQUIREMENTS = {"scribe-audio-core"}
 REQUIRED_RUNTIME_REQUIREMENTS = {"deal"}
 # Unlocked installs read these floors from the wheel. The universal lock is not
@@ -107,7 +113,7 @@ def _require_security_floors(requirements: list[str]) -> None:
         f"{name} ({spec}; required {SECURITY_REQUIREMENT_FLOORS[name]})"
         for name, specs in found.items()
         for spec in specs
-        if SECURITY_REQUIREMENT_FLOORS[name] not in spec
+        if not requirement_meets_floor(spec, SECURITY_REQUIREMENT_FLOORS[name])
     ]
     if weak:
         joined = ", ".join(weak)

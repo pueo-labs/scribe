@@ -26,6 +26,45 @@ def requirement_name(requirement: str) -> str:
     return re.sub(r"[-_.]+", "-", match.group(0)).lower()
 
 
+def _numeric_version(text: str) -> tuple[int, ...]:
+    numbers: list[int] = []
+    for part in text.split("."):
+        digits = ""
+        for char in part:
+            if char.isdigit():
+                digits += char
+            else:
+                break
+        if not digits:
+            break
+        numbers.append(int(digits))
+    return tuple(numbers)
+
+
+def _version_at_least(declared: tuple[int, ...], required: tuple[int, ...]) -> bool:
+    width = max(len(declared), len(required))
+    padded_declared = declared + (0,) * (width - len(declared))
+    padded_required = required + (0,) * (width - len(required))
+    return padded_declared >= padded_required
+
+
+def requirement_meets_floor(spec: str, floor: str) -> bool:
+    """Return True when ``spec`` excludes every version older than ``floor``.
+
+    ``floor`` is a minimum such as ``>=4.5.0``. A higher lower bound such as
+    ``filelock>=4.5.3`` still meets that advisory floor.
+    """
+    if not floor.startswith(">="):
+        raise ValueError(f"Unsupported security floor: {floor}")
+    required = _numeric_version(floor[2:])
+    if ">=" not in spec or not required:
+        return False
+    declared = _numeric_version(spec.split(">=", 1)[1].split(",", 1)[0].strip())
+    if not declared:
+        return False
+    return _version_at_least(declared, required)
+
+
 def floor_failures(requirements: list[str]) -> list[str]:
     found: dict[str, list[str]] = {name: [] for name in SECURITY_FLOORS}
     for requirement in requirements:
@@ -38,7 +77,7 @@ def floor_failures(requirements: list[str]) -> list[str]:
         f"{spec} is below {SECURITY_FLOORS[name]}"
         for name, specs in found.items()
         for spec in specs
-        if SECURITY_FLOORS[name] not in spec
+        if not requirement_meets_floor(spec, SECURITY_FLOORS[name])
     )
     return failures
 
