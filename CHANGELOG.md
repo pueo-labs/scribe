@@ -4,11 +4,21 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.3 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.4 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.4] - 2026-12-16
+
+This reliability patch keeps Python 3.11 on the compatible NumPy line, accepts
+a dependency floor newer than the recorded security fix, raises the locked
+openai, filelock, yt-dlp, transformers, hypothesis, and virtualenv minimums,
+points the acoustic-review cache command at the interpreter that is running
+Scribe, and keeps a uniquely covered short speaker turn. It does not claim
+completion of the clean-machine, real OBS, or desktop hardware records;
+operational proof moves from `2.15.4` to `2.15.5`.
 
 ### Fixed
 
