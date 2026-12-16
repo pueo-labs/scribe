@@ -4,11 +4,20 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.4 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.15.5 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.15.5] - 2026-12-16
+
+This recording-safety patch keeps the file OBS names when a newer file is in
+another folder. A partial report, more than one fresh file, or a file that is
+not MP4 or MKV leaves every recording in place, and Scribe checks that file
+again before a move, remux, or delete. It does not claim completion of the
+clean-machine, real OBS, or desktop hardware records; operational proof moves
+from `2.15.5` to `2.15.6`.
 
 ### Fixed
 
