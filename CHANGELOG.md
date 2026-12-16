@@ -10,6 +10,13 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep the recording OBS named when a newer file is in another folder. A partial
+  report, more than one fresh file, or a file that is not MP4 or MKV leaves
+  every recording in place. Scribe checks the file identity again before it
+  moves, remuxes, or deletes that recording.
+
 ## [2.15.4] - 2026-12-16
 
 This reliability patch keeps Python 3.11 on the compatible NumPy line, accepts

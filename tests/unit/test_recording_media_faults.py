@@ -24,6 +24,7 @@ from scribe.core.recording_media import (
     recording_media_snapshot,
     remux_mkv_to_mp4,
     safe_recording_filename,
+    select_recording_media,
     usable_reported_media,
     wait_until_file_finalized,
 )
@@ -285,6 +286,147 @@ def test_finalize_recording_media_handles_mkv_fallback_and_cross_device_copy(
         pytest.raises(ProcessError, match="Directory not writable"),
     ):
         ensure_dir_writable(out_dir)
+
+
+def test_reported_original_keeps_its_bytes_when_a_newer_file_exists(tmp_path: Path) -> None:
+    now = time.time()
+    original_dir = tmp_path / "obs"
+    other_dir = tmp_path / "other"
+    out_dir = tmp_path / "out"
+    original_dir.mkdir()
+    other_dir.mkdir()
+    original = original_dir / "capture.mp4"
+    original.write_bytes(b"original-bytes")
+    decoy = other_dir / "newer.mkv"
+    decoy.write_bytes(b"unrelated-newer")
+    os.utime(decoy, (now + 30, now + 30))
+
+    path, ext, identity = select_recording_media(
+        reported_path=str(original),
+        primary_dir=str(original_dir),
+        start_ts=now,
+        candidate_dirs=(original_dir, other_dir),
+    )
+    final = finalize_recording_media(
+        path,
+        ext,
+        "Standup",
+        now,
+        out_dir,
+        identity=identity,
+        ffmpeg_path_fn=lambda: None,
+    )
+
+    assert final.read_bytes() == b"original-bytes"
+    assert not original.exists()
+    assert decoy.read_bytes() == b"unrelated-newer"
+
+
+def test_partial_or_ambiguous_report_leaves_every_file_untouched(tmp_path: Path) -> None:
+    now = time.time()
+    folder = tmp_path / "obs"
+    folder.mkdir()
+    first = folder / "a.mp4"
+    second = folder / "b.mkv"
+    first.write_bytes(b"aaa")
+    second.write_bytes(b"bbb")
+
+    with pytest.raises(ProcessError, match="left every other file untouched"):
+        select_recording_media(
+            reported_path=str(folder / "missing.mp4"),
+            primary_dir=str(folder),
+            start_ts=now,
+            candidate_dirs=(folder,),
+        )
+    with pytest.raises(ProcessError, match="left all of them untouched"):
+        select_recording_media(
+            reported_path=None,
+            primary_dir=str(folder),
+            start_ts=now,
+            candidate_dirs=(folder,),
+        )
+
+    assert first.read_bytes() == b"aaa"
+    assert second.read_bytes() == b"bbb"
+
+
+def test_wrong_format_report_does_not_adopt_another_recording(tmp_path: Path) -> None:
+    now = time.time()
+    folder = tmp_path / "obs"
+    folder.mkdir()
+    notes = folder / "notes.txt"
+    notes.write_text("not video", encoding="utf-8")
+    capture = folder / "capture.mp4"
+    capture.write_bytes(b"keep-me")
+
+    with pytest.raises(ProcessError, match="not an MP4 or MKV"):
+        select_recording_media(
+            reported_path=str(notes),
+            primary_dir=str(folder),
+            start_ts=now,
+            candidate_dirs=(folder,),
+        )
+
+    assert capture.read_bytes() == b"keep-me"
+    assert notes.read_text(encoding="utf-8") == "not video"
+
+
+def test_confirmed_file_wins_over_a_newer_unrelated_file(tmp_path: Path) -> None:
+    now = time.time()
+    folder = tmp_path / "obs"
+    folder.mkdir()
+    watched = folder / "watched.mkv"
+    watched.write_bytes(b"watched")
+    decoy = folder / "newer.mp4"
+    decoy.write_bytes(b"decoy")
+    os.utime(decoy, (now + 50, now + 50))
+
+    path, ext, _identity = select_recording_media(
+        reported_path="",
+        confirmed_path=str(watched),
+        primary_dir=str(folder),
+        start_ts=now,
+        candidate_dirs=(folder,),
+    )
+
+    assert (path, ext) == (str(watched), ".mkv")
+    assert decoy.read_bytes() == b"decoy"
+
+
+def test_changed_bytes_block_move_remux_and_deletion(tmp_path: Path) -> None:
+    now = time.time()
+    folder = tmp_path / "obs"
+    out_dir = tmp_path / "out"
+    folder.mkdir()
+    media = folder / "capture.mkv"
+    media.write_bytes(b"original-mkv")
+    _path, ext, identity = select_recording_media(
+        reported_path=str(media),
+        primary_dir=str(folder),
+        start_ts=now,
+        candidate_dirs=(folder,),
+    )
+
+    def swap_then_remux(_src: str, dst: str) -> bool:
+        media.write_bytes(b"swapped-during-remux")
+        Path(dst).write_bytes(b"should-not-remain")
+        return True
+
+    with pytest.raises(ProcessError, match="left untouched"):
+        finalize_recording_media(
+            media,
+            ext,
+            "Standup",
+            now,
+            out_dir,
+            identity=identity,
+            ffmpeg_path_fn=lambda: Path("ffmpeg"),
+            remux_fn=swap_then_remux,
+        )
+
+    assert media.read_bytes() == b"swapped-during-remux"
+    assert list(folder.glob("*.mp4")) == []
+    assert not out_dir.exists()
 
 
 @given(

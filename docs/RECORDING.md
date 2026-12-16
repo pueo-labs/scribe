@@ -153,7 +153,11 @@ handling requirements.
 ## Reliability boundary
 
 Scribe can validate control responses, output progress, file growth, finalization,
-and session evidence. It cannot guarantee external hardware, OBS scenes and
+and session evidence. It moves the file OBS named, or the single file it watched
+grow. A newer file in another folder does not replace that choice. If OBS names
+a file that is not MP4 or MKV, names a path that is not a fresh recording, or
+does not name one file when several fresh recordings match, Scribe leaves every
+file in place and says why. It cannot guarantee external hardware, OBS scenes and
 plugins, operating-system audio routing, available disk space, power, or device
 permissions. For a meeting that cannot be repeated, use a short preflight capture
 and an independent authorized backup recording when policy permits it.

@@ -120,6 +120,10 @@ from scribe.core.obs_websocket import (
     wait_for_obs_startup as _wait_for_obs_startup_impl,
 )
 from scribe.core.recording_media import (
+    MediaIdentity,
+    private_obs_fallback_dir,
+)
+from scribe.core.recording_media import (
     confirm_recording_file_progress as _confirm_recording_file_progress_impl,
 )
 from scribe.core.recording_media import (
@@ -138,9 +142,6 @@ from scribe.core.recording_media import (
     normalized_media_path as _normalized_media_path_impl,
 )
 from scribe.core.recording_media import (
-    private_obs_fallback_dir,
-)
-from scribe.core.recording_media import (
     recording_media_snapshot as _recording_media_snapshot_impl,
 )
 from scribe.core.recording_media import (
@@ -148,6 +149,9 @@ from scribe.core.recording_media import (
 )
 from scribe.core.recording_media import (
     safe_recording_filename as _safe_recording_filename_impl,
+)
+from scribe.core.recording_media import (
+    select_recording_media as _select_recording_media_impl,
 )
 from scribe.core.recording_media import (
     usable_reported_media as _usable_reported_media_impl,
@@ -310,21 +314,19 @@ class OBSRecorder:
                 stop_result = self._wait_for_stop_with_input(client, stop_event)
                 self._session.advance(RecordingEvent.STOP_REQUESTED)
 
-                media_result = self._usable_reported_media(stop_result.output_path, start_ts)
-                if media_result is None and confirmed_media is not None:
-                    media_result = confirmed_media
-                if media_result is None:
-                    try:
-                        media_result = self._discover_recorded_media(
-                            eff_dir,
-                            start_ts,
-                            exclude=media_baseline,
-                        )
-                    except ProcessError:
-                        with suppress(ValueError):
-                            self._session.advance(RecordingEvent.MEDIA_MISSING)
-                        raise
-                media, ext = media_result
+                confirmed_path = confirmed_media[0] if confirmed_media is not None else None
+                try:
+                    media, ext, identity = self._select_recording_media(
+                        reported_path=stop_result.output_path,
+                        confirmed_path=confirmed_path,
+                        primary_dir=eff_dir,
+                        start_ts=start_ts,
+                        exclude=media_baseline,
+                    )
+                except ProcessError:
+                    with suppress(ValueError):
+                        self._session.advance(RecordingEvent.MEDIA_MISSING)
+                    raise
                 self._session.advance(RecordingEvent.MEDIA_FOUND)
 
                 if not self._wait_until_file_finalized(media):
@@ -332,7 +334,9 @@ class OBSRecorder:
                         "OBS did not finish the recording file, so Scribe left the "
                         f"live file untouched: {media}. Check OBS before processing it."
                     )
-                final_path = self._finalize_recording(media, ext, meeting_name, start_ts)
+                final_path = self._finalize_recording(
+                    media, ext, meeting_name, start_ts, identity=identity
+                )
                 if stop_result.unexpected_stop:
                     raise ProcessError(
                         "OBS stopped recording unexpectedly before Scribe received a stop "
@@ -364,6 +368,24 @@ class OBSRecorder:
                 f"OBS WebSocket connection failed: {exc}",
                 context={"phase": self._session.phase.value},
             ) from exc
+
+    @staticmethod
+    def _select_recording_media(
+        *,
+        reported_path: str | None,
+        primary_dir: str | Path,
+        start_ts: float,
+        confirmed_path: str | None = None,
+        exclude: set[str] | None = None,
+    ) -> tuple[str, str, MediaIdentity]:
+        """Choose the capture Scribe may move, or leave every file in place."""
+        return _select_recording_media_impl(
+            reported_path=reported_path,
+            primary_dir=primary_dir,
+            start_ts=start_ts,
+            confirmed_path=confirmed_path,
+            exclude=exclude,
+        )
 
     @staticmethod
     def _usable_reported_media(path: str | None, start_ts: float) -> tuple[str, str] | None:
@@ -531,10 +553,14 @@ class OBSRecorder:
         console.print("[cyan]Waiting for OBS to finalize file...[/cyan]")
         console.print("[dim]This may take a few seconds...[/dim]")
 
-        reported_media = self._usable_reported_media(stopped_path, start_ts)
-        if reported_media is not None:
-            found_path, ext = reported_media
-            recorded_path = Path(found_path)
+        media, ext, identity = self._select_recording_media(
+            reported_path=stopped_path,
+            confirmed_path=found_path,
+            primary_dir=str(self.output_folder),
+            start_ts=start_ts,
+            exclude=media_baseline,
+        )
+        recorded_path = Path(media)
 
         if not self._wait_until_file_finalized(str(recorded_path)):
             raise ProcessError(
@@ -544,7 +570,9 @@ class OBSRecorder:
             )
 
         self._session.advance(RecordingEvent.MEDIA_FOUND)
-        final_path = self._finalize_recording(recorded_path, ext, meeting_name, start_ts)
+        final_path = self._finalize_recording(
+            recorded_path, ext, meeting_name, start_ts, identity=identity
+        )
         self._session.advance(RecordingEvent.FINALIZED)
         return final_path
 
@@ -941,7 +969,13 @@ class OBSRecorder:
         )
 
     def _finalize_recording(
-        self, media_path: str | Path, ext: str, meeting_name: str, start_ts: float
+        self,
+        media_path: str | Path,
+        ext: str,
+        meeting_name: str,
+        start_ts: float,
+        *,
+        identity: MediaIdentity | None = None,
     ) -> Path:
         """Finalize recording file."""
         from scribe.utils.logging import console
@@ -952,6 +986,7 @@ class OBSRecorder:
             meeting_name,
             start_ts,
             self.output_folder,
+            identity=identity,
             ffmpeg_path_fn=get_ffmpeg_path,
             remux_fn=self._remux_mkv_to_mp4,
             safe_filename_fn=self._safe_filename,
