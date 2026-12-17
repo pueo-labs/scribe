@@ -197,7 +197,7 @@ wheels = [
 
 [[package]]
 name = "anthropic"
-version = "2.20.0"
+version = "2.21.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -209,9 +209,9 @@ dependencies = [
     { name = "sniffio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/30/30/719b9a853c690db065999043646ad7e26bd45d5639ea2f17bb2c70393c54/anthropic-2.20.0.tar.gz", hash = "sha256:ccea8215a31c3bf5d81eb583c68a4017e1508cb605d2462f65a5cc41ea2d0281", size = 2336077, upload-time = "2026-12-10T18:10:40.079Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/4d/63250f0ed6aba89f294a62e4a3eca4ee34f62084df32ee28a00b205bebbb/anthropic-2.21.0.tar.gz", hash = "sha256:13c152a918a0e6fb42a0561fa47864634e1a27c5e0a35edcc8de14bba2379f1a", size = 2380705, upload-time = "2026-12-14T20:12:57.645Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d7/e3/65da88f8df1e30b7089f6109f56277b88ab68c58eccfdcd0c784a9fec4b2/anthropic-2.20.0-py3-none-any.whl", hash = "sha256:0aeaf59a2136432f2eb56cb99c4567c0e3fb1f844f6a6809fa4b49ab562f88f9", size = 3068657, upload-time = "2026-12-10T18:10:38.574Z" },
+    { url = "https://files.pythonhosted.org/packages/58/26/ec5a102f16b570b997202f4089c94316a1b72efe0c03761d53c344a95b20/anthropic-2.21.0-py3-none-any.whl", hash = "sha256:dff2d185e8cf2bf31088b2ab5b40db4273ddb4df69b411e48dfd691efd50ca80", size = 3148563, upload-time = "2026-12-14T20:12:56.18Z" },
 ]
 
 [[package]]
@@ -2753,7 +2753,7 @@ wheels = [
 
 [[package]]
 name = "mlx-audio"
-version = "0.6.10"
+version = "0.6.11"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -2775,9 +2775,9 @@ dependencies = [
     { name = "transformers", extra = ["chat-template"] },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/16/da/7032b0014509378c759f2c8f12822a209f96054d3891e1a84a10f06774c4/mlx_audio-0.6.10.tar.gz", hash = "sha256:49850392edab63a6feb28521d25845f472167c68cebdb38d62e3df93a24863e5", size = 2389828, upload-time = "2026-12-07T16:18:55.175Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/94/42/d1ebaa4424546eacb00ffac359da7d11c4ac685dbb967c72b23a8d8a8352/mlx_audio-0.6.11.tar.gz", hash = "sha256:cbf3da49a435beaa273cccc193370b77eac7f1340a57f989c28098519dadf676", size = 2720389, upload-time = "2026-12-14T21:52:20.058Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e4/1d/4e1476463304e25151fc8a9435ca8f06e0e4034d47dcfb3837756e364c82/mlx_audio-0.6.10-py3-none-any.whl", hash = "sha256:8c98f8107a513e2a7de7a8ac0ad8d580e7683c9fa9c3afe714884da365303716", size = 2871043, upload-time = "2026-12-07T16:18:53.654Z" },
+    { url = "https://files.pythonhosted.org/packages/36/d7/9f18168c0cb255f44721b8e0687860e2667ee6002476cdbda7dc7d1d7f62/mlx_audio-0.6.11-py3-none-any.whl", hash = "sha256:32251438d5365e2146db85cfa765c82c19669a54deb2ee27350275a322bfddaa", size = 3225895, upload-time = "2026-12-14T21:52:18.536Z" },
 ]
 
 [[package]]
@@ -8120,7 +8120,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "anthropic", marker = "extra == 'providers'", specifier = ">=2.20.0" },
+    { name = "anthropic", marker = "extra == 'providers'", specifier = ">=2.21.0" },
     { name = "audioop-lts", marker = "python_full_version >= '3.13'" },
     { name = "av", specifier = ">=11,<19" },
     { name = "deal", specifier = ">=4.1" },
@@ -8132,7 +8132,7 @@ requires-dist = [
     { name = "librosa", marker = "extra == 'diarize-nemotron'", specifier = ">=0.11.0" },
     { name = "lightning", marker = "extra == 'diarize'", specifier = ">=2.6.6" },
     { name = "mako", marker = "extra == 'diarize'", specifier = ">=1.4.2" },
-    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'diarize-mlx'", specifier = ">=0.6.9" },
+    { name = "mlx-audio", marker = "platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'diarize-mlx'", specifier = ">=0.6.11" },
     { name = "mlx-whisper", marker = "extra == 'mlx'", specifier = ">=0.4.0" },
     { name = "multidict", marker = "extra == 'diarize'", specifier = ">=7.2.1,<8" },
     { name = "numpy", marker = "python_full_version < '3.12'", specifier = ">=1.24.0,<2.5" },

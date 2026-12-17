@@ -80,7 +80,7 @@ whispercpp = [
 
 # Optional SDKs for non-OpenAI cloud intelligence providers.
 providers = [
-    "anthropic>=2.20.0",
+    "anthropic>=2.21.0",
     "google-genai>=3.9.0",
 ]
 
@@ -106,7 +106,7 @@ diarize-nemotron = [
 
 # The released mlx-audio wheel includes the Nemotron diarization module.
 diarize-mlx = [
-    "mlx-audio>=0.6.9 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio>=0.6.11 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 # Voice I/O: global-hotkey dictation (speech to type) and read-aloud (local TTS).
