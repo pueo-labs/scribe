@@ -78,7 +78,7 @@ scribe batch *.mp4 -o ./archive --format json,md
 scribe meeting.mp4 --quality accurate           # full large-v3, one pass
 scribe meeting.mp4 --notes                      # opt-in local Ollama notes
 scribe rec --check && scribe rec "Team Meeting"
-scribe query "action item"
+scribe query "budget approval" --since 2026-01-01
 ```
 
 ![Scribe recording settings in a terminal](docs/assets/cli-recording-preview.png)
