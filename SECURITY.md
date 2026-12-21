@@ -42,8 +42,10 @@ audit does not make untrusted model checkpoints or executables safe.
 GitHub dependency alerts and daily Dependabot update checks are enabled across
 `uv`, `pre-commit`, GitHub Actions, Go, and Rust (`.github/dependabot.yml`).
 Grouped minor and patch updates merge automatically only after every required
-CI gate passes; major updates open separately for maintainer review. Security
-updates take priority over the regular schedule. A compatibility pin must name
+CI gate passes; major updates open separately for maintainer review. Automatic
+security-update pull requests are not enabled. Maintainers handle an alert ahead
+of the regular schedule. CI scans the full Git history for secrets on every
+change. A compatibility pin must name
 its reason, validation gap, and review trigger in an ADR or adjacent source
 comment. Silently disabling an alert, audit, or required gate is not an accepted
 remediation.

@@ -14,12 +14,14 @@ Every change to `main` must pass:
 - Strict mypy for `src/scribe`.
 - Python 3.11, 3.12, 3.13, and 3.14 unit tests.
 - The combined statement-and-branch coverage gate at or above 85 percent.
-- Windows and macOS platform smoke tests.
 - Pre-commit repository hygiene checks.
 - A zero-exception dependency vulnerability audit.
 - Root-wheel build, metadata, license, and isolated-install checks.
-- Go tray source validation on Windows.
-- Rust formatting, Clippy with warnings denied, and tests.
+- Rust formatting, Clippy with warnings denied, tests, and a dependency audit.
+- A full-history secret scan.
+
+Nightly runs, version tags, manual runs, and pull requests labeled `windows` also
+pass Windows and macOS platform smoke tests and Go tray source validation.
 
 CI results are the source of truth for current pass counts. Documentation records
 the enforced contract rather than a test count that becomes stale whenever tests
