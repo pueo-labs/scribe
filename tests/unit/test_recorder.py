@@ -2036,16 +2036,24 @@ class TestFinalizeRecording:
         assert result.suffix == ".mp4"
 
     def test_replace_fallback_to_copy(self, recorder, tmp_path):
-        """os.replace fails → falls back to shutil.copy2."""
+        """A cross-device rename falls back to an atomic copy."""
         src = tmp_path / "src" / "rec.mp4"
         src.parent.mkdir()
         src.write_bytes(b"video data")
         recorder.output_folder = tmp_path / "out"
         recorder.output_folder.mkdir()
 
-        with patch("os.replace", side_effect=OSError("cross-device")):
+        real_replace = os.replace
+
+        def replace_within_folder_only(source, target):
+            if Path(source).parent != Path(target).parent:
+                raise OSError("cross-device")
+            real_replace(source, target)
+
+        with patch("os.replace", side_effect=replace_within_folder_only):
             result = recorder._finalize_recording(str(src), ".mp4", "meeting", time.time())
-        assert result.exists()
+        assert result.read_bytes() == b"video data"
+        assert not src.exists()
 
     def test_failed_placement_raises(self, recorder, tmp_path):
         """Both replace and copy fail → ProcessError."""

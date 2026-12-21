@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 
 from scribe.core.converter import Converter
-from scribe.core.openai_api import OpenAITranscriber
+from scribe.core.openai_api import OpenAITranscriber, _deduplicate_overlap
 from scribe.exceptions import APIError, TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment
 from scribe.utils.audio import get_audio_duration
@@ -503,6 +503,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
                 work_directory=work_directory,
             )
             temp_files.append(standardized_path)
+            self._last_chunk_plans = []
             chunk_paths = self.split_audio_on_silence(
                 standardized_path,
                 max_chunk_minutes=_CHUNK_MINUTES,
@@ -511,6 +512,9 @@ class OpenRouterTranscriber(OpenAITranscriber):
             if not chunk_paths:
                 raise TranscriptionError("Audio chunking produced no OpenRouter upload chunks")
 
+            plans = (
+                self._last_chunk_plans if len(self._last_chunk_plans) == len(chunk_paths) else None
+            )
             segments: list[TranscriptSegment] = []
             generation_ids: list[str] = []
             elapsed_seconds = 0.0
@@ -553,7 +557,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
                             duration=source_duration,
                             generation_ids=generation_ids,
                             total_cost=reported_cost if has_reported_cost else None,
-                            completed_chunks=len(segments),
+                            completed_chunks=index - 1,
                             total_chunks=len(chunk_paths),
                             cost_reporting_complete=cost_reporting_complete,
                         )
@@ -574,13 +578,16 @@ class OpenRouterTranscriber(OpenAITranscriber):
                     ) from exc
 
                 chunk_duration = result.seconds or get_audio_duration(chunk_path) or 0.0
-                segments.append(
-                    TranscriptSegment(
-                        start=elapsed_seconds,
-                        end=elapsed_seconds + chunk_duration,
-                        text=result.text,
-                    )
-                )
+                text = result.text
+                start, end = elapsed_seconds, elapsed_seconds + chunk_duration
+                if plans is not None:
+                    plan = plans[index - 1]
+                    start, end = plan.start_ms / 1000.0, plan.end_ms / 1000.0
+                    if plan.hard_cut_before and segments:
+                        # Both sides of a hard cut contain the same moment of audio.
+                        text = _deduplicate_overlap(segments[-1].text, text)
+                if text.strip() or not segments:
+                    segments.append(TranscriptSegment(start=start, end=end, text=text))
                 elapsed_seconds += max(0.0, chunk_duration - _CHUNK_OVERLAP_SECONDS)
                 if result.generation_id:
                     generation_ids.append(result.generation_id)

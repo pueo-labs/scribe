@@ -65,7 +65,7 @@ functional, it exhibited architectural limitations:
 5. Dependencies:
    - `diarize-nemotron` requires Transformers with the `nemotron3_diarization`
      model package and librosa for its feature extractor. The extra now installs
-     a published Transformers release (5.25 or later).
+     a published Transformers release. `pyproject.toml` owns the minimum.
    - `diarize-mlx` requires an mlx-audio build with the `nemotron_diarization`
      model, included in the released 0.6.9 wheel. Availability probes the model
      package itself, so an older mlx-audio falls back to Nemotron via Transformers.

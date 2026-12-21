@@ -60,7 +60,7 @@ their surrounding behavior changes.
 ### Mitigations
 - Heavy use of typed exceptions + context means most fallbacks are still type-directed.
 - All intentional broad sites are now explicitly documented (module comments + this ADR).
-- CI, pre-commit, strict mypy, and the 81 percent combined
+- CI, pre-commit, strict mypy, and the 85 percent combined
   statement-and-branch coverage floor keep the surface under control.
 - Future work can introduce narrower exception contracts where they add clarity
   without removing required recovery behavior.

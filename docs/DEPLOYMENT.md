@@ -219,7 +219,7 @@ to `uv tool install` so uv selects the PyTorch build that matches the installed
 driver, or the CPU build where there is no GPU. Without it, those features still
 work on the CPU, and `scribe info` reports the device in use.
 
-The `diarize-nemotron` extra uses Transformers 5.25 or later, which includes the
+The `diarize-nemotron` extra uses a released Transformers version that includes the
 Nemotron diarization model.
 
 The Go tray is also source-only. Scribe ships no native tray executable and never
@@ -323,7 +323,7 @@ Recommended pattern:
 
 Example:
 
-```bash
+```powershell
 uv sync --locked
 $env:SCRIBE_OUTPUT_FOLDER = "D:\scribe-output"
 uv run scribe doctor

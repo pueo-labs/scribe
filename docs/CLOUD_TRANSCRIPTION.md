@@ -32,15 +32,20 @@ PowerShell for the current terminal:
 
 ```powershell
 $env:OPENROUTER_API_KEY = "your-key"
-scribe meeting.mp4 --method openrouter
+scribe meeting.mp4 --method openrouter --quality accurate
 ```
 
 macOS or Linux for the current shell:
 
 ```bash
 export OPENROUTER_API_KEY="your-key"
-scribe meeting.mp4 --method openrouter
+scribe meeting.mp4 --method openrouter --quality accurate
 ```
+
+At the default `max` quality, the required local review cannot complete for a
+cloud primary. The transcript is kept, but the run is reported as partial and
+exits 1. The examples here use `--quality accurate` for a one-pass cloud run. See
+[acoustic review limits](ACOUSTIC_REVIEW.md).
 
 Optional settings:
 
@@ -56,8 +61,8 @@ Override the reported-cost guard for one input without changing saved
 configuration:
 
 ```bash
-scribe meeting.mp4 --method openrouter --max-spend 5
-scribe rec "Cloud Meeting" --method openrouter --max-spend 5
+scribe meeting.mp4 --method openrouter --quality accurate --max-spend 5
+scribe rec "Cloud Meeting" --method openrouter --quality accurate --max-spend 5
 ```
 
 The option is available on file, URL, recording, Quick Record, batch, and music
@@ -140,11 +145,14 @@ request. The OpenRouter path:
 9. Atomically archives existing complete or partial output with a `.previous`
    suffix before a rerun, so an old result cannot look like a successful new one.
 
-If a cloud chunk still fails, the normal transcription orchestrator attempts the
-local backend for the complete source. A successful local recovery becomes the
-complete result. If local recovery also fails, the command exits nonzero and the
-confirmed cloud partial remains available. Scribe never skips a failed middle
-chunk and labels the remaining text complete.
+If any chunk was confirmed before a failure, Scribe keeps the labeled partial,
+exits 1, and does not retry locally. Run again with `--method local` for a complete
+local result. The automatic local attempt runs only when no cloud chunk was
+confirmed, and never in music mode. Scribe never skips a failed middle chunk and
+labels the remaining text complete.
+
+When a chunk boundary falls inside speech, both chunks contain the same moment of
+audio. Scribe removes the words repeated across that boundary.
 
 A timeout, connection loss after upload, or server error can make completion
 ambiguous. Scribe retries these failures to favor transcript recovery, but it
@@ -185,7 +193,7 @@ audio or displaying the balance.
 For an end-to-end test, use a short synthetic or non-sensitive audio file:
 
 ```bash
-scribe synthetic-test.wav --method openrouter --language en --max-spend 5
+scribe synthetic-test.wav --method openrouter --language en --quality accurate --max-spend 5
 ```
 
 Review the terminal notice before upload, the TXT result, the JSON provenance,
@@ -211,8 +219,8 @@ machine, not a promise that a provider or model will remain available.
   pricing before retrying.
 - Valid key, hard cap not verified: set a dedicated OpenRouter key limit at or
   below `SCRIBE_OPENROUTER_MAX_SPEND_USD`.
-- Reported-cost limit reached: keep the labeled partial or allow the automatic
-  local recovery. Raise the limit only after reviewing the file and current price.
+- Reported-cost limit reached: keep the labeled partial, or run again with
+  `--method local`. Raise the limit only after reviewing the file and current price.
 - Provider cost unavailable: Scribe stopped before the next chunk because it
   could not verify the remaining per-file budget.
 - Model not found: choose a current model whose output modality is

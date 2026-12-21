@@ -54,14 +54,21 @@ def source_hash(path: Path) -> str:
 
 @contextmanager
 def prepare_review_audio(source: Path, max_seconds: float) -> Iterator[PreparedAudio]:
-    """Decode mono 16 kHz PCM incrementally; only this context owns its spool."""
+    """Decode mono 16 kHz PCM incrementally; only this context owns its spool.
+
+    Separate recording tracks are mixed first. The evidence hash stays that of the source.
+    """
+    from scribe.core.audio_tracks import mix_recording_tracks
+
     before = source.stat()
     digest = source_hash(source)
     with TemporaryDirectory(prefix="scribe-review-") as directory:
         spool = Path(directory) / "audio.f32"
+        mixed = Path(directory) / "tracks.wav"
+        decoded = mixed if mix_recording_tracks(source, mixed) else source
         samples = 0
         resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
-        with av.open(str(source), mode="r", metadata_errors="ignore") as container:
+        with av.open(str(decoded), mode="r", metadata_errors="ignore") as container:
             with spool.open("wb") as stream:
                 expected_time = 0.0
                 origin = (container.start_time or 0) / av.time_base

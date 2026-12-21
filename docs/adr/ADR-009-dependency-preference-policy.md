@@ -59,7 +59,7 @@ Mutation testing remains advisory and Linux-based. It targets selected pure logi
 is time-bounded, and remains outside the required CI aggregator. Surviving mutants
 guide better assertions; a timeout does not redefine the required test result.
 
-The required coverage gate is 81 percent combined statement-and-branch coverage.
+The required coverage gate is 85 percent combined statement-and-branch coverage.
 It can be ratcheted upward only with meaningful failure-path tests.
 
 ## Consequences

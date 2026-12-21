@@ -412,10 +412,10 @@ def test_notes_evidence_uses_decoded_body_and_original_source_bytes(
     )
     with patch("scribe.providers.get_provider", return_value=provider):
         output = NotesGenerator(provider_name="ollama").generate_notes(path, evidence=True)
-    sidecar = json.loads(output.with_suffix(".evidence.json").read_text())
+    sidecar = json.loads(output.with_suffix(".evidence.json").read_text(encoding="utf-8"))
     assert sidecar["source_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
     assert sidecar["steps"][0]["status"] == "referenced"
-    assert quote in output.read_text()
+    assert quote in output.read_text(encoding="utf-8")
     for request in requests:
         prompt = request["messages"][0]["content"]
         assert quote in prompt

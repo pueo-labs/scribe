@@ -16,7 +16,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-NORMALIZATION_VERSION = "scribe.norm/v2"
+NORMALIZATION_VERSION = "scribe.norm/v3"
 EDIT_TIE_BREAK_ORDER = "equal < substitution < deletion < insertion"
 UNSPACED_SCRIPT_LANGUAGES = frozenset({"zh", "ja", "th", "lo", "km", "my"})
 DEFAULT_BOOTSTRAP_RESAMPLES = 2000
@@ -306,11 +306,13 @@ def _is_token_core(ch: str) -> bool:
 def normalize_words(text: str, config: NormalizationConfig | None = None) -> tuple[str, ...]:
     """Normalize text into the explicit versioned token stream used for WER scoring.
 
-    Default policy (``scribe.norm/v2``):
+    Default policy (``scribe.norm/v3``):
     - Unicode NFKC normalization and case folding.
     - Combining marks (``M*``) remain attached to their base characters.
     - Punctuation and symbols split tokens except inside numbers (``$3.50``,
       ``-3.5%``, ``10:30``, ``1,200``) and contractions (``don't``, ``it's``).
+    - A sign belongs to a number only when no letter, digit, or mark precedes it,
+      so the hyphen in ``covid-19`` or ``2020-2021`` separates tokens.
     """
     policy = config or NormalizationConfig()
     normalized = unicodedata.normalize("NFKC", text)
@@ -354,7 +356,10 @@ def normalize_words(text: str, config: NormalizationConfig | None = None) -> tup
         if token[0].isdigit():
             prefix_start = start
             while prefix_start > 0 and (
-                normalized[prefix_start - 1] in "+-±\u2212"
+                (
+                    normalized[prefix_start - 1] in "+-±\u2212"
+                    and (prefix_start < 2 or not _is_token_core(normalized[prefix_start - 2]))
+                )
                 or unicodedata.category(normalized[prefix_start - 1]) == "Sc"
             ):
                 prefix_start -= 1

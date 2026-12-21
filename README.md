@@ -57,9 +57,9 @@ covered in the [deployment guide](docs/DEPLOYMENT.md).
   language detection, and a separate cached local acoustic review pass that
   flags disagreements and uncertainty for listening without silently downgrading
   models or falling back to paid APIs.
-- **Defensive OBS recording**: Verifies positive capture evidence (advancing OBS
-  output counters plus a fresh growing file), never adopts or stops an existing
-  recording, and preserves partial media on interruption.
+- **Defensive OBS recording**: Verifies that OBS output is advancing, or that a
+  fresh file is growing on the emergency path. It never adopts or stops an existing
+  recording, keeps every audio track, and preserves partial media on interruption.
 - **Explicit cloud opt-ins**: Supports `--method openai` and
   `--method openrouter` (with a $5 per-file reported-cost guard and `--max-spend`
   override). Neither is selected by `auto`.

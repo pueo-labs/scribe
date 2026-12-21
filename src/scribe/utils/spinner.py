@@ -17,13 +17,13 @@ class SpinnerProgress:
 
     # Modern color scheme using ScribeTheme (class constant, intentionally mutable dict)
     COLORS: dict[str, str] = {  # noqa: RUF012
-        "process": ScribeTheme.PRIMARY,  # Sophisticated teal for ongoing ops
-        "success": ScribeTheme.SUCCESS,  # Soft green for completion
-        "warning": ScribeTheme.WARNING,  # Amber for warnings
-        "error": ScribeTheme.ERROR,  # Soft red for errors
-        "info": ScribeTheme.INFO,  # Soft blue for info
-        "dim": ScribeTheme.TEXT_MUTED,  # Muted for secondary info
-        "ai": ScribeTheme.AI_ACCENT,  # Purple for AI features
+        "process": ScribeTheme.PRIMARY,  # Terminal-blue accent for ongoing work
+        "success": ScribeTheme.SUCCESS,  # Green for completion
+        "warning": ScribeTheme.WARNING,  # Yellow for warnings
+        "error": ScribeTheme.ERROR,  # Red for errors
+        "info": ScribeTheme.INFO,  # Cyan for information
+        "dim": ScribeTheme.TEXT_MUTED,  # Dim for secondary text
+        "ai": ScribeTheme.AI_ACCENT,  # Same blue accent for generated extras
     }
 
     def __init__(self, message: str, spinner_style: str = "dots"):

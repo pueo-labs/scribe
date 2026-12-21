@@ -28,6 +28,7 @@ from scribe.core.recording_policy import (
 from scribe.exceptions import ProcessError
 from scribe.paths import state_dir
 from scribe.utils.platform import get_ffmpeg_path
+from scribe.utils.safe_write import safe_copy
 
 _SUBPROCESS_PROBE_ERRORS = (OSError, subprocess.SubprocessError)
 _RECORDING_MEDIA_SUFFIXES = frozenset({".mp4", ".mkv"})
@@ -36,6 +37,30 @@ _RECORDING_MEDIA_SUFFIXES = frozenset({".mp4", ".mkv"})
 def private_obs_fallback_dir() -> Path:
     """Return a user-private fallback directory for OBS recordings (never shared /tmp)."""
     return state_dir() / "obs_recordings"
+
+
+LOW_RECORDING_SPACE_GB = 5.0
+
+
+def low_recording_space_warning(directory: str | Path) -> str | None:
+    """Describe a drive that may fill during a recording, or return None.
+
+    This only warns. The threshold matches the `scribe doctor` failure level, and
+    an unreadable drive is left to the writable-folder check.
+    """
+    target = Path(directory)
+    while not target.exists() and target.parent != target:
+        target = target.parent
+    try:
+        free_gb = shutil.disk_usage(target).free / (1024**3)
+    except OSError:
+        return None
+    if free_gb >= LOW_RECORDING_SPACE_GB:
+        return None
+    return (
+        f"Low disk space: {free_gb:.1f} GB free for recordings in {directory}. OBS stops "
+        "when the drive is full. Free some space or choose another output folder."
+    )
 
 
 def normalized_media_path(path: str | Path) -> str:
@@ -79,6 +104,21 @@ def media_identity_matches(identity: MediaIdentity) -> bool:
         and current.size == identity.size
         and current.digest == identity.digest
     )
+
+
+def refresh_media_identity(identity: MediaIdentity) -> MediaIdentity:
+    """Re-read a selected recording after OBS finished writing it.
+
+    OBS can append its last packets and index between selection and the stable-file
+    check. The size and content may change in that window, the file itself may not.
+    """
+    current = capture_media_identity(identity.path)
+    if (current.device, current.inode) != (identity.device, identity.inode):
+        raise ProcessError(
+            "The recording was replaced by another file before Scribe could move it, "
+            f"so the file was left untouched: {identity.path}."
+        )
+    return current
 
 
 def _media_digest(path: Path, size: int) -> str:
@@ -457,7 +497,9 @@ def remux_mkv_to_mp4(
         return False
 
     try:
-        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-c", "copy", mp4_path]
+        # Without -map, FFmpeg keeps one audio stream and exits 0. OBS writes one
+        # stream per enabled track, and the MKV is removed after this succeeds.
+        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-map", "0", "-c", "copy", mp4_path]
         result = run_fn(
             cmd,
             stdout=subprocess.DEVNULL,
@@ -583,11 +625,14 @@ def finalize_recording_media(
             try:
                 os.replace(src_path, str(final_path))
             except OSError:
-                shutil.copy2(src_path, str(final_path))
+                # A full destination disk must not leave a truncated file under the final name.
+                safe_copy(src_path, final_path)
                 with suppress(OSError):
                     os.remove(src_path)
     except OSError as exc:
-        raise ProcessError(f"Failed to place final file: {exc}") from exc
+        raise ProcessError(
+            f"Failed to place final file: {exc}. The recording was kept at: {src_path}"
+        ) from exc
 
     if logger is not None:
         logger.info("Recording saved: %s", final_path)

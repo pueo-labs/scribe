@@ -235,7 +235,7 @@ from scribe.utils.progress import ProgressTracker
 progress = ProgressTracker(total_duration=3600.0, operation="Transcribing")
 progress.start()
 progress.update(900.0)
-eta_seconds = progress.get_eta()
+eta_seconds = progress.get_eta(0.25)
 progress.complete()
 ```
 

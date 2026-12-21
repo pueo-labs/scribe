@@ -30,6 +30,8 @@ class RecordingStopResult:
 
     output_path: str | None = None
     unexpected_stop: bool = False
+    # True when OBS never acknowledged the stop, so the end of the file is unverified.
+    stop_unconfirmed: bool = False
 
 
 def format_recording_status(
@@ -134,14 +136,20 @@ def _issue_safe_stop_record(
     clear_status_fn: Callable[[], None],
     console: Any,
     logger: logging.Logger,
-) -> tuple[Any, str | None]:
-    """Send StopRecord once, retrying through a fresh WebSocket client if needed."""
+) -> tuple[Any, str | None, bool]:
+    """Send StopRecord once, retrying through a fresh WebSocket client if needed.
+
+    Returns the client in use, the reported output path, and whether OBS accepted
+    the request.
+    """
     clear_status_fn()
     console.print("[cyan]Stopping recording...[/cyan]")
     logger.info("Stopping recording...")
     output_path: str | None = None
+    accepted = False
     try:
         response = client.stop_record()
+        accepted = True
         value = getattr(response, "output_path", None)
         if isinstance(value, str) and value:
             output_path = value
@@ -154,12 +162,13 @@ def _issue_safe_stop_record(
             client = new_client
             try:
                 response = client.stop_record()
+                accepted = True
                 value = getattr(response, "output_path", None)
                 if isinstance(value, str) and value:
                     output_path = value
             except OBS_SOCKET_ERRORS:
                 logger.warning("Stop failed after reconnect too")
-    return client, output_path
+    return client, output_path, accepted
 
 
 def wait_for_stop_with_input(
@@ -224,6 +233,10 @@ def wait_for_stop_with_input(
         sys.stdout.flush()
 
     stop_requested = False
+    stop_accepted = False
+    # Set while OBS is unreachable, so a capture that ended in that gap is not
+    # mistaken for one that ran until the stop request.
+    contact_lost = False
 
     while True:
         status = None
@@ -231,6 +244,8 @@ def wait_for_stop_with_input(
             status = client.get_record_status()
             active = getattr(status, "output_active", False)
             consecutive_errors = 0
+            if active:
+                contact_lost = False
         except OBS_SOCKET_ERRORS:
             consecutive_errors += 1
             if consecutive_errors >= max_consecutive_errors:
@@ -245,13 +260,16 @@ def wait_for_stop_with_input(
                     consecutive_errors = 0
                 else:
                     console.print("[red]Could not reconnect to OBS[/red]")
+                    contact_lost = True
                     consecutive_errors = 0
                     if stop_requested:
                         console.print(
                             "[yellow]Assuming recording stopped (connection lost)[/yellow]"
                         )
                         disconnect_replacement()
-                        return RecordingStopResult(stopped_output_path)
+                        return RecordingStopResult(
+                            stopped_output_path, stop_unconfirmed=not stop_accepted
+                        )
             active = last_active
 
         output_bytes = (
@@ -279,13 +297,16 @@ def wait_for_stop_with_input(
         if stop_event.is_set() and active and not stop_requested:
             stop_requested = True
             stop_requested_at = time_fn()
-            client, reported = _issue_safe_stop_record(
+            client, reported, stop_accepted = _issue_safe_stop_record(
                 client,
                 reconnect_fn=reconnect_fn,
                 clear_status_fn=clear_status_fn,
                 console=console,
                 logger=logger,
             )
+            if stop_accepted:
+                # OBS accepts a stop only while recording, so the gap lost nothing.
+                contact_lost = False
             if reported:
                 stopped_output_path = reported
 
@@ -298,11 +319,11 @@ def wait_for_stop_with_input(
                 )
                 logger.warning("Deadman timer expired waiting for OBS to confirm stop")
                 disconnect_replacement()
-                return RecordingStopResult(stopped_output_path)
+                return RecordingStopResult(stopped_output_path, stop_unconfirmed=not stop_accepted)
 
         if not active and last_active:
             clear_status_fn()
-            unexpected_stop = not stop_requested and not stop_event.is_set()
+            unexpected_stop = contact_lost or (not stop_requested and not stop_event.is_set())
             if unexpected_stop:
                 console.print(
                     "[bold red]OBS stopped recording unexpectedly. Scribe will "
@@ -327,7 +348,7 @@ def wait_for_stop_with_input(
         if stop_event.is_set() and active and not stop_requested:
             stop_requested = True
             stop_requested_at = time_fn()
-            client, reported = _issue_safe_stop_record(
+            client, reported, stop_accepted = _issue_safe_stop_record(
                 client,
                 reconnect_fn=reconnect_fn,
                 clear_status_fn=clear_status_fn,

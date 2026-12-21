@@ -19,7 +19,7 @@ scribe url https://example.com/podcast.mp3
 scribe url https://youtu.be/VIDEO_ID --cookies edge
 
 # Explicit OpenRouter upload with a per-file reported-cost guard
-scribe meeting.mp4 --method openrouter --max-spend 5
+scribe meeting.mp4 --method openrouter --quality accurate --max-spend 5
 
 # Multiple inputs
 scribe batch *.mp4
@@ -27,9 +27,15 @@ scribe batch first.wav second.wav
 scribe batch *.mp4 -o ./archive --format json,md
 
 # Music and lyrics
-scribe music song.mp3
-scribe music album/*.flac --method local
+scribe music song.mp3 --quality accurate
+scribe music album/*.flac --method local --quality accurate
 ```
+
+Acoustic review is unavailable for music and for a cloud primary. At the default
+`max` quality those runs keep their output, report `partial`, and exit 1.
+
+A transcript written beside its source never replaces an earlier one. When the
+`<name>_transcription` stem is in use, the new files get a short unique suffix.
 
 `--method auto` and `--method local` are local and do not silently select a cloud
 API. Use `--method openai` or `--method openrouter` only when cloud transcription
@@ -130,7 +136,7 @@ The standalone intelligence commands accept TXT, Markdown, and DOCX transcript
 inputs. Select a notes, joke, or meme concept provider with `--provider`.
 Notes default to local Ollama when no provider is selected. An explicit
 `--provider` wins over `SCRIBE_NOTES_PROVIDER`, then `[providers].notes_provider`
-in `~/.scribe/config.toml`. Existing explicit choices stay in effect. A cloud
+in the [user config file](STORAGE.md). Existing explicit choices stay in effect. A cloud
 notes provider sends the transcript to that provider and can incur charges;
 having an API key alone does not opt notes into cloud use. Local notes do not
 fall back to cloud when Ollama is unavailable, including with optional provider
@@ -199,9 +205,13 @@ rewrite known misrecognitions after transcription.
 
 ```bash
 scribe clean long_recording.mp4 --analyze
-scribe clean long_recording.mp4 --trim --start 00:01:00 --end 00:45:00
-scribe compare --reference ref.txt --hypothesis hyp.txt
+scribe clean long_recording.mp4 --trim 00:45:00       # keep the first 45 minutes
+scribe compare transcript.md openai,ollama:qwen3.5:2b --judge openai
 ```
+
+`compare` generates notes with each listed provider. Cloud providers receive the
+transcript and can incur charges. To score a transcript against a reference, use
+[the evaluator](EVALUATION.md).
 
 ## Voice commands
 

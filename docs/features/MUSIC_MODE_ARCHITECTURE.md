@@ -57,8 +57,11 @@ hardware, software revisions, corpus hashes, and per-sample evidence.
 
 Music mode distinguishes:
 
-- `success`: all requested work produced usable output.
-- `partial`: output survived, but one or more segments or optional stages failed.
+- `success`: all requested work produced usable output. The default `max` quality
+  requires acoustic review, which music does not support, so use
+  `--quality accurate` for this outcome.
+- `partial`: output survived, but a segment, a required review, or a requested
+  artifact failed. A skipped separation or voice-detection stage alone is not partial.
 - `instrumental`: no usable vocal content was detected.
 - `failed`: no usable requested output was produced.
 

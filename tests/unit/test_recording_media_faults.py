@@ -238,11 +238,18 @@ def test_finalize_recording_media_handles_mkv_fallback_and_cross_device_copy(
     capture_dir.mkdir()
     out_dir.mkdir()
 
-    # 1. MKV remux failure preserves MKV and falls back to copy2 when os.replace raises EXDEV.
+    # 1. MKV remux failure preserves MKV and falls back to an atomic copy across devices.
+    real_replace = os.replace
+
+    def replace_within_folder_only(source: str | Path, target: str | Path) -> None:
+        if Path(source).parent != Path(target).parent:
+            raise OSError("cross-device link")
+        real_replace(source, target)
+
     mkv = capture_dir / "raw.mkv"
     mkv.write_bytes(b"original-mkv")
     notices: list[str] = []
-    with patch("scribe.core.recording_media.os.replace", side_effect=OSError("cross-device link")):
+    with patch("scribe.core.recording_media.os.replace", side_effect=replace_within_folder_only):
         final_mkv = finalize_recording_media(
             mkv,
             ".mkv",

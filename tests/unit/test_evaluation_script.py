@@ -23,7 +23,7 @@ def test_build_report_records_manifest_provenance_and_micro_metrics(tmp_path) ->
     assert report["schema"] == "scribe.evaluation/v2"
     assert report["source_revision"] == "abc123"
     assert report["manifest"]["sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
-    assert report["normalization"]["identity"] == "scribe.norm/v2"
+    assert report["normalization"]["identity"] == "scribe.norm/v3"
     assert report["results"]["word_error_rate"] == 0.25
     assert report["results"]["word_edits"] == {"substitutions": 1, "deletions": 0, "insertions": 0}
     assert report["results"]["char_error_rate"] > 0.0

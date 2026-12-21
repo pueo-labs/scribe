@@ -105,8 +105,8 @@ Then retry with a short non-sensitive file and an available speech-to-text model
 OpenRouter authentication failures and insufficient credits fail immediately.
 Timeouts, rate limits, and temporary server failures use bounded retries. A
 multi-chunk failure leaves a labeled `*_transcription.partial.txt`; do not treat
-that file as complete. Scribe then attempts full local transcription unless the
-workflow is music mode.
+that file as complete. Scribe exits 1 and does not retry a partial result locally.
+Run again with `--method local` for a complete local transcript.
 
 If `doctor --live` says the key is valid but its hard cap is not verified, set an
 OpenRouter key limit at or below `SCRIBE_OPENROUTER_MAX_SPEND_USD`. Scribe's local
@@ -207,8 +207,9 @@ scribe meme transcript.txt --provider xai
 ```
 
 Each provider validates its own key. A non-OpenAI provider does not require an
-OpenAI key. Use `scribe health --provider NAME` or `scribe doctor --live` only when
-a live request is acceptable.
+OpenAI key. `scribe health --provider NAME` accepts `openai`, `xai`, `anthropic`, and
+`gemini`. Use `scribe doctor --live` for OpenRouter. Run either only when a live
+request is acceptable.
 
 Meme generation can use separate concept and image providers. Check both
 `SCRIBE_MEME_PROVIDER` and `SCRIBE_MEME_IMAGE_PROVIDER`. Local-only mode rejects

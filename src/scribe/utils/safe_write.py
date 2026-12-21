@@ -166,6 +166,7 @@ from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, cast
+from uuid import uuid4
 
 from scribe.utils.logging import get_logger
 
@@ -178,8 +179,23 @@ def _cleanup_temp_file(temp_path: Path) -> None:
         temp_path.unlink(missing_ok=True)
 
 
+def _open_temp(path: Path, private: bool) -> tuple[int, str]:
+    """Create a unique file beside the target; private files are owner-only on POSIX."""
+    if private:
+        return tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    temp_path = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
+    flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    # The process umask applies, as it does for a file opened normally.
+    return os.open(temp_path, flags, 0o666), str(temp_path)
+
+
 def atomic_write(
-    path: str | Path, content: str | bytes, encoding: str | None = "utf-8", mode: str = "w"
+    path: str | Path,
+    content: str | bytes,
+    encoding: str | None = "utf-8",
+    mode: str = "w",
+    *,
+    private: bool = True,
 ) -> Path:
     """
     Write content to a file atomically.
@@ -192,6 +208,7 @@ def atomic_write(
         content: Content to write (str or bytes)
         encoding: Text encoding (only used for text mode)
         mode: Write mode ('w' for text, 'wb' for binary)
+        private: Owner-only permissions on POSIX; False follows the umask
 
     Returns:
         Path to the written file
@@ -206,7 +223,7 @@ def atomic_write(
 
     # Create temporary file in the same directory as target
     # This ensures atomic rename works (same filesystem)
-    fd, temp_path_str = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    fd, temp_path_str = _open_temp(path, private)
 
     temp_path = Path(temp_path_str)
     completed = False
@@ -268,7 +285,7 @@ def atomic_write_json(path: str | Path, data: dict[str, Any], indent: int = 2) -
 
 @contextmanager
 def safe_write_context(
-    path: str | Path, mode: str = "w", encoding: str = "utf-8"
+    path: str | Path, mode: str = "w", encoding: str = "utf-8", *, private: bool = True
 ) -> Generator[TextIO | BinaryIO, None, None]:
     """
     Context manager for safe file writing.
@@ -284,6 +301,7 @@ def safe_write_context(
         path: Target file path
         mode: Write mode ('w' for text, 'wb' for binary)
         encoding: Text encoding (only used for text mode)
+        private: Owner-only permissions on POSIX; False follows the umask
 
     Yields:
         File handle for writing
@@ -292,7 +310,7 @@ def safe_write_context(
     path.parent.mkdir(parents=True, exist_ok=True)
 
     # Create temporary file
-    fd, temp_path_str = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    fd, temp_path_str = _open_temp(path, private)
 
     temp_path = Path(temp_path_str)
     completed = False

@@ -17,6 +17,7 @@ from rich.table import Table
 from scribe.cli.audio_workspace import AudioWorkspace
 from scribe.cli.notes_progress import notes_progress
 from scribe.cli.transcription_review import apply_review_options, review_errors
+from scribe.core.audio_tracks import combine_recording_tracks
 from scribe.exceptions import ProcessError, ScribeError, TranscriptionError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.theme import ScribeTheme, file_uri
@@ -87,6 +88,8 @@ def run_obs_preflight_command(
     recorder_factory: Callable[[ScribeConfigType], Any],
 ) -> int:
     """Run a read-only OBS WebSocket preflight for Quick Record."""
+    from scribe.core.recording_media import low_recording_space_warning
+
     config = config_factory()
     recorder = recorder_factory(config)
     result = recorder.check_obs_preflight()
@@ -105,6 +108,10 @@ def run_obs_preflight_command(
     if result.fix_suggestion:
         console.print()
         console.print(f"[yellow]{escape(result.fix_suggestion)}[/yellow]")
+    space_warning = low_recording_space_warning(config.output_folder)
+    if space_warning is not None:
+        console.print()
+        console.print(f"[bold yellow]{escape(space_warning)}[/bold yellow]")
     return 0 if result.ok else 1
 
 
@@ -126,6 +133,11 @@ def _prepare_recording_audio(
     console: Any,
 ) -> Path:
     """Prepare the recorded media file according to the selected transcription method."""
+    source_path = recording_path
+    try:
+        recording_path = combine_recording_tracks(source_path, workspace.output_for, console)
+    except ProcessError as exc:
+        raise TranscriptionError(f"Recording conversion failed: {exc}") from exc
     if chosen_method == "local":
         if skips_local_preconversion(transcriber):
             console.print()
@@ -138,7 +150,7 @@ def _prepare_recording_audio(
             converter = Converter()
             audio_file = converter.convert_to_wav(
                 recording_path,
-                output_file=workspace.output_for(recording_path, "_16k_mono.wav"),
+                output_file=workspace.output_for(source_path, "_16k_mono.wav"),
                 normalize=config.audio_frontend != "raw",
             )
             console.print()
@@ -167,7 +179,7 @@ def _prepare_recording_audio(
                 converter = Converter()
                 audio_file = converter.convert_to_mp3(
                     recording_path,
-                    output_file=workspace.output_for(recording_path, "_converted.mp3"),
+                    output_file=workspace.output_for(source_path, "_converted.mp3"),
                     bitrate=48,
                 )
                 compressed_size_mb = audio_file.stat().st_size / (1024 * 1024)

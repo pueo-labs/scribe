@@ -50,7 +50,7 @@ scribe transcribe sample.wav --model medium
 ```
 
 `--quality` is available on `transcribe`, `url`, `batch`, `music`, `record` and `rec`. Persist it as
-`quality = "max"` under `[transcription]` in `~/.scribe/config.toml`, or use
+`quality = "max"` under `[transcription]` in the [user config file](STORAGE.md), or use
 `SCRIBE_TRANSCRIPTION_QUALITY`. An explicit `--model`, `SCRIBE_DEFAULT_MODEL`, or
 `[transcription] model` wins over any profile. Remove a pinned model to let a
 profile select it. File profiles do not change resident voice settings.

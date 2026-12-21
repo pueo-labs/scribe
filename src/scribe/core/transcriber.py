@@ -131,6 +131,7 @@ if TYPE_CHECKING:
     from scribe.core.diarizer import SpeakerDiarizer
     from scribe.utils.vocabulary import CustomVocabulary
 
+from scribe.core.audio_tracks import tracks_to_mix
 from scribe.core.converter import (
     FRONTEND_FFMPEG_CONDITIONED,
     FRONTEND_FFMPEG_RAW,
@@ -150,7 +151,7 @@ from scribe.models.options import ModelSize, TranscriptionMethod
 from scribe.models.session import TranscriptionSession
 from scribe.models.transcript import Transcript
 from scribe.models.transcription_review import AcousticPass
-from scribe.utils.files import cleanup_files
+from scribe.utils.files import cleanup_files, default_transcript_path
 from scribe.utils.logging import get_logger
 from scribe.utils.model_selection import (
     resolve_local_batch_size,
@@ -159,6 +160,7 @@ from scribe.utils.model_selection import (
     resolve_verification,
 )
 from scribe.utils.resource_limits import validate_audio_file
+from scribe.utils.safe_write import atomic_write
 
 logger = get_logger(__name__)
 
@@ -766,7 +768,7 @@ class Transcriber:
             return
         try:
             body = transcript_path.read_text(encoding="utf-8")
-            transcript_path.write_text(normalize_txt_body(body, replacements), encoding="utf-8")
+            atomic_write(transcript_path, normalize_txt_body(body, replacements), private=False)
         except Exception as e:
             logger.warning(f"Term normalization of transcript text failed: {e}")
         if self.last_transcript is not None and custom_vocabulary is not None:
@@ -987,17 +989,14 @@ class Transcriber:
             write_clean_transcript,
         )
 
-        if diarizer is not None:
-            transcript = apply_diarizer_safely(
-                diarizer, self._review_source or audio_path, transcript
-            )
-        clean_stem = audio_path.stem
-        for suffix in ("_16k_mono", "_standardized", "_converted"):
-            clean_stem = clean_stem.replace(suffix, "")
-        output_path = audio_path.parent / f"{clean_stem}_transcription.txt"
         source = self._review_source or audio_path
+        # Decoders read one track of the source, so listen to the mix when there is one.
+        audible = audio_path if tracks_to_mix(source) else source
+        if diarizer is not None:
+            transcript = apply_diarizer_safely(diarizer, audible, transcript)
+        output_path = default_transcript_path(audio_path)
         silence_periods = detect_silence_if_needed(
-            source, transcript.duration, self.config.enable_silence_detection
+            audible, transcript.duration, self.config.enable_silence_detection
         )
         write_clean_transcript(transcript, output_path, source, silence_periods)
         self.last_transcript = transcript
@@ -1058,10 +1057,7 @@ class Transcriber:
             except Exception as e:
                 logger.warning(f"Silence detection failed: {e}")
 
-        clean_stem = audio_path.stem
-        for suffix in ("_16k_mono", "_standardized", "_converted"):
-            clean_stem = clean_stem.replace(suffix, "")
-        output_path = audio_path.parent / f"{clean_stem}_transcription.txt"
+        output_path = default_transcript_path(audio_path)
 
         write_clean_transcript(transcript, output_path, audio_path, silence_periods)
         self.last_transcript = transcript
