@@ -6,7 +6,7 @@ roadmap records only unfinished work and the evidence required to ship it.
 
 ## Current position
 
-Version 2.15.5 is the current GitHub release. The source repository is public.
+Version 2.16.0 is the current GitHub release. The source repository is public.
 The supported package remains the versioned GitHub wheel and
 source distribution. Scribe is not published on PyPI, and no native executable is
 an official release artifact.
@@ -63,20 +63,21 @@ The detailed version-sync and release workflow is in
 
 | Version | State | Purpose | Depends on |
 |---|---|---|---|
-| 2.15.6 | In preparation | Transcribe every recorded audio track, keep every track in the MP4, and stop reporting unconfirmed or overwritten results as success | 2.15.5 |
-| 2.15.7 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.6 |
-| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.7 evidence gate |
-| 2.17.0 | Planned | Make recordings more useful: separate tracks, better search, and learned vocabulary | Measured results named in each issue |
-| 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.16.0 behavior contract and migration design |
+| 2.16.0 | Released | Transcribe every recorded audio track, stop the default mode from leaving out quiet speakers, stop reporting unconfirmed or overwritten results as success, and find moments in the archive by words | 2.15.5 |
+| 2.16.1 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.16.0 |
+| 2.17.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.16.1 evidence gate |
+| 2.18.0 | Planned | Make recordings more useful: separate tracks and learned vocabulary | Measured results named in each issue |
+| 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.17.0 behavior contract and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
 
 Earlier releases and the reasons behind each version change are in
 [CHANGELOG.md](CHANGELOG.md).
 
-The operational proof has moved behind urgent patches several times. Its scope and
-evidence requirements have not changed, and no release so far claims it. 2.15.6
+The operational proof has moved behind urgent fixes several times. Its scope and
+evidence requirements have not changed, and no release so far claims it. 2.16.0
 fixes data-loss and false-success defects, which the planning rules allow ahead of
-the proof, so the proof moves from 2.15.6 to 2.15.7.
+the proof, and adds archive search at the maintainer's request. The proof moves
+from 2.15.6 to 2.16.1, and desktop validation from 2.16.0 to 2.17.0.
 [Issue #80](https://github.com/pueo-labs/scribe/issues/80) tracks the outstanding
 live hardware and provider checks.
 
@@ -96,7 +97,7 @@ Two choices belong to the owner: whether other programs may read the archive
 ([#161](https://github.com/pueo-labs/scribe/issues/161)) and which features stay in
 the default install ([#163](https://github.com/pueo-labs/scribe/issues/163)).
 
-## Next release: 2.15.7 operational proof
+## Next release: 2.16.1 operational proof
 
 ### Objective
 
@@ -177,7 +178,7 @@ These observations were made on 2026-10-20 with the published `v2.13.0` tool
 (`f3d000034c342677573fbc1cbc5f47545cd53420`) on one Windows machine. The
 interpreter was Python 3.14.7. The install command was `uv tool install --with
 "av<19" --torch-backend auto --python 3.14` from that tag. This is supporting
-evidence. The 2.15.7 gate remains open until the same checks pass on the exact
+evidence. The 2.16.1 gate remains open until the same checks pass on the exact
 release commit, from a clean install, and on macOS and Omarchy.
 
 Shown on that Windows install:
@@ -210,7 +211,7 @@ Shown on that Windows install:
   one flagged span. The published tool environment had no `scribe_audio_core`
   module, so chunking used the portable duration path. That same run logged its
   own exit as a later session error. That logging defect is fixed in 2.13.1
-  and still needs to be shown on the 2.15.7 candidate.
+  and still needs to be shown on the 2.16.1 candidate.
 - On 2026-10-21, `scribe doctor --live` from this workspace tree exited 0 with
   22 passed checks and 2 warnings. OpenRouter was valid, and no provider hard
   cap at or below the configured $5.00 guard was reported. The guidance names
@@ -225,7 +226,7 @@ Shown on that Windows install:
   recording was preserved. ffprobe reported about 9.9 seconds. The proof media
   was deleted, OBS was left idle, and the previous record directory was restored.
 
-Still required before 2.15.7:
+Still required before 2.16.1:
 
 - A clean uninstall and reinstall from the documented tag.
 - The emergency path with an unreachable, non-recording OBS process and a
@@ -236,12 +237,12 @@ Still required before 2.15.7:
   unexpected stop are the two control results above. The duration limit's
   minimum is six minutes, so it has not been used for a short proof.
 - Request metadata beyond the CLI announcement and the session summary.
-- The Windows checks repeated on the exact 2.15.7 candidate, including
+- The Windows checks repeated on the exact 2.16.1 candidate, including
   `scribe doctor --live` and the unexpected-stop result.
 - macOS and Omarchy clean installs, with OBS evidence. The Omarchy record
   includes a Hyprland PipeWire capture.
 
-## Planned release: 2.16.0 desktop validation
+## Planned release: 2.17.0 desktop validation
 
 ### Objective
 
@@ -292,11 +293,11 @@ microphone waits for this release's Omarchy voice record.
   `scribe voice` path, or it documents the tested fallback and keeps that path
   experimental.
 
-### Local speech models (also 2.16.0)
+### Local speech models (also 2.17.0)
 
 The pluggable diarization layer, token-free Nemotron default, and OpenAI diarized
 output fix shipped in 2.10.0, along with speaker naming and batched GPU decoding.
-Remaining evidence and follow-up work for 2.16.0:
+Remaining evidence and follow-up work for 2.17.0:
 
 The released Transformers dependency replaces the development commit in 2.13.3.
 
