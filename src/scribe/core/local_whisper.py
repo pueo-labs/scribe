@@ -909,7 +909,7 @@ def write_clean_transcript(
     - NO technical metadata
     """
     duration = transcript.duration
-    with safe_write_context(output_path, "w", encoding="utf-8") as handle:
+    with safe_write_context(output_path, "w", encoding="utf-8", private=False) as handle:
         f = cast(TextIO, handle)
         # Extract meeting info
         meeting_name = audio_path.stem.replace("_16k_mono", "").replace("_converted", "")

@@ -16,8 +16,9 @@ milestones that predate this repository's Git history.
   so a microphone recorded on its own OBS track was missing from a transcript
   that was reported as complete. Tracks without a language label are now mixed
   first for files, URLs, batches, and recordings, with local and cloud methods.
-  Music mode is unchanged. Tracks with language labels, such as
-  dubs, still use the first track, and Scribe now says so.
+  Music mode is unchanged. Tracks with language labels, such as dubs, still use
+  the first track, and tracks FFmpeg cannot read are left out. Scribe reports
+  both cases.
 - Keep every audio track when a recording is converted from MKV to MP4. FFmpeg
   kept one, and the MKV was then removed.
 - Report a failure when OBS does not confirm that the recording stopped. The

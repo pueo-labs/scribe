@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -251,7 +252,7 @@ def test_prepare_audio_openai_oversize_and_stat_faults(tmp_path: Path) -> None:
     huge.write_bytes(b"0")
     still_huge = tmp_path / "huge_converted.mp3"
     still_huge.write_bytes(b"0")
-    fake_stat = SimpleNamespace(st_size=26 * 1024 * 1024)
+    fake_stat = SimpleNamespace(st_size=26 * 1024 * 1024, st_mode=stat.S_IFREG | 0o755)
 
     with (
         patch.object(Path, "stat", return_value=fake_stat),

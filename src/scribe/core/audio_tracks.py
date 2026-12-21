@@ -16,11 +16,10 @@ from typing import Any
 from rich.markup import escape
 
 from scribe.utils.logging import get_logger
-from scribe.utils.platform import get_ffprobe_path
+from scribe.utils.platform import get_ffmpeg_path, get_ffprobe_path
 
 logger = get_logger(__name__)
 
-MIXED_TRACKS_SUFFIX = "_converted.wav"
 _UNDECLARED_LANGUAGES = {"", "und"}
 
 
@@ -60,18 +59,44 @@ def audio_track_languages(path: Path) -> list[str]:
     return ["" if value in _UNDECLARED_LANGUAGES else value for value in languages]
 
 
-def mix_recording_tracks(source: Path, output: Path) -> bool:
-    """Write one mix of a recording's separate tracks; False when none is needed.
+def _decodes(source: Path, track: int) -> bool:
+    """Whether FFmpeg can read this track; phones add tracks it has no decoder for."""
+    ffmpeg = get_ffmpeg_path()
+    if ffmpeg is None:
+        return False
+    command = [str(ffmpeg), "-v", "error", "-nostdin", "-i", str(source.resolve())]
+    command += ["-map", f"0:a:{track}", "-t", "0.5", "-f", "null", "-"]
+    try:
+        result = subprocess.run(  # noqa: S603 - trusted local ffmpeg binary
+            command, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, check=False
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.warning("Could not test audio track %s of %s: %s", track + 1, source.name, error)
+        return False
+    return result.returncode == 0
+
+
+def tracks_to_mix(source: Path) -> list[int]:
+    """Tracks that belong in one mix, or an empty list when the first track is enough.
 
     Tracks with no declared language are parts of one recording. A declared
     language marks a dub or commentary, which must not be mixed over the main track.
     """
     languages = audio_track_languages(source)
     if len(languages) < 2 or any(languages):
+        return []
+    readable = [track for track in range(len(languages)) if _decodes(source, track)]
+    return [] if readable in ([], [0]) else readable
+
+
+def mix_recording_tracks(source: Path, output: Path) -> bool:
+    """Write one mix of a recording's separate tracks; False when none is needed."""
+    tracks = tracks_to_mix(source)
+    if not tracks:
         return False
     from scribe.core.converter import Converter
 
-    Converter().combine_audio_tracks(source, output, track_count=len(languages))
+    Converter().combine_audio_tracks(source, output, tracks)
     return True
 
 
@@ -90,8 +115,17 @@ def combine_recording_tracks(
         )
         return source
 
+    tracks = tracks_to_mix(source)
+    unreadable = len(languages) - (len(tracks) or 1)
+    if unreadable:
+        console.print(
+            f"[yellow]FFmpeg cannot read {unreadable} of the {len(languages)} audio tracks in "
+            f"{escape(source.name)}. Speech found only there is not transcribed.[/yellow]"
+        )
+    if not tracks:
+        return source
     console.print(
-        f"[cyan]Combining {len(languages)} audio tracks so every voice is transcribed...[/cyan]"
+        f"[cyan]Combining {len(tracks)} audio tracks so every voice is transcribed...[/cyan]"
     )
-    output = output_for(source, MIXED_TRACKS_SUFFIX)
+    output = output_for(source, "_converted.wav")
     return output if mix_recording_tracks(source, output) else source

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 from collections import namedtuple
@@ -31,6 +32,7 @@ from scribe.evaluation import normalize_words
 from scribe.exceptions import ProcessError
 from scribe.models.transcript import Transcript, TranscriptSegment
 from scribe.utils.files import default_transcript_path
+from scribe.utils.safe_write import atomic_write
 
 
 def test_remux_requests_every_stream(tmp_path: Path) -> None:
@@ -232,6 +234,39 @@ def test_capture_that_ended_while_obs_was_unreachable_is_unexpected() -> None:
         reconnect=lambda: restarted if clock.now >= 20.0 else None,
     )
     assert result.unexpected_stop
+
+
+def test_accepted_stop_after_a_connection_gap_is_a_normal_stop() -> None:
+    clock = _Clock()
+    recovered = MagicMock()
+    recovered.stop_record.return_value = SimpleNamespace(output_path="capture.mp4")
+    recovered.get_record_status.side_effect = lambda: SimpleNamespace(
+        output_active=not recovered.stop_record.called, output_bytes=clock.now
+    )
+    result = _monitor(
+        _dead_client(),
+        clock,
+        stop_at=20.0,
+        reconnect=lambda: recovered if clock.now >= 20.0 else None,
+    )
+    assert result == RecordingStopResult("capture.mp4")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_transcripts_follow_the_umask_and_private_files_do_not(tmp_path: Path) -> None:
+    previous = os.umask(0o022)
+    try:
+        write_clean_transcript(
+            Transcript([TranscriptSegment(0, 1, "Hello.")], duration=1),
+            tmp_path / "shared.txt",
+            tmp_path / "shared.wav",
+            [],
+        )
+        atomic_write(tmp_path / "secret.toml", "key")
+    finally:
+        os.umask(previous)
+    assert (tmp_path / "shared.txt").stat().st_mode & 0o777 == 0o644
+    assert (tmp_path / "secret.toml").stat().st_mode & 0o777 == 0o600
 
 
 def test_acknowledged_stop_stays_confirmed_when_obs_exits_afterwards() -> None:

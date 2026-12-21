@@ -282,7 +282,7 @@ class OpenAITranscriber:
 
             # Write output
             logger.info(f"Writing transcript to: {output_path}")
-            atomic_write(output_path, formatted_text)
+            atomic_write(output_path, formatted_text, private=False)
 
             # Verify output
             verify_file_content(output_path, min_size=10)
@@ -1053,7 +1053,7 @@ class OpenAITranscriber:
             body = [*header, "", "-" * 80, ""]
             for _, text in transcripts:
                 body.extend((text, ""))
-            atomic_write(output_path, "\n".join(body) + "\n")
+            atomic_write(output_path, "\n".join(body) + "\n", private=False)
 
             self.last_transcript = Transcript(
                 segments=[

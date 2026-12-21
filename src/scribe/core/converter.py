@@ -642,14 +642,14 @@ class Converter:
                     process.wait(timeout=5)
             _stop_progress_safely(progress)
 
-    def combine_audio_tracks(self, input_file: Path, output_file: Path, track_count: int) -> Path:
-        """Mix every audio track into one 16kHz mono WAV at an equal, unclipped level."""
+    def combine_audio_tracks(self, input_file: Path, output_file: Path, tracks: list[int]) -> Path:
+        """Mix audio tracks into one 16kHz mono WAV at their own level, limited, not clipped."""
         output_file.parent.mkdir(parents=True, exist_ok=True)
         # Pad each track to the start of the file so late tracks keep their timing.
         aligned = "".join(
-            f"[0:a:{index}]aresample=async=1:first_pts=0[a{index}];" for index in range(track_count)
+            f"[0:a:{index}]aresample=async=1:first_pts=0[a{index}];" for index in tracks
         )
-        inputs = "".join(f"[a{index}]" for index in range(track_count))
+        inputs = "".join(f"[a{index}]" for index in tracks)
         command = [
             str(self.ffmpeg_path),
             "-hide_banner",
@@ -660,7 +660,8 @@ class Converter:
             "-i",
             str(input_file),
             "-filter_complex",
-            f"{aligned}{inputs}amix=inputs={track_count}:duration=longest[mix]",
+            f"{aligned}{inputs}amix=inputs={len(tracks)}:duration=longest:normalize=0,"
+            "alimiter=limit=0.95:level=disabled[mix]",
             "-map",
             "[mix]",
             "-ac",

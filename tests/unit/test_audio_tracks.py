@@ -157,7 +157,8 @@ def test_silence_and_speakers_are_read_from_the_mix_when_there_is_one(
     diarizer = MagicMock(side_effect=lambda _diarizer, _audio, transcript: transcript)
     monkeypatch.setattr("scribe.core.local_whisper.detect_silence_if_needed", detector)
     monkeypatch.setattr("scribe.core.local_whisper.apply_diarizer_safely", diarizer)
-    mixed = tmp_path / f"meeting{audio_tracks.MIXED_TRACKS_SUFFIX}"
+    mixed = tmp_path / "meeting_16k_mono.wav"
+    monkeypatch.setattr("scribe.core.transcriber.tracks_to_mix", lambda _source: [0, 1])
     worker = Transcriber.__new__(Transcriber)
     worker.config = ScribeConfig(_env_file=None, output_folder=tmp_path, log_folder=tmp_path)
     worker._review_source = tmp_path / "meeting.mkv"
@@ -168,3 +169,54 @@ def test_silence_and_speakers_are_read_from_the_mix_when_there_is_one(
     assert detector.call_args.args[0] == mixed
     assert diarizer.call_args.args[1] == mixed
     assert "Meeting: meeting\n" in output.read_text(encoding="utf-8")
+
+
+@pytest.mark.requires_ffmpeg
+@needs_ffmpeg
+def test_a_track_without_a_decoder_does_not_stop_transcription(tmp_path: Path) -> None:
+    source = _two_track_file(tmp_path / "phone.mp4")
+    data = source.read_bytes()
+    second = data.rindex(b"mp4a")
+    unknown = data[second:].replace(b"mp4a", b"apac", 1).replace(b"esds", b"none", 1)
+    source.write_bytes(data[:second] + unknown)
+    console = MagicMock()
+
+    assert audio_tracks.combine_recording_tracks(source, AudioWorkspace().output_for, console) == (
+        source
+    )
+    assert "cannot read 1 of the 2 audio tracks" in console.print.call_args.args[0]
+    with prepare_review_audio(source, 60) as audio:
+        assert _strength(audio.read(0, 0.9), 440) > 0
+
+
+@pytest.mark.requires_ffmpeg
+@needs_ffmpeg
+def test_silent_tracks_do_not_lower_the_voice(tmp_path: Path) -> None:
+    source = tmp_path / "six.mkv"
+    silence = ("-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono:d=1")
+    subprocess.run(
+        [
+            *("ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1"),
+            *(silence * 5),
+            *(part for index in range(6) for part in ("-map", str(index))),
+            *("-c:a", "aac", str(source)),
+        ],
+        check=True,
+        timeout=60,
+    )
+    output = tmp_path / "mix.wav"
+
+    assert audio_tracks.mix_recording_tracks(source, output)
+    mixed = np.abs(load_audio(output)[0]).max()
+    alone = np.abs(load_audio(source, sample_rate=16000, channels=1)[0]).max()
+    assert mixed == pytest.approx(alone, rel=0.1)
+
+
+@pytest.mark.requires_ffmpeg
+@needs_ffmpeg
+def test_loud_tracks_are_limited_instead_of_clipped(tmp_path: Path) -> None:
+    source = _two_track_file(tmp_path / "loud.mkv", "-filter:a", "volume=17dB")
+    output = tmp_path / "mix.wav"
+
+    assert audio_tracks.mix_recording_tracks(source, output)
+    assert 0.8 < np.abs(load_audio(output)[0]).max() <= 0.97

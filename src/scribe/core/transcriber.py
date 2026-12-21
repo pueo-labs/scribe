@@ -131,7 +131,7 @@ if TYPE_CHECKING:
     from scribe.core.diarizer import SpeakerDiarizer
     from scribe.utils.vocabulary import CustomVocabulary
 
-from scribe.core.audio_tracks import MIXED_TRACKS_SUFFIX
+from scribe.core.audio_tracks import tracks_to_mix
 from scribe.core.converter import (
     FRONTEND_FFMPEG_CONDITIONED,
     FRONTEND_FFMPEG_RAW,
@@ -768,7 +768,7 @@ class Transcriber:
             return
         try:
             body = transcript_path.read_text(encoding="utf-8")
-            atomic_write(transcript_path, normalize_txt_body(body, replacements))
+            atomic_write(transcript_path, normalize_txt_body(body, replacements), private=False)
         except Exception as e:
             logger.warning(f"Term normalization of transcript text failed: {e}")
         if self.last_transcript is not None and custom_vocabulary is not None:
@@ -991,7 +991,7 @@ class Transcriber:
 
         source = self._review_source or audio_path
         # Decoders read one track of the source, so listen to the mix when there is one.
-        audible = audio_path if audio_path.name.endswith(MIXED_TRACKS_SUFFIX) else source
+        audible = audio_path if tracks_to_mix(source) else source
         if diarizer is not None:
             transcript = apply_diarizer_safely(diarizer, audible, transcript)
         output_path = default_transcript_path(audio_path)

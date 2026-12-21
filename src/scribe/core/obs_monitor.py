@@ -304,6 +304,9 @@ def wait_for_stop_with_input(
                 console=console,
                 logger=logger,
             )
+            if stop_accepted:
+                # OBS accepts a stop only while recording, so the gap lost nothing.
+                contact_lost = False
             if reported:
                 stopped_output_path = reported
 
