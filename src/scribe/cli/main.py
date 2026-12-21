@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import sys
 import warnings
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1526,24 +1527,59 @@ def query_command(
         None, "--folder", help="Folder to search (default: your configured output folder)"
     ),
     limit: int = typer.Option(50, "--limit", help="Maximum matches to show"),
+    since: datetime | None = typer.Option(
+        None, "--since", formats=["%Y-%m-%d"], help="Only recordings from this date on"
+    ),
+    until: datetime | None = typer.Option(
+        None, "--until", formats=["%Y-%m-%d"], help="Only recordings up to this date"
+    ),
+    context: int = typer.Option(
+        0, "--context", min=0, max=20, help="Lines to show before and after each match"
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Print results as JSON"),
 ) -> None:
     """
     Search across your structured (.json) transcripts.
 
-    Keyword and speaker search over the JSON transcripts written next to each
-    transcript, so you can find a moment across past meetings.
+    Finds the moments that hold every word, in any order. Put double quotes
+    around words that must appear exactly as typed. If no moment holds every
+    word, the closest matches are shown and labelled.
 
     Examples:
 
     \b
-      scribe query "budget"
-      scribe query "action item" --speaker SPEAKER_01
+      scribe query "budget approval"
+      scribe query "budget" --speaker SPEAKER_01 --since 2026-01-01
+      scribe query "budget" --context 2
+      scribe query "budget" --json
     """
-    from scribe.cli.query import run_query
+    from scribe.cli.query import SearchResult, find_moments, result_document, run_query
 
-    config = ScribeConfig()
-    search_folder = folder or config.output_folder
-    run_query(console=console, folder=search_folder, text=text, speaker=speaker, limit=limit)
+    folder_path = folder or ScribeConfig().output_folder
+    first = since.date() if since else None
+    last = until.date() if until else None
+    if first and last and first > last:
+        raise typer.BadParameter("--since must not be later than --until")
+    if json_output:
+        import json
+
+        if folder_path.is_dir():
+            result = find_moments(folder_path, text, speaker, limit, first, last, context)
+        else:
+            typer.echo(f"Output folder not found: {folder_path}", err=True)
+            result = SearchResult("none", [])
+        typer.echo(json.dumps(result_document(folder_path, text, result)))
+        return
+    run_query(
+        console=console,
+        folder=folder_path,
+        text=text,
+        speaker=speaker,
+        limit=limit,
+        since=first,
+        until=last,
+        context=context,
+    )
 
 
 @app.command(name="vocab")

@@ -10,6 +10,14 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Added
+
+- `scribe query` finds moments that hold every word in any order, even when they
+  span neighbouring segments, and ranks them. Double quotes match exactly. When
+  nothing holds every word, it shows the closest matches and says so (#159).
+- `scribe query --since`, `--until`, `--context`, and `--json`
+  (`scribe.query/v1`).
+
 ### Fixed
 
 - Transcribe every audio track in a recording. Scribe read only the first track,

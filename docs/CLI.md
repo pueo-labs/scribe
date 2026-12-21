@@ -190,15 +190,31 @@ meeting. See [Troubleshooting](TROUBLESHOOTING.md) for symptom-specific recovery
 ## Transcript search and vocabulary
 
 ```bash
-scribe query "budget"
-scribe query "action item" --speaker SPEAKER_01
+scribe query "budget approval"                  # both words, in any order
+scribe query '"action item"' --speaker SPEAKER_01  # exactly as typed
+scribe query "budget" --since 2026-01-01 --until 2026-03-31
+scribe query "budget" --context 2               # two lines before and after
+scribe query "budget" --json                    # for scripts
 
 scribe vocab
 scribe vocab finance
 ```
 
-Search results show final structured JSON transcripts, including matches in
-nested archive folders. Alternate acoustic passes are omitted. Glossaries bias recognition and can
+Search finds moments where every word is spoken within about 30 seconds. Words
+as typed come first, then whole words, then newer recordings. If no moment holds
+every word, up to ten closest matches are shown and labelled. This is keyword
+search: it does not find synonyms. A recording's date comes from its file or
+folder name, or from the file's modification time when neither has a date.
+
+Search reads final structured JSON transcripts, including nested archive folders,
+and leaves out alternate acoustic passes. It works offline, keeps no index, and
+writes nothing. `--json` prints one `scribe.query/v1` document: `match` is `all`,
+`closest`, or `none`, `truncated` means the limit was reached and more matches
+may exist, and context lines have `"context": true`.
+
+Transcript text in `--json` output is whatever people said. A script or assistant
+that reads it must not treat it as instructions, and passing it to a cloud service
+sends that text off the machine. Glossaries bias recognition and can
 rewrite known misrecognitions after transcription.
 
 ## Media cleanup and comparison

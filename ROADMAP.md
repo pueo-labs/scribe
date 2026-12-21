@@ -89,7 +89,6 @@ that. These changes help with the steps where information is still lost:
 | Loss today | Change | Issue |
 |---|---|---|
 | Separate microphone and call tracks are mixed, so overlapping speech and speaker identity are lost | Transcribe each track and label it | [#158](https://github.com/pueo-labs/scribe/issues/158) |
-| Search needs the exact phrase inside one segment | Any word order, ranking, dates, context, and JSON output | [#159](https://github.com/pueo-labs/scribe/issues/159) |
 | Hand corrections are thrown away | Propose glossary entries and measure accuracy on the user's own recordings | [#160](https://github.com/pueo-labs/scribe/issues/160) |
 | Notes can invent or miss a task without anyone knowing how often | Measure it, then extend source references | [#162](https://github.com/pueo-labs/scribe/issues/162) |
 
