@@ -30,12 +30,12 @@ classifiers = [
 ]
 
 dependencies = [
-    "torch>=2.15.0",
+    "torch>=2.16.0",
     "faster-whisper>=0.10.0",
     # faster-whisper 1.2.1 uses av.open(metadata_errors=...), removed in PyAV 19.
     # Lift this bound after its decoder supports PyAV 19 and the unlocked-install smoke passes.
     "av>=11,<19",
-    "openai>=3.71.0",
+    "openai>=3.74.1",
     "pydub>=0.25.1",
     "psutil>=7.2.2",
     "audioop-lts; python_version >= '3.13'",
@@ -43,18 +43,18 @@ dependencies = [
     "numpy>=1.24.0,<2.5; python_version < '3.12'",
     "numpy>=1.24.0; python_version >= '3.12'",
     "rich>=13.0.0",
-    "typer>=0.9.0",
+    "typer>=0.29.5",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.14.2",
     "python-dotenv>=1.0.0",
-    "tqdm>=4.65.0",
+    "tqdm>=4.70.2",
     "python-docx>=1.0.0",
     # Pillow 13 fixes the image decoder advisories. The lock already had 13.0.0;
     # this floor stops an unlocked install from resolving 12.3.0.
     "Pillow>=13.0.0",
     # Torch and Hugging Face Hub install filelock. 4.5.0 is the advisory floor
     # that closes the 4.2.4 releases. A newer minimum still meets that floor.
-    "filelock>=4.6.1",
+    "filelock>=4.7.0",
     # Torch installs setuptools. 84.1.0 closes GHSA-xmj3-9gf7-h52w.
     "setuptools>=84.1.0",
     "obsws-python>=1.5.0",
@@ -80,8 +80,8 @@ whispercpp = [
 
 # Optional SDKs for non-OpenAI cloud intelligence providers.
 providers = [
-    "anthropic>=2.21.0",
-    "google-genai>=3.9.0",
+    "anthropic>=2.23.0",
+    "google-genai>=3.12.0",
 ]
 
 # Local speaker diarization ("who said what") via pyannote.audio. Needs a Hugging
@@ -90,7 +90,7 @@ diarize = [
     "pyannote.audio>=4.1.1",
     # Keep these floors in package metadata as well as the universal lock.
     "Mako>=1.4.2",
-    "multidict>=7.2.1,<8",
+    "multidict>=7.3.0,<8",
     "lightning>=2.6.6",
     "pytorch-lightning>=2.6.6",
 ]
@@ -106,7 +106,7 @@ diarize-nemotron = [
 
 # The released mlx-audio wheel includes the Nemotron diarization module.
 diarize-mlx = [
-    "mlx-audio>=0.6.11 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio>=0.6.12 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 # Voice I/O: global-hotkey dictation (speech to type) and read-aloud (local TTS).
@@ -309,20 +309,20 @@ python-preference = "only-managed"
 
 [dependency-groups]
 dev = [
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "colorama>=0.4.6",  # Used by legacy standalone test scripts (test_audio/devices/startup, run_tests); transitive copy is win32-only, so declare it directly for cross-platform CI
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "pytest-asyncio>=0.23",
     "pytest-mock>=3.14",
-    "hypothesis>=6.177.0",
-    "mypy>=1.13",
+    "hypothesis>=6.177.1",
+    "mypy>=2.5.0",
     "pre-commit>=4.0",
     "pip>=26.3.1",  # Fix PYSEC-2026-3721 in the developer audit environment
     "pip-audit>=2.7",
     # virtualenv is a developer tool, not a transcription dependency.
     # 21.17.3 is the advisory floor for the 21.14.5 activation advisories.
-    "virtualenv>=21.18.1",
+    "virtualenv>=21.19.0",
     "msgpack>=1.2.3",  # CVE-2026-114613; cachecontrol still allows older releases
     "mutmut>=3.0",  # mutation testing (Linux/WSL only); advisory CI job, see [tool.mutmut]
     "types-tqdm",
