@@ -64,6 +64,8 @@ installable.
 - Run focused regression tests while implementing.
 - Run formatting, lint, strict types, unit and integration tests, combined branch
   coverage, dependency audit, secret scanning, and package-contract checks.
+- CI runs the full-history secret scan. To run it before pushing, install Gitleaks
+  and use `gitleaks git .`.
 - Run native source checks when native code changes.
 - Run authorized live hardware or provider checks only when the release claim
   requires them.

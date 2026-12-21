@@ -47,6 +47,9 @@ updates:
     cooldown:
       default-days: 2
       semver-major-days: 5
+    # Update the lock and leave a compatible published minimum alone (ADR-004).
+    # Raising every minimum also broke NumPy, whose newest line needs Python 3.12.
+    versioning-strategy: increase-if-necessary
     groups:
       uv-minor-and-patch:
         patterns:

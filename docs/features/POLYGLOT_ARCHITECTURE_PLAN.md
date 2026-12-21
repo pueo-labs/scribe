@@ -15,7 +15,8 @@ source is not a released product surface.
 | Tray controller | Go | `cmd/scribe-tray/` | Explicit developer prototype |
 | Streaming audio analysis | Rust with PyO3 | `crates/scribe-audio-core/` | Optional source implementation |
 
-CI tests and audits the Go and Rust sources. The portable root Python wheel does
+CI tests and audits Rust on every change. Go runs nightly, on version tags, and on
+pull requests labeled `windows`. The portable root Python wheel does
 not bundle either native artifact.
 
 ## Go tray boundary

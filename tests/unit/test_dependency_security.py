@@ -49,7 +49,7 @@ def test_published_optional_metadata_excludes_vulnerable_releases():
         requirement = requirements[name]
         assert requirement.marker is None  # The security floor covers every platform.
         assert vulnerable not in requirement.specifier
-        assert fixed in requirement.specifier
+        assert _accepts_known_fix_or_newer(requirement.specifier, fixed)
     assert "8.0.0" not in requirements["multidict"].specifier
     base_names = {canonicalize_name(Requirement(item).name) for item in project["dependencies"]}
     assert base_names.isdisjoint(SECURITY_RELEASES)
