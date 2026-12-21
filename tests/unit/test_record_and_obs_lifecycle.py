@@ -288,7 +288,7 @@ def test_stop_input_listeners_handle_windows_typing_ctrl_c_readline_and_sigint(
     restore()
 
 
-def test_obs_preflight_command_formats_pass_and_fail() -> None:
+def test_obs_preflight_command_formats_pass_and_fail(tmp_path: Path) -> None:
     console = _recording_console()
     ok_result = SimpleNamespace(
         ok=True,
@@ -301,7 +301,7 @@ def test_obs_preflight_command_formats_pass_and_fail() -> None:
     )
     code = run_obs_preflight_command(
         console=console,
-        config_factory=lambda: SimpleNamespace(),
+        config_factory=lambda: SimpleNamespace(output_folder=tmp_path),
         recorder_factory=lambda _c: SimpleNamespace(check_obs_preflight=lambda: ok_result),
     )
     assert code == 0
@@ -320,7 +320,7 @@ def test_obs_preflight_command_formats_pass_and_fail() -> None:
     )
     code_fail = run_obs_preflight_command(
         console=console,
-        config_factory=lambda: SimpleNamespace(),
+        config_factory=lambda: SimpleNamespace(output_folder=tmp_path),
         recorder_factory=lambda _c: SimpleNamespace(check_obs_preflight=lambda: fail_result),
     )
     assert code_fail == 1

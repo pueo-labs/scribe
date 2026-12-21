@@ -24,8 +24,8 @@ Extend `CustomVocabulary` and add a normalization pass, three pieces:
 
 - **Named glossaries.** `CustomVocabulary.load(name_or_path)` resolves a value that
   looks like a path via `from_file`, otherwise as a named glossary under
-  `~/.scribe/vocab/<name>.{txt,json}` and then a bundled preset shipped with the
-  package (`assets/glossaries/`). `--vocab finance` now works. A `scribe vocab`
+  the user vocabulary folder in [STORAGE.md](../STORAGE.md) and then a bundled
+  preset shipped with the package (`assets/glossaries/`). `--vocab finance` now works. A `scribe vocab`
   command lists glossaries and shows one's terms. Starter `finance` and `tech`
   presets ship with Scribe.
 - **Budgeted prompt.** `to_prompt(max_chars=896)` deduplicates case-insensitively

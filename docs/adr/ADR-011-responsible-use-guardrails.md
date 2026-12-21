@@ -20,7 +20,7 @@ Add lightweight responsible-use guardrails:
 - **One-time recording-consent notice.** The first interactive run of `record`/`rec`
   shows a short notice and asks the user to confirm they will obtain any legally
   required consent. The acknowledgement is stored once at
-  `~/.scribe/recording_consent_ack`, so it is asked only once. The gate is
+  `recording_consent_ack` in the [user data folder](../STORAGE.md), so it is asked only once. The gate is
   deliberately non-blocking where prompting is impossible: a non-interactive run
   (no TTY: scheduled jobs, pipes, CI) prints a one-line reminder and proceeds, and
   `SCRIBE_ASSUME_CONSENT=1` silences even that. Declining in an interactive run

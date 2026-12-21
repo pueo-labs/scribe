@@ -17,6 +17,8 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
+from rich.markup import escape
+
 from scribe.core.obs_lifecycle import (
     clean_obs_crash_sentinel as _clean_obs_crash_sentinel_impl,
 )
@@ -121,7 +123,9 @@ from scribe.core.obs_websocket import (
 )
 from scribe.core.recording_media import (
     MediaIdentity,
+    low_recording_space_warning,
     private_obs_fallback_dir,
+    refresh_media_identity,
 )
 from scribe.core.recording_media import (
     confirm_recording_file_progress as _confirm_recording_file_progress_impl,
@@ -292,6 +296,7 @@ class OBSRecorder:
                 self._set_record_dir_if_possible(client, str(self.output_folder))
                 eff_dir = self._get_effective_record_dir(client, str(self.output_folder))
 
+                self._warn_if_low_disk_space(eff_dir)
                 media_baseline = self._recording_media_snapshot(eff_dir)
                 start_ts = time.time()
                 self._start_recording_if_needed(client)
@@ -335,8 +340,18 @@ class OBSRecorder:
                         f"live file untouched: {media}. Check OBS before processing it."
                     )
                 final_path = self._finalize_recording(
-                    media, ext, meeting_name, start_ts, identity=identity
+                    media,
+                    ext,
+                    meeting_name,
+                    start_ts,
+                    identity=refresh_media_identity(identity),
                 )
+                if stop_result.stop_unconfirmed:
+                    raise ProcessError(
+                        "Scribe lost contact with OBS and could not confirm when the "
+                        "recording ended, so it may be incomplete. The recording was "
+                        f"preserved at: {final_path}"
+                    )
                 if stop_result.unexpected_stop:
                     raise ProcessError(
                         "OBS stopped recording unexpectedly before Scribe received a stop "
@@ -368,6 +383,16 @@ class OBSRecorder:
                 f"OBS WebSocket connection failed: {exc}",
                 context={"phase": self._session.phase.value},
             ) from exc
+
+    @staticmethod
+    def _warn_if_low_disk_space(directory: str | Path) -> None:
+        """Warn before a recording starts on a drive that may fill during the meeting."""
+        warning = low_recording_space_warning(directory)
+        if warning is not None:
+            from scribe.utils.logging import console
+
+            console.print(f"[bold yellow]{escape(warning)}[/bold yellow]")
+            logger.warning(warning)
 
     @staticmethod
     def _select_recording_media(
@@ -458,6 +483,7 @@ class OBSRecorder:
                 "untouched. Finish it manually before starting another session."
             )
 
+        self._warn_if_low_disk_space(self.output_folder)
         media_baseline = self._recording_media_snapshot(self.output_folder)
         start_ts = time.time()
         if obs_running:
@@ -571,7 +597,11 @@ class OBSRecorder:
 
         self._session.advance(RecordingEvent.MEDIA_FOUND)
         final_path = self._finalize_recording(
-            recorded_path, ext, meeting_name, start_ts, identity=identity
+            recorded_path,
+            ext,
+            meeting_name,
+            start_ts,
+            identity=refresh_media_identity(identity),
         )
         self._session.advance(RecordingEvent.FINALIZED)
         return final_path

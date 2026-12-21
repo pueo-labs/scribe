@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TextIO, cast
 
 if TYPE_CHECKING:
     from scribe.core.diarizer import SpeakerDiarizer
@@ -17,11 +17,17 @@ from scribe.exceptions import TranscriptionError
 from scribe.models.gpu import GPUConfig
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from scribe.utils.audio import detect_silence_periods, format_timestamp, get_audio_duration
-from scribe.utils.files import extract_date_from_filename, format_date, format_duration_minutes
+from scribe.utils.files import (
+    default_transcript_path,
+    extract_date_from_filename,
+    format_date,
+    format_duration_minutes,
+)
 from scribe.utils.gpu import clear_gpu_cache, set_gpu_optimizations
 from scribe.utils.gpu_manager import get_gpu_manager
 from scribe.utils.logging import get_logger
 from scribe.utils.model_selection import local_resource_guidance
+from scribe.utils.safe_write import safe_write_context
 
 logger = get_logger(__name__)
 
@@ -561,10 +567,7 @@ class LocalWhisperTranscriber:
         if output_path is not None:
             return output_path
 
-        clean_stem = audio_path.stem
-        for suffix in ["_16k_mono", "_standardized", "_converted"]:
-            clean_stem = clean_stem.replace(suffix, "")
-        return audio_path.parent / f"{clean_stem}_transcription.txt"
+        return default_transcript_path(audio_path)
 
     def _validate_and_correct_duration(
         self, audio_path: Path, duration: float | None
@@ -906,7 +909,8 @@ def write_clean_transcript(
     - NO technical metadata
     """
     duration = transcript.duration
-    with open(output_path, "w", encoding="utf-8") as f:
+    with safe_write_context(output_path, "w", encoding="utf-8") as handle:
+        f = cast(TextIO, handle)
         # Extract meeting info
         meeting_name = audio_path.stem.replace("_16k_mono", "").replace("_converted", "")
         date_str = extract_date_from_filename(audio_path.name)

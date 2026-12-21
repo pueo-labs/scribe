@@ -49,6 +49,7 @@ from scribe.utils.audio import (
 )
 from scribe.utils.costs import estimate_audio_cost_usd
 from scribe.utils.files import (
+    default_transcript_path,
     extract_date_from_filename,
     format_date,
     format_duration_minutes,
@@ -109,9 +110,13 @@ def _deduplicate_overlap(previous_text: str, next_text: str, *, max_overlap_word
 
 def _join_chunk_texts(
     texts: Sequence[str], *, hard_cut_boundaries: Sequence[bool] | None = None
-) -> list[str]:
-    """Return chunk texts with hard-cut overlap prefixes removed from subsequent chunks."""
-    cleaned: list[str] = []
+) -> list[tuple[int, str]]:
+    """Remove hard-cut overlap and return ``(input index, text)`` for what remains.
+
+    The index keeps each text with its own time range when a chunk is dropped
+    because it only repeated the end of the previous one.
+    """
+    cleaned: list[tuple[int, str]] = []
     previous_text = ""
     for idx, raw_text in enumerate(texts):
         text = raw_text.strip()
@@ -126,7 +131,7 @@ def _join_chunk_texts(
         ):
             text = _deduplicate_overlap(previous_text, text)
         if text:
-            cleaned.append(text)
+            cleaned.append((idx, text))
             previous_text = text
     return cleaned
 
@@ -277,8 +282,7 @@ class OpenAITranscriber:
 
             # Write output
             logger.info(f"Writing transcript to: {output_path}")
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(formatted_text)
+            atomic_write(output_path, formatted_text)
 
             # Verify output
             verify_file_content(output_path, min_size=10)
@@ -835,11 +839,7 @@ class OpenAITranscriber:
 
         # Generate output path - use original filename without intermediate suffixes
         if output_path is None:
-            # Remove intermediate suffixes like _16k_mono, _standardized, etc.
-            clean_stem = audio_path.stem
-            for suffix in ["_16k_mono", "_standardized", "_converted"]:
-                clean_stem = clean_stem.replace(suffix, "")
-            output_path = audio_path.parent / f"{clean_stem}_transcription.txt"
+            output_path = default_transcript_path(audio_path)
 
         # Check duration to decide chunking strategy
         duration = get_audio_duration(audio_path)
@@ -1041,29 +1041,19 @@ class OpenAITranscriber:
 
             raw_texts = [text for _, text in succeeded]
             hard_cuts = [plan.hard_cut_after for plan, _ in succeeded[:-1]]
-            transcripts = _join_chunk_texts(raw_texts, hard_cut_boundaries=hard_cuts)
+            transcripts = [
+                (succeeded[index][0], text)
+                for index, text in _join_chunk_texts(raw_texts, hard_cut_boundaries=hard_cuts)
+            ]
 
-            # Write combined transcript with explicit flushing
-            with open(output_path, "w", encoding="utf-8") as f:
-                if date_str:
-                    f.write(f"Meeting: {meeting_name}\n")
-                    f.write(f"Date: {format_date(date_str)}\n")
-                else:
-                    f.write(f"Transcription: {meeting_name}\n")
-
-                f.write("\n")
-                f.write("-" * 80 + "\n")
-                f.write("\n")
-                f.flush()  # CRITICAL: Flush header
-
-                for i, text in enumerate(transcripts, 1):
-                    if text:
-                        f.write(text.strip())
-                        f.write("\n\n")
-                        f.flush()  # CRITICAL: Flush after each chunk
-                        logger.debug(f"Wrote chunk {i} to file")
-
-                f.flush()
+            if date_str:
+                header = [f"Meeting: {meeting_name}", f"Date: {format_date(date_str)}"]
+            else:
+                header = [f"Transcription: {meeting_name}"]
+            body = [*header, "", "-" * 80, ""]
+            for _, text in transcripts:
+                body.extend((text, ""))
+            atomic_write(output_path, "\n".join(body) + "\n")
 
             self.last_transcript = Transcript(
                 segments=[
@@ -1072,7 +1062,7 @@ class OpenAITranscriber:
                         end=plan.end_ms / 1000.0,
                         text=chunk_text,
                     )
-                    for (plan, _), chunk_text in zip(succeeded, transcripts, strict=False)
+                    for plan, chunk_text in transcripts
                 ],
                 language=self.language,
                 duration=duration,

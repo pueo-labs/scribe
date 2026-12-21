@@ -1,9 +1,15 @@
 """Tests for `scribe query` transcript search (cli/query.py)."""
 
+from io import StringIO
+from pathlib import Path
+
+import pytest
+from rich.console import Console
 from typer.testing import CliRunner
 
+from scribe.cli import query
 from scribe.cli.main import app
-from scribe.cli.query import search_transcripts
+from scribe.cli.query import run_query, search_transcripts
 from scribe.models.transcript import Transcript, TranscriptSegment
 from scribe.utils.transcript_writers import write_json
 
@@ -124,3 +130,27 @@ def test_malformed_records_do_not_hide_valid_matches(tmp_path):
     result = CliRunner().invoke(app, ["query", "valid", "--folder", str(tmp_path)])
     assert result.exit_code == 0
     assert "00:00:00 valid" in result.output
+
+
+def test_speaker_names_use_the_theme_role(tmp_path):
+    _make(tmp_path)
+    output = StringIO()
+    console = Console(file=output, force_terminal=True, color_system="standard", width=200)
+    assert run_query(console, tmp_path, text="budget") == 1
+    rendered = output.getvalue()
+    assert "\x1b[1m SPEAKER_00\x1b[0m" in rendered
+    assert "\x1b[35m" not in rendered
+
+
+@pytest.mark.parametrize("env", [{"TERM": "dumb"}, {"FORCE_COLOR": "1"}, {"NO_COLOR": "1"}])
+def test_speaker_search_works_in_every_colour_mode(tmp_path, env):
+    _make(tmp_path)
+    result = CliRunner().invoke(app, ["query", "budget", "--folder", str(tmp_path)], env=env)
+    assert result.exit_code == 0
+    assert "SPEAKER_00" in result.output
+
+
+def test_source_has_no_magenta():
+    root = Path(query.__file__).resolve().parents[1]
+    offenders = [p.name for p in root.rglob("*.py") if "magenta" in p.read_text(encoding="utf-8")]
+    assert offenders == []

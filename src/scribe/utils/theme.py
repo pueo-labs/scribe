@@ -81,6 +81,8 @@ class ScribeTheme:
     PROGRESS_COMPLETE = SUCCESS
     RECORDING = ERROR
     RECORDING_PULSE = ERROR
+    # Speaker names use weight, not a hue, so they stay distinct from timestamps.
+    SPEAKER = "bold"
 
     @classmethod
     def _style(cls, role: str, *, bold: bool = False) -> Style:

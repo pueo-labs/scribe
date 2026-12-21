@@ -23,6 +23,7 @@ from scribe.cli.transcription_review import (
     review_errors,
     review_requires_source,
 )
+from scribe.core.audio_tracks import combine_recording_tracks
 from scribe.exceptions import ProcessError, ScribeError, TranscriptionError, ValidationError
 from scribe.models.options import FileQuality, ModelSize, TranscriptionMethod, VerificationPolicy
 from scribe.utils.theme import ScribeTheme
@@ -277,6 +278,14 @@ def _prepare_audio_for_method(
 ) -> Path:
     """Prepare local or cloud input media for the selected transcription backend."""
     console = deps.console
+    source_path = audio_path
+    try:
+        audio_path = combine_recording_tracks(source_path, workspace.output_for, console)
+    except ProcessError as exc:
+        if unified_progress is None and show_batch_progress:
+            raise
+        console.print(f"[bold red]Conversion failed:[/bold red] {escape(str(exc))}")
+        raise typer.Exit(1) from exc
     if chosen_method == "local":
         if unified_progress is not None:
             unified_progress.update_phase("preparing", 0.0)
@@ -291,7 +300,7 @@ def _prepare_audio_for_method(
             if unified_progress is not None:
                 prepared = converter.convert_to_wav(
                     audio_path,
-                    output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
+                    output_file=workspace.output_for(source_path, "_16k_mono.wav"),
                     show_progress=False,
                     progress_callback=lambda p: unified_progress.update_phase("preparing", p),
                     normalize=config.audio_frontend != "raw",
@@ -300,7 +309,7 @@ def _prepare_audio_for_method(
                 return prepared
             return converter.convert_to_wav(
                 audio_path,
-                output_file=workspace.output_for(audio_path, "_16k_mono.wav"),
+                output_file=workspace.output_for(source_path, "_16k_mono.wav"),
                 show_progress=show_batch_progress,
                 normalize=config.audio_frontend != "raw",
             )
@@ -342,7 +351,7 @@ def _prepare_audio_for_method(
                 converter = Converter()
                 prepared = converter.convert_to_mp3(
                     audio_path,
-                    output_file=workspace.output_for(audio_path, "_converted.mp3"),
+                    output_file=workspace.output_for(source_path, "_converted.mp3"),
                     bitrate=48,
                 )
                 compressed_size_mb = prepared.stat().st_size / (1024 * 1024)

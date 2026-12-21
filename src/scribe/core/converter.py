@@ -642,6 +642,41 @@ class Converter:
                     process.wait(timeout=5)
             _stop_progress_safely(progress)
 
+    def combine_audio_tracks(self, input_file: Path, output_file: Path, track_count: int) -> Path:
+        """Mix every audio track into one 16kHz mono WAV at an equal, unclipped level."""
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+        # Pad each track to the start of the file so late tracks keep their timing.
+        aligned = "".join(
+            f"[0:a:{index}]aresample=async=1:first_pts=0[a{index}];" for index in range(track_count)
+        )
+        inputs = "".join(f"[a{index}]" for index in range(track_count))
+        command = [
+            str(self.ffmpeg_path),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            str(input_file),
+            "-filter_complex",
+            f"{aligned}{inputs}amix=inputs={track_count}:duration=longest[mix]",
+            "-map",
+            "[mix]",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            str(output_file),
+        ]
+        self._execute_simple_conversion(
+            command, input_file, output_file, get_audio_duration(input_file), "WAV"
+        )
+        verify_file_content(output_file, min_size=1024)
+        return output_file
+
     def convert_to_mp3(
         self, input_file: Path, output_file: Path | None = None, bitrate: int = 48
     ) -> Path:

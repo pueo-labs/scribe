@@ -63,200 +63,41 @@ The detailed version-sync and release workflow is in
 
 | Version | State | Purpose | Depends on |
 |---|---|---|---|
-| 2.9.1 | Released | Windows recording hardening and optional OpenRouter transcription | None |
-| 2.9.2 | Released | Add the per-run OpenRouter spend control, correct explicit output routing, and establish the versioned release plan | 2.9.1 |
-| 2.9.3 | Released | Keep redirected Windows subcommand help ASCII-only and preserve complete option names | 2.9.2 |
-| 2.10.0 | Released | Local speaker labels and names, faster GPU transcription, and transcript quality fixes | 2.9.3 |
-| 2.11.0 | Released | Experimental Omarchy compositor voice, install and removal packaging, and Linux OBS launch fixes | 2.10.0 |
-| 2.12.0 | Released | Accuracy-first multilingual file transcription, security updates, and recording, install, storage, and cleanup fixes | 2.11.0 |
-| 2.13.0 | Released | Terminal interface, notes honesty and opt-in source references, current Gemini pins, Python 3.11-3.14, and the aiohttp audit fix | 2.12.0 |
-| 2.13.1 | Released | Close the filelock, virtualenv, and setuptools advisories and require Pillow 13 in package metadata | 2.13.0 |
-| 2.13.2 | Released | Close the msgpack and pyasn1 advisories, move OpenAI defaults off announced shutdowns, and add the optional content-free Omarchy status projection | 2.13.1 |
-| 2.13.3 | Released | Restore audited CI, refresh dependencies and fix provider isolation and diagnostics | 2.13.2 |
-| 2.13.4 | Released | Keep local subtitle and word timestamps within the source audio | 2.13.3 |
-| 2.13.5 | Released | Preserve transcripts during notes generation, align source references and report partial exports | 2.13.4 |
-| 2.14.0 | Released | Add `scribe update` and expanded `scribe version`, resolve `filelock` advisories, fix first-run verifier/format/notes/init polish, enable daily dependency updates, adopt `AGENTS.md` baseline, and extract CLI artifact boundaries | 2.13.5 |
-| 2.14.1 | Released | Fix `scribe update` non-`uv tool` exit code, OpenAI partial chunk preservation and balanced chunk planning, Rust `f64` dBFS accumulation, Unicode combining-mark and edge-tolerant acoustic review, non-tautological music gate with major/minor key detection, and `stable_language` cleanup | 2.14.0 |
-| 2.15.0 | Released | Upgrade evaluation to `scribe.evaluation/v2` with CER, S/D/I, intervals, and `--compare`, unify audio front-end provenance and A/B mode, extract `recording_media.py` with fault-injection tests, ratchet coverage to 83 percent, and streamline README | 2.14.1 |
-| 2.15.1 | Released | Extract remaining CLI (`music`, `extras`, `record`, `transcribe`/`url`/`batch`) and OBS recorder (`obs_lifecycle`, `obs_websocket`, `obs_monitor`) boundaries, fix expected exit handling, Windows parallel archive race, and batch OpenAI size guard, ratchet combined coverage to 85 percent, refresh locked dependencies, and align documentation | 2.15.0 |
-| 2.15.2 | Released | Harden security boundaries (init prompts, PowerShell/desktop quoting, Ollama URLs/redirects, FFmpeg args/pipes, private logs/tokens, Rust audio bounds), fix core reliability/concurrency/DOCX/notes/voice bugs, polish CLI/voice UX and docs, add ADR-013, and expand mutation/fault coverage | 2.15.1 |
-| 2.15.3 | Released | Harden downloader and Kokoro redirects, make tracker/meme writes atomic with UTF-8 encoding, add fail-fast cloud key checks in `url`/`batch`, align `info`/`health` key discovery, and fix `query` transcript counts | 2.15.2 |
-| 2.15.4 | Released | Accept newer security floors, refresh locked dependencies, point the acoustic-review cache command at Scribe's interpreter, and keep uniquely covered short speaker turns | 2.15.3 |
-| 2.15.5 | Released | Keep the recording OBS names when a newer file exists, and leave every file in place when the report is partial, ambiguous, or the wrong format | 2.15.4 |
-| 2.15.6 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.5 |
-| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.6 evidence gate |
+| 2.15.6 | In preparation | Transcribe every recorded audio track, keep every track in the MP4, and stop reporting unconfirmed or overwritten results as success | 2.15.5 |
+| 2.15.7 | Next | Produce clean-machine and real OBS evidence and fix release-blocking findings | 2.15.6 |
+| 2.16.0 | Planned | Validate desktop recording and resident voice on real hardware, including Omarchy | 2.15.7 evidence gate |
+| 2.17.0 | Planned | Make recordings more useful: separate tracks, better search, and learned vocabulary | Measured results named in each issue |
 | 3.0.0 | Gated | Redesign dependency extras and interpreter support without weakening local workflows | 2.16.0 behavior contract and migration design |
 | 3.1.0 | Conditional | Distribute signed native components only if measured evidence justifies them | 3.0.0 package contract and native decision gate |
 
-2.10.0 shipped local speaker labels, speaker naming, and transcription quality
-fixes ahead of the operational-proof patch at the maintainer's request. That proof
-moved from 2.9.4 to 2.10.1 with unchanged scope and evidence requirements, and
-later targets moved one minor version.
+Earlier releases and the reasons behind each version change are in
+[CHANGELOG.md](CHANGELOG.md).
 
-2.11.0 then shipped the experimental Omarchy compositor voice path, the
-install and removal scripts, and the Linux OBS launch fixes before that proof
-existed. The proof moved from 2.10.1 to 2.11.1 with the same evidence
-requirements. The live desktop record, including Omarchy microphone selection,
-focus changes, correct-target insertion, cancellation, device loss, and
-recovery, moved to 2.12.0. Linux voice stays experimental. A green CI run and
-this GitHub release are not that record.
-
-At the maintainer's request, 2.12.0 releases the completed accuracy-first file
-transcription, security, and reliability changes. Its new configurable acoustic
-review is a backward-compatible capability, so this is a minor release. It does
-not claim completion of the clean-machine, real OBS, or desktop hardware evidence.
-The unchanged operational-proof scope moves to 2.12.1, desktop validation to
-2.13.0, and maintainability to 2.14.0. Linux and macOS resident voice remain
-experimental. No broader package or native binary distribution is introduced.
-
-At the maintainer's request, 2.13.0 then ships the terminal interface, notes
-comparison honesty, opt-in source-linked next steps, current Gemini model pins,
-the Python 3.11 through 3.14 runtime, and the aiohttp advisory fix. Retired
-Gemini ids fail with a named replacement. Evidence mode is off unless
-`scribe notes --evidence` is passed. A matching quote is not a factual-quality
-or acoustic-accuracy claim. This release does not claim the clean-machine, real
-OBS, or desktop hardware record. That unchanged operational-proof scope moves
-from 2.12.1 to 2.13.1, desktop validation to 2.14.0, and maintainability to
-2.15.0.
-
-2.13.1 then shipped ahead of that proof because scheduled CI was red. The
-October 24 audit named filelock 3.32.0, virtualenv 21.14.5, and setuptools
-83.0.0. The release locks filelock 4.2.4, virtualenv 21.14.13, and setuptools
-84.2.1, and it requires Pillow 13.0.0 in package metadata. Pillow 13.0.0 was
-already the locked wheel. The partial-exit log fix and the Gemini diagnostic
-redaction ship in the same patch. The unchanged operational-proof scope moved
-from 2.13.1 to 2.13.2.
-
-2.13.2 then shipped ahead of that proof because scheduled CI was red again.
-The October 28 audit named msgpack 1.2.1, CVE-2026-114613, fixed in 1.2.3.
-A later pass named pyasn1 0.6.4, fixed in 0.6.5. The release locks msgpack
-1.2.4 and pyasn1 0.6.5, moves the OpenAI file default to `gpt-transcribe`,
-and adds the optional content-free status projection from issue #66. The
-projection does not claim a live microphone, focus, or recovery record.
-That claim stays with the 2.14.0 desktop record. The unchanged
-operational-proof scope moved from 2.13.2 to 2.13.3. Desktop validation
-stays 2.14.0 and depends on 2.13.3.
-
-Version numbers after 2.14.0 are planning targets. SemVer impact discovered during
-implementation can change a target, but the reason and replacement target must be
-recorded here before release preparation.
-
-The 2.13.3 maintenance patch addresses the failed dependency audit and CI,
-provider isolation and diagnostic accuracy. The operational proof moves to
-2.13.4. [Issue #80](https://github.com/pueo-labs/scribe/issues/80) tracks the
-candidate-specific desktop and provider evidence for that gate and 2.14.0.
-
-The 2.13.4 patch corrects a timing defect found while gathering offline
-evidence for issue #80. A 4.643-second synthetic clip produced a subtitle ending
-at 5.000 seconds. The remaining operational proof moves to 2.13.5, followed by
-the existing desktop validation gate.
-
-The 2.13.5 patch fixes archive search, source preservation, notes evidence and
-partial export reporting.
-
-The 2.14.0 minor release ships `scribe update` and expanded `scribe version`
-output, resolves the 30 `filelock` 4.2.4 security advisories, refreshes Python,
-Rust, Go, and CI dependencies with daily Dependabot automation, updates the
-OpenAI chat default to `gpt-6.2-sol`, fixes first-run verifier cache
-visibility, upfront `--format` validation, `scribe notes` retry unwrapping, and
-non-TTY `scribe init` guidance, adopts the shared `AGENTS.md` baseline, and
-extracts CLI artifact coordination into `src/scribe/cli/artifacts.py` with
-deterministic fault-injection tests. It does not claim completion of the
-clean-machine, real OBS, or desktop hardware records. The unchanged operational
-proof moves from `2.13.6` to `2.14.1`, desktop validation moves to `2.15.0`,
-and maintainability moves to `2.16.0`. Issue #80 tracks the outstanding
-candidate-specific checks for the operational proof release.
-
-The 2.14.1 reliability patch fixes `scribe update` exit status on non-`uv tool`
-installs (#105), OpenAI chunked partial preservation (#106), balanced OpenAI
-chunk planning, overlap deduplication, and Rust `f64`/`u64` dBFS accumulation
-(#110), Unicode combining-mark preservation and 15-second edge reconciliation
-in acoustic review (#108, #109), the falsifiable music gate and
-Krumhansl-Schmuckler major/minor key estimation (#112), and `stable_language`
-threshold clarity (#113), while unblocking daily Dependabot `uv` updates. The
-unchanged operational proof moves from `2.14.1` to `2.14.2`.
-
-The 2.15.0 minor release upgrades `scripts/evaluate_transcripts.py` and
-`scribe.evaluation` to `scribe.evaluation/v2` with versioned `scribe.norm/v2`
-normalization, base-plus-marks CER for unspaced scripts, exact S/D/I edit
-counts, bootstrap and Wilson confidence intervals, and paired `--compare`
-evaluation (#107), unifies local audio preparation across container extensions
-with explicit `audio_frontend` provenance, skips unused FFmpeg pre-conversion
-in `max`, and adds `SCRIBE_AUDIO_FRONTEND=raw|conditioned` (#111), extracts
-OBS media discovery, stability, remux, and placement into
-`src/scribe/core/recording_media.py` with deterministic fault-injection tests,
-ratchets combined statement-and-branch coverage from 81 percent to 83 percent,
-and streamlines `README.md`. It does not claim completion of the clean-machine,
-real OBS, or desktop hardware records. The unchanged operational proof moves
-from `2.14.2` to `2.15.1`, desktop validation moves to `2.16.0`, and remaining
-maintainability work moves to `2.17.0`. Issue #80 tracks the outstanding
-candidate-specific checks.
-
-The 2.15.1 maintenance and reliability patch completes the planned
-maintainability extraction waves ahead of live hardware proof: it splits
-`music`, `extras`, `record`, and `transcribe`/`url`/`batch` command coordination
-out of `src/scribe/cli/main.py` into typed modules (`music_cmd.py`,
-`extras_cmd.py`, `record_cmd.py`, `transcribe_cmd.py`), splits OBS process
-lifecycle, WebSocket discovery/startup proof, and live stop monitoring out of
-`src/scribe/core/recorder.py` into `obs_lifecycle.py`, `obs_websocket.py`, and
-`obs_monitor.py`, fixes expected `typer.Exit` handling, a Windows concurrent
-archive path-resolution race, and the missing compressed MP3 size guard in
-`scribe batch --method openai`, adds deterministic fault-injection tests across
-CLI, OBS, providers, and voice status projection, ratchets enforced combined
-statement-and-branch coverage from 83 percent to 85 percent (measured at 86.16
-percent on CI), refreshes locked Python dependencies, and aligns architecture,
-security, and contributor docs. It does not claim completion of the
-clean-machine, real OBS, or desktop hardware records. The unchanged operational
-proof moves from `2.15.1` to `2.15.2`, desktop validation stays `2.16.0`, and
-the completed maintainability scope moves out of `2.17.0` into shipped `2.15.1`.
-Issue #80 tracks the outstanding candidate-specific live hardware and provider
-checks.
-
-The 2.15.2 security, reliability, UX, and documentation patch lands multi-round
-security hardening (init password prompt, PowerShell/desktop quoting, Ollama
-URL/redirect/local-only validation, FFmpeg filtergraph/subprocess hardening,
-private log/token/fallback permissions, and Rust audio-core header bounds),
-core reliability fixes (`atomic_write` FD ownership, FFmpeg pipe/staging, OBS
-WebSocket reconnects, OpenAI seek-on-retry and OpenRouter partial preservation,
-audio sample-rate/silence/DOCX/notes/validation/voice fixes), CLI and voice
-overlay UX polish, proposed ADR-013, mutation/fault test expansion (over 87.6
-percent combined coverage), and README/docs alignment. It does not claim
-completion of the clean-machine, real OBS, or desktop hardware records. The
-unchanged operational proof moves from `2.15.2` to `2.15.3`, and desktop
-validation stays `2.16.0`. Issue #80 tracks the outstanding candidate-specific
+The operational proof has moved behind urgent patches several times. Its scope and
+evidence requirements have not changed, and no release so far claims it. 2.15.6
+fixes data-loss and false-success defects, which the planning rules allow ahead of
+the proof, so the proof moves from 2.15.6 to 2.15.7.
+[Issue #80](https://github.com/pueo-labs/scribe/issues/80) tracks the outstanding
 live hardware and provider checks.
 
-The 2.15.3 security, reliability, and CLI quality-of-life patch hardens
-downloader and Kokoro voice-model redirect handling, makes performance-tracker
-and meme writes atomic with explicit UTF-8 encoding, adds fail-fast cloud API
-key checks across `url` and `batch`, aligns `scribe info` and `scribe health`
-key discovery with `.env` and `SCRIBE_*` variables, and excludes non-transcript
-JSON files from `scribe query` empty-result counts. It does not claim
-completion of the clean-machine, real OBS, or desktop hardware records. The
-unchanged operational proof moves from `2.15.3` to `2.15.4`, and desktop
-validation stays `2.16.0`. Issue #80 tracks the outstanding candidate-specific
-live hardware and provider checks.
+## Where the largest gains are
 
-The 2.15.4 reliability patch keeps Python 3.11 on the compatible NumPy line,
-accepts a dependency floor newer than the recorded security fix, raises the
-locked openai, filelock, yt-dlp, transformers, hypothesis, and virtualenv
-minimums, points the acoustic-review cache command at the interpreter that is
-running Scribe, and keeps a uniquely covered short speaker turn. It does not
-claim completion of the clean-machine, real OBS, or desktop hardware records.
-The unchanged operational proof moves from `2.15.4` to `2.15.5`, and desktop
-validation stays `2.16.0`. Issue #80 tracks the outstanding candidate-specific
-live hardware and provider checks.
+Scribe's core job is to capture what was said, transcribe it faithfully, and make
+it easy to find and rely on later. A better general model helps with one step of
+that. These changes help with the steps where information is still lost:
 
-The 2.15.5 recording-safety patch keeps the file OBS names when a newer file is
-in another folder. A partial report, more than one fresh file, or a file that
-is not MP4 or MKV leaves every recording in place, and the selected file is
-checked again before a move, remux, or delete. It does not claim completion of
-the clean-machine, real OBS, or desktop hardware records. The unchanged
-operational proof moves from `2.15.5` to `2.15.6`, and desktop validation stays
-`2.16.0`. Issue #80 tracks the outstanding candidate-specific live hardware and
-provider checks.
+| Loss today | Change | Issue |
+|---|---|---|
+| Separate microphone and call tracks are mixed, so overlapping speech and speaker identity are lost | Transcribe each track and label it | [#158](https://github.com/pueo-labs/scribe/issues/158) |
+| Search needs the exact phrase inside one segment | Any word order, ranking, dates, context, and JSON output | [#159](https://github.com/pueo-labs/scribe/issues/159) |
+| Hand corrections are thrown away | Propose glossary entries and measure accuracy on the user's own recordings | [#160](https://github.com/pueo-labs/scribe/issues/160) |
+| Notes can invent or miss a task without anyone knowing how often | Measure it, then extend source references | [#162](https://github.com/pueo-labs/scribe/issues/162) |
 
-## Next release: 2.15.6 operational proof
+Two choices belong to the owner: whether other programs may read the archive
+([#161](https://github.com/pueo-labs/scribe/issues/161)) and which features stay in
+the default install ([#163](https://github.com/pueo-labs/scribe/issues/163)).
+
+## Next release: 2.15.7 operational proof
 
 ### Objective
 
@@ -337,7 +178,7 @@ These observations were made on 2026-10-20 with the published `v2.13.0` tool
 (`f3d000034c342677573fbc1cbc5f47545cd53420`) on one Windows machine. The
 interpreter was Python 3.14.7. The install command was `uv tool install --with
 "av<19" --torch-backend auto --python 3.14` from that tag. This is supporting
-evidence. The 2.15.6 gate remains open until the same checks pass on the exact
+evidence. The 2.15.7 gate remains open until the same checks pass on the exact
 release commit, from a clean install, and on macOS and Omarchy.
 
 Shown on that Windows install:
@@ -370,7 +211,7 @@ Shown on that Windows install:
   one flagged span. The published tool environment had no `scribe_audio_core`
   module, so chunking used the portable duration path. That same run logged its
   own exit as a later session error. That logging defect is fixed in 2.13.1
-  and still needs to be shown on the 2.15.6 candidate.
+  and still needs to be shown on the 2.15.7 candidate.
 - On 2026-10-21, `scribe doctor --live` from this workspace tree exited 0 with
   22 passed checks and 2 warnings. OpenRouter was valid, and no provider hard
   cap at or below the configured $5.00 guard was reported. The guidance names
@@ -385,7 +226,7 @@ Shown on that Windows install:
   recording was preserved. ffprobe reported about 9.9 seconds. The proof media
   was deleted, OBS was left idle, and the previous record directory was restored.
 
-Still required before 2.15.6:
+Still required before 2.15.7:
 
 - A clean uninstall and reinstall from the documented tag.
 - The emergency path with an unreachable, non-recording OBS process and a
@@ -396,7 +237,7 @@ Still required before 2.15.6:
   unexpected stop are the two control results above. The duration limit's
   minimum is six minutes, so it has not been used for a short proof.
 - Request metadata beyond the CLI announcement and the session summary.
-- The Windows checks repeated on the exact 2.15.6 candidate, including
+- The Windows checks repeated on the exact 2.15.7 candidate, including
   `scribe doctor --live` and the unexpected-stop result.
 - macOS and Omarchy clean installs, with OBS evidence. The Omarchy record
   includes a Hyprland PipeWire capture.
@@ -472,7 +313,7 @@ The released Transformers dependency replaces the development commit in 2.13.3.
    [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B),
    [Parakeet TDT v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3),
    [Nemotron 3.5 ASR](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b)
-   and [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-03-2026).
+   and [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0).
    Language coverage, task, access/license, vocabulary prompts, timestamps and
    offline behavior differ; English leaderboard rank is not a product-wide quality
    guarantee. No new ASR backend is selected automatically from these candidates.

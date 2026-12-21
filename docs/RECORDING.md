@@ -131,6 +131,21 @@ expect.
 `scribe rec` is separate from Omarchy's Alt+Print Screen capture. Do not run
 both at once. Scribe will not stop or adopt a capture it did not start.
 
+## Separate audio tracks
+
+OBS can record the microphone and desktop audio on separate tracks. Scribe keeps
+every track in the saved file. Before transcription it mixes tracks that have no
+language label, so each voice is heard. The mixed copy is temporary.
+
+A mix cannot separate people who speak at the same time, and the recognizer may
+then keep only one of them. When tracks have language labels, such as a dubbed
+film, Scribe transcribes only the first and says so. To transcribe another one,
+extract it first (`0:a:1` is the second track):
+
+```bash
+ffmpeg -i film.mkv -map 0:a:1 -c:a aac second-track.m4a
+```
+
 ## If confirmation fails
 
 Do not immediately kill OBS or delete its configuration. First inspect the OBS

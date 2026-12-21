@@ -75,11 +75,13 @@ boundaries:
   stability waits, bounded MKV remuxing, and cross-device file placement.
 
 URL ingestion is isolated in `downloader.py`. Media conversion and validation
-occur before transcription when required by the active audio front end. Scribe
-records only after the user accepts the consent prompt or supplies the explicit
-consent flag. The recorder treats OBS control state as necessary but not
-sufficient: startup requires advancing OBS output counters and a fresh growing
-media file. Recovery never stops an existing recording, and finalization never
+occur before transcription when required by the active audio front end. The first
+interactive recording asks once for consent. A run without a terminal prints a
+reminder and proceeds, and `SCRIBE_ASSUME_CONSENT=1` skips both. The recorder treats
+OBS control state as necessary but not sufficient. Normal startup requires
+advancing OBS output counters and warns when the media file is not visible yet.
+Emergency startup requires a fresh growing media file. A stop that OBS never
+acknowledged keeps the file and reports the session as incomplete. Recovery never stops an existing recording, and finalization never
 moves a file that is still growing.
 
 ### Transcription
@@ -167,7 +169,7 @@ bundle before sharing it.
 
 ## Reliability and security properties
 
-- Recording requires an explicit acknowledgement of authorization.
+- Interactive recording asks once for an acknowledgement of consent.
 - Recording startup requires positive output progress, not only a control-state flag.
 - Existing and still-growing OBS recordings are never stopped or moved by recovery.
 - Local transcription does not silently fail over to cloud transcription.
@@ -176,7 +178,9 @@ bundle before sharing it.
 - Resource and duration limits constrain media ingestion and recording.
 - Network calls use bounded timeouts and retry policy.
 - Logs and support bundles avoid raw secret output by design.
-- CI pins third-party actions and audits Python, Go, Rust, and built artifacts.
+- CI pins third-party actions, scans the full Git history for secrets, and audits
+  Python and Rust dependencies and built artifacts. Go is audited in the nightly,
+  tag, and labeled runs.
 
 See [SECURITY.md](../SECURITY.md),
 [RESPONSIBLE_USE.md](RESPONSIBLE_USE.md), and the accepted decisions in

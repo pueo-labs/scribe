@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from rich.text import Text
 
 from scribe.utils.audio import format_timestamp
+from scribe.utils.theme import ScribeTheme
 from scribe.utils.transcript_writers import JSON_SCHEMA
 
 if TYPE_CHECKING:
@@ -136,7 +137,7 @@ def run_query(
         line.append(str(path.relative_to(folder)), style="dim")
         line.append(" " + format_timestamp(start), style="cyan")
         if seg_speaker:
-            line.append(" " + seg_speaker, style="magenta")
+            line.append(" " + seg_speaker, style=ScribeTheme.SPEAKER)
         line.append(" " + seg_text)
         console.print(line)
     if limit > 0 and len(results) >= limit:

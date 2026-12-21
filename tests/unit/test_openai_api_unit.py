@@ -512,13 +512,16 @@ def test_hard_cut_overlap_deduplicates_boundary_words() -> None:
         ["first chunk ends with overlap word", "overlap word starts second chunk"],
         hard_cut_boundaries=[True],
     )
-    assert " ".join(joined) == "first chunk ends with overlap word starts second chunk"
+    assert (
+        " ".join(text for _, text in joined)
+        == "first chunk ends with overlap word starts second chunk"
+    )
     # Silence cuts do not strip intentional repeated words across chunks.
     silence_joined = _join_chunk_texts(
         ["chorus line", "chorus line"],
         hard_cut_boundaries=[False],
     )
-    assert silence_joined == ["chorus line", "chorus line"]
+    assert silence_joined == [(0, "chorus line"), (1, "chorus line")]
 
 
 def test_openai_client_chunk_hard_cut_deduplicates_in_output(tmp_path: Path) -> None:

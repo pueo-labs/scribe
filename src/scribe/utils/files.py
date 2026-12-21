@@ -286,6 +286,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from scribe.exceptions import FileOperationError
 from scribe.utils.platform import normalize_path
@@ -518,6 +519,28 @@ def format_duration_minutes(seconds: float) -> str:
         return hour_str
     else:
         return f"{minutes} minute" + ("s" if minutes != 1 else "")
+
+
+def default_transcript_path(audio_path: Path) -> Path:
+    """Name a new transcript beside its audio without replacing an earlier one.
+
+    An earlier transcript can hold corrected speaker names and text. When any file
+    already uses the ``<name>_transcription`` stem, sidecars included, this run gets
+    a short unique suffix, the same rule the output folder uses.
+    """
+    stem = audio_path.stem
+    for suffix in ("_16k_mono", "_standardized", "_converted"):
+        stem = stem.replace(suffix, "")
+    stem = f"{stem}_transcription"
+    try:
+        taken = any(
+            entry.name.startswith((f"{stem}.", f"{stem}_")) for entry in audio_path.parent.iterdir()
+        )
+    except OSError:
+        taken = False
+    if taken:
+        stem = f"{stem}_{uuid4().hex[:8]}"
+    return audio_path.parent / f"{stem}.txt"
 
 
 def get_file_size_mb(path: Path) -> float:

@@ -67,17 +67,20 @@ Required fields:
 
 ## Normalization policy
 
-Default normalization carries the versioned identity `scribe.norm/v2`:
+Default normalization carries the versioned identity `scribe.norm/v3`:
 
 - Unicode `NFKC` normalization and case folding.
 - Combining marks (`M*`) stay attached to their base characters.
+- A sign belongs to a number only when no letter, digit, or mark precedes it, so
+  `covid-19` and `covid 19` score the same. Version 2 read that hyphen as a
+  minus sign; do not compare v2 and v3 scores.
 - Punctuation and symbols split tokens except inside numbers (preserving
   attached signs, currency symbols, percent markers, decimal/thousands
   separators, and times such as `$3.50`, `-3.5%`, `1,200`, and `10:30`) and
   internal contraction apostrophes (`don't`, `it's`).
 
 `--case-sensitive` and `--keep-punctuation` produce explicit variant identities
-(`scribe.norm/v2;case=sensitive`, `scribe.norm/v2;punct=keep`). A sample with an
+(`scribe.norm/v3;case=sensitive`, `scribe.norm/v3;punct=keep`). A sample with an
 empty reference has no finite per-sample WER or CER, while its insertion errors
 still contribute to a corpus that contains reference units.
 

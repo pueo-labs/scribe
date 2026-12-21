@@ -10,6 +10,41 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Fixed
+
+- Transcribe every audio track in a recording. Scribe read only the first track,
+  so a microphone recorded on its own OBS track was missing from a transcript
+  that was reported as complete. Tracks without a language label are now mixed
+  first for files, URLs, batches, and recordings, with local and cloud methods.
+  Music mode is unchanged. Tracks with language labels, such as
+  dubs, still use the first track, and Scribe now says so.
+- Keep every audio track when a recording is converted from MKV to MP4. FFmpeg
+  kept one, and the MKV was then removed.
+- Report a failure when OBS does not confirm that the recording stopped. The
+  file is kept and named.
+- Place a recording on another drive through a verified copy. If that fails, the
+  message names where the recording was kept.
+- Write a new transcript name when one already exists for that recording,
+  instead of replacing the earlier transcript.
+- Write transcripts atomically, so an interrupted write cannot leave a truncated
+  file in place of a good one.
+- Keep the times and text of the remaining sections when one OpenAI section
+  fails, and place OpenRouter sections by their planned start.
+- Warn before recording, and in `scribe rec --check`, when less than 5 GB is
+  free on the recording drive.
+- Show speaker names in search results with a theme role instead of magenta
+  (#149).
+- Score a hyphen before a number as a hyphen, not a minus sign, when it follows a
+  letter or digit. The evaluation normalization is now `scribe.norm/v3`; compare
+  scores only within one version.
+
+### Changed
+
+- Refreshed the locked dependencies, including Torch 2.16.0, CTranslate2 4.9.4,
+  and OpenAI 3.74.1. Published minimums are unchanged.
+- CI scans the full Git history for secrets and audits the locked Rust
+  dependencies.
+
 ## [2.15.5] - 2026-12-16
 
 This recording-safety patch keeps the file OBS names when a newer file is in
