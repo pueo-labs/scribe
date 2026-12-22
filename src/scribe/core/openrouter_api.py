@@ -236,10 +236,10 @@ class OpenRouterTranscriber(OpenAITranscriber):
             raise ValueError("response body is not a JSON object")
 
         text = body.get("text")
-        if not isinstance(text, str):
-            raise ValueError("response did not contain transcript text")
-
         usage = body.get("usage")
+        # A silent part has no text. Without usage, an empty answer proves nothing was heard.
+        if not isinstance(text, str) or not (text.strip() or isinstance(usage, dict)):
+            raise ValueError("response did not contain non-empty transcript text")
         usage = usage if isinstance(usage, dict) else {}
 
         seconds = OpenRouterTranscriber._nonnegative_number(usage.get("seconds"))

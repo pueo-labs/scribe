@@ -66,6 +66,10 @@ scribe update --to v2.15.1  # explicit release or rollback
 Releases and exits 0 when current, 10 when an update is available, and 1 on
 network or response errors. Scribe never runs background update checks.
 
+**Windows with 2.16.0 or earlier:** do not use `scribe update`. It can remove Scribe,
+because it tries to replace the program while it runs. Close Scribe and run the
+command below with the new version instead.
+
 As a manual fallback, rerun the versioned tool install with `--force` and the
 same extras. To return to the preceding release manually, use the earlier tag
 with the same extras:

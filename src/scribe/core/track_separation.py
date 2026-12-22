@@ -13,7 +13,7 @@ from itertools import combinations
 import numpy as np
 from numpy.typing import NDArray
 
-from scribe.utils.review_audio import SAMPLE_RATE, PreparedAudio
+from scribe.utils.prepared_audio import SAMPLE_RATE, PreparedAudio
 
 _WINDOW = 4 * SAMPLE_RATE
 _HOP = _WINDOW // 2

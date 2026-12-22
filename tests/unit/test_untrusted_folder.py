@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from scribe.models import config as config_module
 from scribe.models.config import _find_env_file, ignored_env_file
 
 
@@ -80,3 +81,14 @@ def test_module_launches_ignore_a_local_scribe_file(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "scribe" in result.stdout
+
+
+def test_settings_load_without_a_home_folder(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SCRIBE_ENV_FILE", raising=False)
+
+    def no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(config_module.Path, "home", no_home)
+    found = config_module._find_env_file()
+    assert found is None or Path(found).name == ".env"

@@ -4,7 +4,7 @@ import math
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,41 +17,13 @@ from rich.markup import escape
 from scribe.exceptions import TranscriptionError
 from scribe.utils.logging import console, get_logger
 from scribe.utils.platform import get_ffmpeg_path
+from scribe.utils.prepared_audio import SAMPLE_RATE, PreparedAudio
 
 logger = get_logger(__name__)
 
-SAMPLE_RATE = 16_000
 LOUDNESS_FILTER = "dynaudnorm=f=250:g=15:m=30"
-MAX_SECTION_SECONDS = 302.0
 # The review pass reads the same file again; comparing long tracks twice is slow.
 _separable: dict[str, list[int]] = {}
-
-
-@dataclass(frozen=True)
-class PreparedAudio:
-    path: Path
-    samples: int
-    source_path: Path
-    source_sha256: str
-    even_loudness: bool = False
-
-    @property
-    def duration(self) -> float:
-        return self.samples / SAMPLE_RATE
-
-    def read(self, start: float, end: float) -> NDArray[np.float32]:
-        if not 0 <= start < end <= self.duration + 1 / SAMPLE_RATE:
-            raise ValueError("Invalid audio section bounds")
-        if end - start > MAX_SECTION_SECONDS + 1 / SAMPLE_RATE:
-            raise ValueError("Audio section exceeds bounded decoding limit")
-        first = round(start * SAMPLE_RATE)
-        count = min(round(end * SAMPLE_RATE), self.samples) - first
-        with self.path.open("rb") as stream:
-            stream.seek(first * 4)
-            result = np.fromfile(stream, dtype="<f4", count=count)
-        if result.size != count:
-            raise TranscriptionError("Prepared audio changed during transcription")
-        return result
 
 
 def source_hash(path: Path) -> str:

@@ -40,6 +40,9 @@ scribe update --check
 scribe update
 ```
 
+On Windows with 2.16.0 or earlier, `scribe update` can remove Scribe. Close Scribe and
+run the install command again with the new version and `--force` instead.
+
 `--torch-backend auto` selects CPU or matching CUDA PyTorch builds
 automatically. Allow disk space for the tool environment and model weights on
 first use. Optional extras (such as `mlx`, `whispercpp`, `diarize-nemotron`,

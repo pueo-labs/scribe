@@ -25,6 +25,7 @@ from scribe.core.recording_media import (
     remux_mkv_to_mp4,
     safe_recording_filename,
     select_recording_media,
+    split_recording_parts,
     usable_reported_media,
     wait_until_file_finalized,
 )
@@ -445,3 +446,27 @@ def test_safe_recording_filename_never_contains_forbidden_path_chars(label: str,
     assert name.endswith(ext)
     assert not any(ch in name for ch in r'<>:"/\|?*')
     assert len(name) > len(ext)
+
+
+def test_a_recording_split_by_obs_lists_every_part_in_order(tmp_path: Path) -> None:
+    start = time.time()
+    older = tmp_path / "yesterday.mkv"
+    parts = [tmp_path / f"{name}.mkv" for name in ("c-first", "a-middle", "b-last")]
+    for index, part in enumerate([older, *parts]):
+        part.write_bytes(b"media")
+        os.utime(part, (start + index, start + index))
+    exclude = {normalized_media_path(older)}
+
+    assert split_recording_parts(str(parts[-1]), str(parts[0]), tmp_path, start, exclude) == parts
+
+
+def test_one_recording_is_not_reported_as_split(tmp_path: Path) -> None:
+    start = time.time()
+    original = tmp_path / "talk.mkv"
+    converted = tmp_path / "talk.mp4"
+    for path in (original, converted):
+        path.write_bytes(b"media")
+
+    assert split_recording_parts(str(converted), str(original), tmp_path, start, set()) == []
+    assert split_recording_parts(str(original), str(original), tmp_path, start, set()) == []
+    assert split_recording_parts(str(original), None, tmp_path, start, set()) == []

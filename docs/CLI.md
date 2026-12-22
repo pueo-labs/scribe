@@ -250,6 +250,9 @@ scribe clean long_recording.mp4 --trim 00:45:00       # keep the first 45 minute
 scribe compare transcript.md openai,ollama:qwen3.5:2b --judge openai
 ```
 
+`clean` writes a new audio file with every audio track mixed together. The video is
+not included, and the source file is never replaced.
+
 `compare` generates notes with each listed provider. Cloud providers receive the
 transcript and can incur charges. To score a transcript against a reference, use
 [the evaluator](EVALUATION.md).
@@ -305,6 +308,13 @@ network calls when a provider key is configured. `scribe update` and
 or parse errors. `scribe update` and `scribe update --to` only modify `uv tool`
 installs; on virtualenv, editable checkout, or unknown installs they print
 update instructions, leave files unchanged, and exit 1.
+
+On Windows a running program cannot be replaced, so `scribe update` closes and the
+update continues in a separate window. Close other Scribe windows and the tray
+first. If one is still open, nothing is changed.
+In 2.16.0 and earlier, `scribe update` can remove Scribe on Windows. Update those
+with the `uv tool install --force` command in the
+[deployment guide](DEPLOYMENT.md).
 
 ## Common transcription flags
 

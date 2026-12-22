@@ -184,6 +184,13 @@ See [Troubleshooting](TROUBLESHOOTING.md#obs-recording-fails) for symptom-specif
 recovery and [Responsible Use](RESPONSIBLE_USE.md) for consent, privacy, and data
 handling requirements.
 
+## If OBS split the recording
+
+OBS can start a new file after a set time or size (**Settings > Output > Recording >
+Automatic File Splitting**). Scribe expects one file per recording. When it finds
+several, it lists every part, leaves them where OBS saved them, and ends with an
+error. Transcribe each part with `scribe PART.mkv`, or turn automatic splitting off.
+
 ## Reliability boundary
 
 Scribe can validate control responses, output progress, file growth, finalization,

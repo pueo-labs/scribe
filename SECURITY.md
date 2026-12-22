@@ -29,6 +29,12 @@ Scribe is local-first, not isolation software. Its important boundaries are:
   fixtures, or bug reports.
 - OBS, FFmpeg, model files, optional native binaries, and user-selected media are
   external inputs. Obtain executables and models from trusted sources.
+- Folders, media files, and web pages can come from other people. Scribe does not
+  read settings from, or run programs in, the current folder. It opens media only as
+  ordinary audio and video formats, and refuses local and internal addresses when
+  downloading a URL.
+- Text spoken in a recording can try to instruct the model that writes notes. Check
+  notes against the transcript before acting on them.
 - The native tray prototype is an explicit developer override until signed and
   attested release artifacts exist.
 

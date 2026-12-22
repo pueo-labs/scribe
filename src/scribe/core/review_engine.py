@@ -18,7 +18,8 @@ from scribe.core.language_evidence import decoding_regions, scan_bounds
 from scribe.exceptions import TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from scribe.models.transcription_review import AcousticDiagnostic, AcousticPass, LanguageWindow
-from scribe.utils.review_audio import PreparedAudio, prepare_recording
+from scribe.utils.prepared_audio import PreparedAudio
+from scribe.utils.review_audio import prepare_recording
 from scribe.utils.review_checkpoint import resolve_cached_checkpoint
 
 PhaseCallback = Callable[[str], None]

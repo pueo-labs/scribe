@@ -5,6 +5,7 @@ This module provides type-safe configuration management with runtime validation,
 environment variable loading, and self-healing for common configuration issues.
 """
 
+import contextlib
 import os
 import re
 from pathlib import Path
@@ -59,7 +60,11 @@ def _find_env_file() -> str | None:
 
     # __file__ = src/scribe/models/config.py -> walk up looking for .env.
     here = Path(__file__).resolve()
-    for folder in (config_dir(), Path.home(), here.parents[2], here.parents[3]):
+    folders = [here.parents[2], here.parents[3]]
+    # Without a home folder (a service, or a stripped environment) there is none to search.
+    with contextlib.suppress(RuntimeError):
+        folders = [config_dir(), Path.home(), *folders]
+    for folder in folders:
         candidate = folder / ".env"
         if candidate.is_file():
             return str(candidate)

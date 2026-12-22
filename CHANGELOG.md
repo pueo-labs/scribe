@@ -21,6 +21,65 @@ milestones that predate this repository's Git history.
 - Keep OBS track names when a recording is converted to MP4.
 - `scribe vocab learn` proposes glossary entries from a transcript you corrected by
   hand, and saves only what you accept (#160).
+- `scribe notes --evidence` attaches the source quote to each decision and
+  action item, and marks the ones it could not check as unverified (#162).
+- `scripts/evaluate_notes.py` counts the decisions and action items that notes
+  miss, invent, or give to the wrong person, using synthetic meetings (#162).
+- `scribe doctor` explains when Windows has reserved the port Ollama uses, and
+  suggests a free one.
+
+### Changed
+
+- Scribe no longer reads a `.env` file from the current folder. A `.env` that came
+  with someone else's files could send transcripts and API keys to another server.
+  Keep it in the Scribe configuration folder or your home folder, or name it with
+  `SCRIBE_ENV_FILE`. Scribe says so when it ignores one. An editable checkout still
+  reads its own `.env`.
+- `scribe clean` writes audio only and mixes every audio track. It refuses to
+  replace its source.
+
+### Fixed
+
+- **Windows: `scribe update` could remove Scribe.** The update tried to replace the
+  program while it was running, which Windows does not allow, and left no working
+  install. It now closes first and continues in a separate window. The fault is in
+  2.16.0 and earlier, so on Windows move to this release with the
+  `uv tool install --force` command in the [deployment guide](docs/DEPLOYMENT.md),
+  with Scribe closed, and not with `scribe update`. Recordings, transcripts, and
+  settings are not affected.
+- Local notes with the default Ollama model were often empty, because the model
+  spent its whole answer on hidden reasoning. Scribe now turns that off.
+- List every part when OBS splits a recording into several files. Scribe processed
+  only the last part and reported success. It now names all parts, leaves them in
+  place, and ends with an error.
+- Keep the finished part of a cloud transcription when OpenAI becomes unavailable
+  midway.
+- Accept silent stretches in long cloud transcriptions. One silent part used to
+  fail the whole transcription.
+- Keep people who are heard on only one stereo channel in cloud transcription.
+- Stop refusing long recordings for cloud transcription because of their total
+  size. They are sent in parts.
+- Never replace an earlier lyrics file, or a transcript whose name differs only in
+  upper and lower case.
+- Report a music transcription failure as a failure when the folder or file name
+  contains "instrumental".
+- `scribe clean --trim` keeps every audio track and the first seconds.
+- Download into a new folder each time, so that an older download with the same
+  title is not transcribed, or deleted, in its place.
+
+### Security
+
+- Ask FFmpeg to open media only as ordinary audio and video formats. A file could
+  pose as a video while being a playlist that opened other files or addresses. Such
+  files are now refused.
+- Refuse connections to local and internal addresses during a URL download, also
+  after a redirect. Live streams and other downloads that need FFmpeg to connect by
+  itself are refused too. `SCRIBE_ALLOW_LOCAL_URLS=1` allows both.
+- Do not start programs or import Python modules from the current folder.
+- Remove terminal control characters from printed titles, names, and transcripts.
+- Tell the notes model to ignore instructions inside a transcript, and disable
+  links, images, and HTML in the items it writes.
+- Remove xAI, Google, and Hugging Face keys from support bundles.
 
 ## [2.16.0] - 2026-12-21
 
