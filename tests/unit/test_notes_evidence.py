@@ -75,7 +75,7 @@ def test_invented_id_fabricated_quote_and_malformed_item_are_unverified(tmp_path
         ],
     )
     assert [step.status for step in steps] == ["unverified"] * 4
-    assert sidecar_document(snapshot, steps)["omitted_unverified"] == 4
+    assert sidecar_document(snapshot, steps)["unverified"] == 4
 
 
 def test_empty_actions_and_withdrawn_proposal(tmp_path: Path):

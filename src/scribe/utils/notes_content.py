@@ -48,7 +48,7 @@ def breakdown_prompt(transcript: str, summary: str, *, evidence_catalog: str | N
 
 {evidence_catalog}
 
-For next_steps only, each item is an object with text, source_id, and quote.
+For decisions and next_steps, each item is an object with text, source_id, and quote.
 Every other category stays an array of strings. Empty arrays are valid.
 """
     return f"""Organize transcript-supported information into structured notes.
@@ -81,8 +81,8 @@ def refinement_prompt(
 
 {evidence_catalog}
 
-Keep next_steps as objects with text, source_id, and quote. Drop a next step whose
-quote is not verbatim in the named source. Do not invent timestamps.
+Keep decisions and next_steps as objects with text, source_id, and quote. Drop an item
+whose quote is not verbatim in the named source. Do not invent timestamps.
 """
     return f"""Review structured notes against their source transcript for accuracy.
 {GROUNDING_RULES}

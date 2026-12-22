@@ -1194,7 +1194,7 @@ def notes(
     evidence: bool = typer.Option(
         False,
         "--evidence",
-        help="Attach validated source references to next steps and write an evidence sidecar",
+        help="Attach checked source quotes to decisions and next steps, and save them as JSON",
     ),
 ) -> None:
     """
