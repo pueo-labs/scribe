@@ -41,6 +41,7 @@ logger = get_logger(__name__)
 
 # Explicit audio front-end provenance identities recorded on transcripts (issue #111).
 FRONTEND_PYAV_RAW = "pyav:decode-mono-16k:filter=none"
+FRONTEND_PYAV_EVEN = "pyav:decode-mono-16k:filter=dynaudnorm"
 FRONTEND_FFMPEG_CONDITIONED = "ffmpeg:pcm_s16le-mono-16k:filter=loudnorm+acompressor+alimiter"
 FRONTEND_FFMPEG_RAW = "ffmpeg:pcm_s16le-mono-16k:filter=none"
 FRONTEND_OPENAI_DIRECT = "openai:direct-upload:filter=none"

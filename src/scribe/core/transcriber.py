@@ -367,7 +367,7 @@ class Transcriber:
         if method == "local":
             if self._uses_bounded_faster_whisper(music_mode):
                 self._active_audio_frontend = FRONTEND_PYAV_RAW
-                logger.info("Using raw streamed PyAV front end directly for bounded local pass")
+                logger.info("Using streamed PyAV front end directly for bounded local pass")
                 return audio_path
             frontend_mode = getattr(self.config, "audio_frontend", "conditioned")
             if audio_path.suffix.lower() == ".wav" and audio_path.stem.endswith("_16k_mono"):

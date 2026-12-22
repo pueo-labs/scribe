@@ -13,7 +13,7 @@ from typing import Any, Protocol, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from scribe.core.converter import FRONTEND_PYAV_RAW
+from scribe.core.converter import FRONTEND_PYAV_EVEN, FRONTEND_PYAV_RAW
 from scribe.core.language_evidence import decoding_regions, scan_bounds
 from scribe.exceptions import TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
@@ -70,6 +70,7 @@ class PassSettings:
     cached_only: bool = True
     strict_compute_type: bool = False
     max_seconds: float = 86_400
+    even_loudness: bool = False
 
 
 def _score(value: float) -> float:
@@ -197,7 +198,9 @@ def bounded_pass(
                 local_files_only=settings.cached_only,
             ),
         )
-        with prepare_review_audio(source, settings.max_seconds) as audio:
+        with prepare_review_audio(
+            source, settings.max_seconds, even_loudness=settings.even_loudness
+        ) as audio:
             if phase:
                 phase(
                     f"Scanning language evidence across recording (elapsed {time.monotonic() - started:.1f}s)"
@@ -245,7 +248,9 @@ def bounded_pass(
                         compression_ratio_threshold=2.4,
                         log_prob_threshold=-1.0,
                         no_speech_threshold=0.6,
-                        condition_on_previous_text=not region.uncertain,
+                        # Measured in issue #166: with even loudness, earlier text caused
+                        # repeats and gaps. At original levels, dropping it lost more speech.
+                        condition_on_previous_text=not (audio.even_loudness or region.uncertain),
                         prompt_reset_on_temperature=0.5,
                         **options,
                     )
@@ -300,7 +305,9 @@ def bounded_pass(
                     "checkpoint_revision": None,
                     "checkpoint_path": checkpoint if settings.cached_only else None,
                     "language_scan_error": scan_error,
-                    "audio_frontend": FRONTEND_PYAV_RAW,
+                    "audio_frontend": FRONTEND_PYAV_EVEN
+                    if audio.even_loudness
+                    else FRONTEND_PYAV_RAW,
                     "normalization": "streamed mono float32 PCM at 16000 Hz",
                     "timeline_policy": "relative to media start; cumulative timestamp gaps padded; sample/container timestamp granularity tolerated; overlaps rejected",
                     "runtime_versions": {

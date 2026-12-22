@@ -70,10 +70,17 @@ The local faster-whisper review path samples overlapping 15-second windows every
 7.5 seconds, including the recording's end. Speech activity and up to five model
 language scores are recorded per window. Scores are not calibrated correctness
 probabilities. Consensus above the fixed 0.80 confidence threshold permits
-same-language regions of up to five minutes. Uncertain regions are decoded
-separately with previous-text conditioning disabled. A language change resets
-context. One second of audio context overlaps boundaries; each timed word is
+same-language regions of up to five minutes. Loudness is evened out first, because
+a quiet speaker beside a loud one can otherwise be left out. Earlier text is not fed
+back into later decoding, so one mistake does not repeat. Operator vocabulary
+guides the first 30 seconds of each region; giving unrelated terms to every window
+made the model leave out speech. A language change starts a
+new region. One second of audio context overlaps boundaries; each timed word is
 assigned once by its midpoint.
+
+`SCRIBE_AUDIO_FRONTEND=raw` decodes the original levels and feeds earlier text back
+within a region, as releases before 2.16.0 did. Scribe also uses the original levels
+when FFmpeg is missing. The transcript metadata records which was used.
 
 `--language`, configured manual language and operator vocabulary remain primary
 controls. The secondary independently detects language and receives no glossary

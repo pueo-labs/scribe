@@ -20,6 +20,10 @@ milestones that predate this repository's Git history.
 
 ### Fixed
 
+- Stop the default `max` quality from leaving out quiet speakers. It now evens out
+  loudness before decoding and no longer feeds earlier text back in. In a
+  13-minute English test with uneven levels, missing speech fell from 309 of
+  1,681 words to none. `SCRIBE_AUDIO_FRONTEND=raw` keeps the old behavior (#166).
 - Transcribe every audio track in a recording. Scribe read only the first track,
   so a microphone recorded on its own OBS track was missing from a transcript
   that was reported as complete. Tracks without a language label are now mixed

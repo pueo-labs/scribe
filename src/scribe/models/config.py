@@ -161,9 +161,9 @@ class ScribeConfig(BaseSettings):
     audio_frontend: AudioFrontend = Field(
         default="conditioned",
         description=(
-            "Local non-max audio front end: conditioned (two-pass loudnorm + acompressor + "
-            "alimiter) or raw (16 kHz mono PCM decode/resample with no dynamic filters). "
-            "max always uses the raw streamed PyAV front end. Env: SCRIBE_AUDIO_FRONTEND."
+            "Local audio front end: conditioned (max: dynaudnorm; other profiles: two-pass "
+            "loudnorm + acompressor + alimiter) or raw (16 kHz mono PCM decode/resample "
+            "with no dynamic filters). Env: SCRIBE_AUDIO_FRONTEND."
         ),
     )
 

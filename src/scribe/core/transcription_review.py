@@ -76,6 +76,7 @@ def pass_settings(
         cached_only=not primary,
         strict_compute_type=config.local_compute_type is not None,
         max_seconds=config.max_audio_duration_hours * 3600,
+        even_loudness=config.audio_frontend != "raw",
     )
 
 
