@@ -4,11 +4,20 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.15.5 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.16.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.16.0] - 2026-12-21
+
+This release makes sure that every recorded audio track reaches the transcript,
+makes the default `max` quality much less likely to leave out quiet speakers,
+fixes several ways a recording or transcript could be lost or reported as
+complete when it was not, and makes `scribe query` find moments by their words.
+It does not claim completion of the clean-machine, real OBS, or desktop hardware
+records; operational proof moves from `2.15.6` to `2.16.1`.
 
 ### Added
 
@@ -22,8 +31,9 @@ milestones that predate this repository's Git history.
 
 - Stop the default `max` quality from leaving out quiet speakers. It now evens out
   loudness before decoding and no longer feeds earlier text back in. In a
-  13-minute English test with uneven levels, missing speech fell from 309 of
-  1,681 words to none. `SCRIBE_AUDIO_FRONTEND=raw` keeps the old behavior (#166).
+  13-minute English test with uneven levels, words missing in runs of eight or
+  more fell from 309 of 1,681 to none. `SCRIBE_AUDIO_FRONTEND=raw` keeps the old
+  behavior (#166).
 - Transcribe every audio track in a recording. Scribe read only the first track,
   so a microphone recorded on its own OBS track was missing from a transcript
   that was reported as complete. Tracks without a language label are now mixed

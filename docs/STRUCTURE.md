@@ -1,6 +1,6 @@
 # Documentation Structure
 
-Status: Canonical documentation map for Scribe 2.15.5.
+Status: Canonical documentation map for Scribe 2.16.0.
 
 ---
 
