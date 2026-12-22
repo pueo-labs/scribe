@@ -188,7 +188,8 @@ def remove_startup() -> Path | None:  # pragma: no cover - per-OS I/O
     if not path.exists():
         return None
     unload_error: Exception | None = None
-    if is_macos():
+    # Unloading the job this process runs as would end it before the entry is removed.
+    if is_macos() and os.environ.get("XPC_SERVICE_NAME") != MACOS_LABEL:
         try:
             result = subprocess.run(
                 ["launchctl", "unload", str(path)],

@@ -54,11 +54,16 @@ class VoiceCheckReport:
     lines: tuple[str, ...]
 
 
+def _block_bounds(text: str, start: str, end: str) -> tuple[int, int]:
+    """Find one block. A start marker that lost its end marker is not part of it."""
+    end_at = text.find(end)
+    return (text.rfind(start, 0, end_at) if end_at != -1 else -1), end_at
+
+
 def upsert_marked_block(text: str, start: str, end: str, block: str) -> str:
     """Insert or replace one marked block and leave every other line in place."""
     replacement = block.strip() + "\n"
-    start_at = text.find(start)
-    end_at = text.find(end)
+    start_at, end_at = _block_bounds(text, start, end)
     if start_at != -1 and end_at != -1 and end_at >= start_at:
         prefix = text[:start_at].rstrip("\n")
         suffix = text[end_at + len(end) :].lstrip("\n")
@@ -75,8 +80,7 @@ def upsert_marked_block(text: str, start: str, end: str, block: str) -> str:
 
 def remove_marked_block(text: str, start: str, end: str) -> str:
     """Remove one marked block. A file without the markers is returned unchanged."""
-    start_at = text.find(start)
-    end_at = text.find(end)
+    start_at, end_at = _block_bounds(text, start, end)
     if start_at == -1 or end_at == -1 or end_at < start_at:
         return text
     prefix = text[:start_at].rstrip("\n")

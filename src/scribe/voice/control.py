@@ -28,6 +28,10 @@ class ControlError(RuntimeError):
     """The control channel could not complete one command."""
 
 
+class ControlUnreachable(ControlError):
+    """No owner accepted the connection, so the command was not sent."""
+
+
 class VoiceControl(Protocol):
     """Methods the control server calls on the resident owner."""
 
@@ -281,8 +285,14 @@ def send_command(
     command: str,
     *,
     timeout: float = 2.0,
+    answer_timeout: float = 10.0,
 ) -> dict[str, Any]:
-    """Send one command and return the decoded response object."""
+    """Send one command and return the decoded response object.
+
+    Raises ``ControlUnreachable`` only when nothing was sent. After that the owner may
+    still run the command, so a caller must not send it again. A command may take the
+    owner 8 seconds; ``answer_timeout`` is longer.
+    """
     if not hasattr(socket, "AF_UNIX"):
         raise ControlError("this Python build has no Unix-domain sockets")
     from scribe.paths import validate_runtime_file
@@ -291,11 +301,17 @@ def send_command(
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     client.settimeout(timeout)
     try:
-        client.connect(os.fspath(socket_path))
+        try:
+            client.connect(os.fspath(socket_path))
+        except OSError as error:
+            raise ControlUnreachable(f"voice control is not reachable: {error}") from error
+        client.settimeout(answer_timeout)
         client.sendall(encode_request(token, command))
         line = _read_line(client)
     except OSError as error:
-        raise ControlError(f"voice control is not reachable: {error}") from error
+        raise ControlError(
+            f"voice control did not answer, and may still run {command}: {error}"
+        ) from error
     finally:
         with suppress(OSError):
             client.close()
@@ -331,14 +347,13 @@ def transact(
             token = token_path.read_text(encoding="utf-8").strip()
             try:
                 return send_command(socket_path, token, command, timeout=min(2.0, timeout))
-            except ControlError as error:
+            except ControlUnreachable as error:
                 last_error = str(error)
-                if "not reachable" in last_error:
-                    if spawn is not None and not started:
-                        spawn()
-                        started = True
-                    elif spawn is None:
-                        break
+                if spawn is not None and not started:
+                    spawn()
+                    started = True
+                elif spawn is None:
+                    break
         elif spawn is not None and not started:
             spawn()
             started = True

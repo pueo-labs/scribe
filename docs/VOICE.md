@@ -192,7 +192,7 @@ The installed chords, which you must confirm with Super+K, are:
 | Super+Alt+O | Open the terminal overlay |
 
 The overlay launcher is `omarchy-launch-tui scribe voice overlay`. Inside the
-overlay, `d`, `x`, `y`, `i`, `a`, and `q` dictate, cancel, copy, insert, read,
+overlay, `d`, `x`, `y`, `a`, and `q` dictate, cancel, copy, read,
 and close the panel. Closing the panel does not stop the owner. `scribe voice
 stop` does. A second `scribe voice serve` exits without loading another model.
 

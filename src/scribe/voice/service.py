@@ -6,6 +6,7 @@ import contextlib
 import hmac
 import importlib.util
 import logging
+import os
 import queue
 import secrets
 import socket
@@ -310,6 +311,11 @@ def resident_voice_advisories(
 
 def key_name_from_object(key: object) -> str | None:
     """Convert a pynput key object into the names used by ``HotkeySpec``."""
+    virtual_key = getattr(key, "vk", None)
+    if os.name == "nt" and isinstance(virtual_key, int):
+        # With Ctrl or Alt held, Windows reports a control character or none at all.
+        if 0x30 <= virtual_key <= 0x39 or 0x41 <= virtual_key <= 0x5A:
+            return chr(virtual_key).lower()
     char = getattr(key, "char", None)
     if isinstance(char, str) and char:
         return char.lower()
@@ -329,8 +335,8 @@ def key_name_from_object(key: object) -> str | None:
         return "space"
     if lowered == "enter":
         return "enter"
-    if lowered == "esc":
-        return "esc"
+    if lowered in {"esc", "tab", "backspace"}:
+        return lowered
     if lowered.startswith("f") and lowered[1:].isdigit():
         return lowered
     if len(lowered) == 1:
@@ -459,6 +465,8 @@ class VoiceTrayService:
         self.explicit_insert = explicit_insert
         self.last_transcript = ""
         self._cancel_requested = False
+        self._speech_cancelled = False
+        self._projection_lock = threading.Lock()
         self._mic_announcer: Callable[[bool], None] | None = None
         self._text_inserter: Callable[[str], str] | None = None
         self._status_generation: int | None = None
@@ -534,19 +542,21 @@ class VoiceTrayService:
             write_projection,
         )
 
-        with self._state_lock:
-            service_state = self.state
-            stream_open = self._stream is not None
-        state, microphone = fields_from_owner(service_state, stream_open=stream_open)
-        try:
-            write_projection(
-                projection_path(),
-                state=state,
-                microphone=microphone,
-                generation=generation,
-            )
-        except (OSError, ValueError):
-            logger.warning("Could not publish the voice status projection", exc_info=True)
+        # Several threads publish. One at a time, so the last file written is the newest.
+        with self._projection_lock:
+            with self._state_lock:
+                service_state = self.state
+                stream_open = self._stream is not None
+            state, microphone = fields_from_owner(service_state, stream_open=stream_open)
+            try:
+                write_projection(
+                    projection_path(),
+                    state=state,
+                    microphone=microphone,
+                    generation=generation,
+                )
+            except (OSError, ValueError):
+                logger.warning("Could not publish the voice status projection", exc_info=True)
 
     def snapshot(self) -> dict[str, object]:
         """Return a JSON-ready view of resident voice. It does not open the microphone."""
@@ -634,7 +644,7 @@ class VoiceTrayService:
         self.dictate_hotkey = dictate
         self.read_hotkey = read
         self.hotkeys = HotkeyState(dictate_spec, read_spec)  # listener reads this live
-        self._dictating = False
+        self._dictating = self.state == "recording"
         try:
             self._persist_hotkeys()
         except Exception as error:
@@ -1286,8 +1296,7 @@ class VoiceTrayService:
                 if self._watchdog_error_message != message:
                     self._watchdog_error_message = message
                     logger.warning("%s", message)
-                    if self._set_state_if_running("error", message):
-                        self._emit("Scribe Voice error", message)
+                    self._report_background_error(message)
                 continue
             now = time.monotonic()
             if now < self._watchdog_next_retry:
@@ -1329,8 +1338,7 @@ class VoiceTrayService:
                 if self._watchdog_error_message != message:
                     self._watchdog_error_message = message
                     logger.warning("%s", message)
-                    if self._set_state_if_running("error", message):
-                        self._emit("Scribe Voice error", message)
+                    self._report_background_error(message)
                 return False
 
             with self._state_lock:
@@ -1338,7 +1346,7 @@ class VoiceTrayService:
                 if publish_listener:
                     self._listener = fresh
                     self.hotkeys.reset()
-                    self._dictating = False
+                    self._dictating = self.state == "recording"
 
             if not publish_listener:
                 cleanup_complete = self._stop_hotkey_listener(fresh)
@@ -1369,7 +1377,7 @@ class VoiceTrayService:
         """Start the selection read-aloud worker."""
         if self.paused or not self.running:
             return False
-        if not self._start_worker(self._read_selection_and_speak):
+        if self._microphone_in_use() or not self._start_worker(self._read_selection_and_speak):
             self._emit("Scribe Voice", "Busy - finish the current action first")
             return False
         return True
@@ -1425,6 +1433,23 @@ class VoiceTrayService:
             self.error_message = error
         self._notify()
         return True
+
+    def _report_background_error(self, message: str) -> None:
+        """Report a failure beside the user's action without ending that action."""
+        with self._state_lock:
+            if not self.running:
+                return
+            busy = self.state in {"recording", "transcribing", "speaking"}
+            if not busy:
+                self.state = "error"
+                self.error_message = message
+        if not busy:
+            self._notify()
+        self._emit("Scribe Voice error", message)
+
+    def _microphone_in_use(self) -> bool:
+        with self._state_lock:
+            return self.state == "recording" or self._stream is not None
 
     def _return_to_idle(self) -> None:
         """Go idle only if still running, so a worker finishing after stop() does
@@ -1482,6 +1507,8 @@ class VoiceTrayService:
         """Interrupt read-aloud playback (the same hotkey that started it)."""
         with self._state_lock:
             engine = self._tts_engine
+            # The voice may still be loading; it must not start after this.
+            self._speech_cancelled = self.state == "speaking"
         if engine is not None:
             try:
                 engine.stop()
@@ -1717,16 +1744,17 @@ class VoiceTrayService:
         except Exception as error:
             logger.warning("Could not close microphone stream: %s", error)
             failures.append(f"close failed: {error}")
-        else:
-            with self._state_lock:
-                if self._stream is stream:
-                    self._stream = None
-        if failures:
             self._emit(
                 "Scribe Voice warning",
                 f"Microphone cleanup was incomplete ({'; '.join(failures)}).",
             )
-        return not failures
+            return False
+        # Once closed the microphone is off, even if stopping it first failed, as it does
+        # when a device is unplugged. The audio recorded until then is still good.
+        with self._state_lock:
+            if self._stream is stream:
+                self._stream = None
+        return True
 
     def _start_worker(self, target: Callable[..., None], *args: object) -> bool:  # pragma: no cover
         with self._state_lock:
@@ -1761,8 +1789,7 @@ class VoiceTrayService:
             if self.running:
                 self._warm_tts()
         except Exception as e:
-            if self._set_state_if_running("error", str(e)):
-                self._emit("Scribe Voice error", f"Model preload failed: {e}")
+            self._report_background_error(f"Model preload failed: {e}")
         finally:
             with self._state_lock:
                 self.model_loading = False
@@ -1987,12 +2014,13 @@ class VoiceTrayService:
         if not text.strip():
             self._emit("Scribe Voice", "No transcript to read")
             return "empty"
-        if not self._start_worker(self._speak_stored_transcript):
+        if self._microphone_in_use() or not self._start_worker(self._speak_stored_transcript):
             self._emit("Scribe Voice", "Busy - finish the current action first")
             return "busy"
         return "accepted"
 
     def _speak_stored_transcript(self) -> None:
+        self._speech_cancelled = False
         if not self._set_state_if_running("speaking"):
             return
         with self._state_lock:
@@ -2167,7 +2195,11 @@ class VoiceTrayService:
         except ImportError as e:
             raise RuntimeError("text injection dependencies are missing") from e
 
-        from scribe.cli.voice import clipboard_copy, clipboard_paste
+        from scribe.cli.voice import (
+            clipboard_copy,
+            clipboard_holds_other_content,
+            clipboard_paste,
+        )
 
         output = text
         if self.settings.append_space and output and not output.endswith((" ", "\n", "\t")):
@@ -2179,6 +2211,8 @@ class VoiceTrayService:
             return
 
         prior = clipboard_paste() if self.settings.restore_clipboard else None
+        if prior == "" and clipboard_holds_other_content():
+            prior = None
 
         if self.settings.restore_clipboard and prior is None:
             self._emit(
@@ -2199,11 +2233,13 @@ class VoiceTrayService:
                 controller.release("v")
         finally:
             if prior is not None:
-                time.sleep(0.15)
+                # A slow program that pastes after this would insert the old contents.
+                time.sleep(0.4)
                 if not clipboard_copy(prior):
                     self._clipboard_restore_failed("text insertion")
 
     def _read_selection_and_speak(self) -> None:  # pragma: no cover
+        self._speech_cancelled = False
         if not self._set_state_if_running("speaking"):
             return
         text = self._read_selection_text()
@@ -2222,11 +2258,20 @@ class VoiceTrayService:
         except ImportError as e:
             raise RuntimeError("selection read-aloud dependencies are missing") from e
 
-        from scribe.cli.voice import clipboard_copy, clipboard_paste
+        from scribe.cli.voice import (
+            clipboard_copy,
+            clipboard_holds_other_content,
+            clipboard_paste,
+        )
 
         prior = clipboard_paste() if self.settings.restore_clipboard else None
         if self.settings.restore_clipboard and prior is None:
             raise RuntimeError("clipboard unavailable before selection capture")
+        if prior == "" and clipboard_holds_other_content():
+            raise RuntimeError(
+                "Reading a selection would erase the image or files on the clipboard. "
+                "Paste them or copy some text first."
+            )
         should_restore = prior is not None
 
         sentinel = f"__SCRIBE_SELECTION_SENTINEL_{uuid.uuid4()}__"
@@ -2284,7 +2329,7 @@ class VoiceTrayService:
         # runs on the listener thread and unblocks the blocking speak() below.
         active_speaker: Any | None = None
         with self._state_lock:
-            if self.running:
+            if self.running and not self._speech_cancelled:
                 active_speaker = speaker
                 self._tts_engine = speaker
         if active_speaker is None:
@@ -2313,7 +2358,7 @@ class VoiceTrayService:
                     "pyttsx3", rate=self.settings.tts_rate, speed=self.tts_speed
                 )
                 with self._state_lock:
-                    if self._is_running():
+                    if self._is_running() and not self._speech_cancelled:
                         active_speaker = fallback
                         self._tts_engine = fallback
                     else:

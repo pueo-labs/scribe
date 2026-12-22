@@ -72,6 +72,18 @@ proof moves from `2.16.1` to `2.17.1`.
   upper and lower case.
 - Report a music transcription failure as a failure when the folder or file name
   contains "instrumental".
+- Voice: keep a dictation when something else happens during it. Reading aloud, a
+  failed model or hotkey reconnect, a changed hotkey, or an unplugged microphone
+  could discard what was said.
+- Voice: keep a copied image or files on Windows. Inserting text or reading a
+  selection erased them. Scribe now types the text, or does not read the
+  selection and says why.
+- Voice: `Ctrl` with a letter, `Tab`, and `Backspace` now work as hotkeys on Windows.
+- Voice on Omarchy: send each command once when the service is slow to answer. An
+  insert could run several times. The terminal overlay no longer has an insert key,
+  because it pasted into itself and read the text as commands. Use `Super+Alt+I`.
+- Voice on macOS: turning off start at login removes the entry before it can close
+  the tray.
 - `scribe clean --trim` keeps every audio track and the first seconds.
 - Download into a new folder each time, so that an older download with the same
   title is not transcribed, or deleted, in its place.
