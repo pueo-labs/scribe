@@ -8,7 +8,6 @@ preserving its stable patch seams and command names.
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +18,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from scribe.exceptions import ScribeError
+from scribe.paths import find_program
 from scribe.utils.branding import brand_header_markup
 from scribe.utils.model_selection import (
     local_resource_guidance,
@@ -370,7 +370,7 @@ def show_info(
     ):
         console.print("[yellow]Local transcription unavailable with the selected backend.[/yellow]")
         return
-    if shutil.which("ffmpeg") is None:
+    if find_program("ffmpeg") is None:
         console.print("[yellow]Local transcription needs FFmpeg.[/yellow]")
         return
     if chosen_backend == "cpu" or (chosen_backend == "faster-whisper" and not gpu_config.has_gpu):

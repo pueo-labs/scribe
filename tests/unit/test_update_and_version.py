@@ -269,7 +269,7 @@ def test_update_to_explicit_tag_runs_exact_uv_argv_without_network() -> None:
             "fetch_latest_release",
             side_effect=AssertionError("must not query GitHub for explicit --to"),
         ),
-        patch.object(update_mod.shutil, "which", return_value="/usr/bin/uv"),
+        patch("shutil.which", return_value="/usr/bin/uv"),
         patch.object(update_mod, "_updates_in_place", return_value=True),
         patch.object(update_mod.subprocess, "run", run_mock),
     ):
@@ -456,7 +456,7 @@ def test_update_interactive_decline_and_missing_uv(monkeypatch: pytest.MonkeyPat
     with (
         patch.object(update_mod, "detect_install_info", return_value=info),
         patch.object(update_mod, "fetch_latest_release", return_value=release),
-        patch.object(update_mod.shutil, "which", return_value=None),
+        patch("shutil.which", return_value=None),
     ):
         missing_uv = runner.invoke(app, ["update", "--yes"])
     assert missing_uv.exit_code == 1
@@ -485,6 +485,7 @@ def test_windows_update_waits_for_scribe_to_close(tmp_path: Path, busy: bool) ->
     try:
         with (
             patch.object(update_mod.sys, "prefix", str(environment)),
+            patch.object(update_mod, "default_log_dir", return_value=tmp_path / "logs"),
             patch.object(update_mod.subprocess, "Popen", capture),
         ):
             update_mod._hand_over_on_windows(command, wait=False)
@@ -493,3 +494,5 @@ def test_windows_update_waits_for_scribe_to_close(tmp_path: Path, busy: bool) ->
         other.kill()
         other.wait()
     assert marker.exists() is not busy
+    outcome = (tmp_path / "logs" / "update.log").read_text(encoding="utf-8")
+    assert ("Scribe was running" if busy else "updated") in outcome

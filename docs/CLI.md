@@ -317,7 +317,9 @@ update instructions, leave files unchanged, and exit 1.
 
 On Windows a running program cannot be replaced, so `scribe update` closes and the
 update continues in a separate window. Close other Scribe windows and the tray
-first. If one is still open, nothing is changed.
+first. If one is still open, nothing is changed. The command itself exits 0 once the
+window has started. The outcome is added to `update.log` in the log folder.
+
 In 2.16.0 and earlier, `scribe update` can remove Scribe on Windows. Update those
 with the `uv tool install --force` command in the
 [deployment guide](DEPLOYMENT.md).

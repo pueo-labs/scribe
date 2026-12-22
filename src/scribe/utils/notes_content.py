@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, cast
 
 NOTE_SECTIONS = {
@@ -161,7 +162,9 @@ def summary_prose(summary: str) -> str:
 
 def _plain(text: str) -> str:
     """Keep generated text from loading images, linking, or adding HTML when viewed."""
-    return text.replace("](", "]\\(").replace("![", "!\\[").replace("<", "\\<")
+    # A space cannot be cancelled by a backslash in the text, unlike an escape.
+    text = re.sub(r"<(?=[A-Za-z/!?])", "< ", text)
+    return re.sub(r"\](?=[(:\[])", "] ", text).replace("![", "! [")
 
 
 def format_notes(summary: str, breakdown: dict[str, Any], metadata: dict[str, str]) -> str:

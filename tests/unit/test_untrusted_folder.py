@@ -10,6 +10,7 @@ import pytest
 
 from scribe.models import config as config_module
 from scribe.models.config import _find_env_file, ignored_env_file
+from scribe.paths import find_program
 
 
 @pytest.fixture
@@ -69,6 +70,19 @@ def test_programs_in_the_working_folder_do_not_run(tmp_path):
         [sys.executable, "-P", "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_a_match_in_the_working_folder_is_replaced_by_the_one_on_path(tmp_path, monkeypatch):
+    """Python 3.11 on Windows returns ``.\\ffmpeg.EXE`` first; see ``find_program``."""
+    real = tmp_path / "ffmpeg.EXE"
+    real.write_bytes(b"")
+    monkeypatch.setenv("PATHEXT", ".EXE")
+    monkeypatch.setenv("PATH", os.pathsep.join([".", str(tmp_path)]))
+    planted = os.path.join(".", "ffmpeg.EXE")
+    monkeypatch.setattr("scribe.paths.shutil.which", lambda _name: planted)
+    assert find_program("ffmpeg") == str(real)
+    monkeypatch.setenv("PATH", ".")
+    assert find_program("ffmpeg") is None
 
 
 def test_module_launches_ignore_a_local_scribe_file(tmp_path):

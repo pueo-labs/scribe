@@ -122,7 +122,11 @@ def only_public_addresses() -> Iterator[list[str]]:
     if local_urls_allowed():
         yield refused
         return
-    proxies = {urlparse(value).hostname for value in getproxies().values()}
+    # A proxy is often given as host:port, without a scheme.
+    proxies = {
+        urlparse(value if "://" in value else f"http://{value}").hostname
+        for value in getproxies().values()
+    }
     resolve = socket.getaddrinfo
 
     def checked(host: Any, *args: Any, **options: Any) -> Any:

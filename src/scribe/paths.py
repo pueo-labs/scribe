@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import stat
 import sys
 from pathlib import Path
@@ -48,6 +49,24 @@ def state_dir(home: Path | None = None) -> Path:
         return legacy_dir(home)
     base = Path.home() if home is None else home
     return _xdg_home("XDG_STATE_HOME", base / ".local/state") / "scribe"
+
+
+def find_program(name: str) -> str | None:
+    """Find a program on PATH, never in the current folder.
+
+    ``shutil.which`` on Windows with Python 3.11 looks in the current folder first and
+    ignores the setting that turns this off. It returns such a match as ``.\\name``.
+    """
+    found = shutil.which(name)
+    if found is None or os.path.dirname(found) != ".":
+        return found
+    suffixes = [suffix for suffix in os.environ.get("PATHEXT", "").split(os.pathsep) if suffix]
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        for suffix in suffixes if os.path.isabs(folder) else []:
+            candidate = os.path.join(folder, name + suffix)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
 
 
 def default_log_dir(home: Path | None = None) -> Path:

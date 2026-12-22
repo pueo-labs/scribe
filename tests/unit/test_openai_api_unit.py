@@ -824,3 +824,9 @@ def test_a_person_on_one_channel_is_kept(tmp_path: Path) -> None:
     result = AudioSegment.from_file(str(transcriber.standardize_audio(source)))
     assert result[2000:8000].dBFS > -30
     assert result[12000:18000].dBFS > -30
+
+
+def test_words_after_a_silent_part_are_not_taken_for_overlap() -> None:
+    texts = ["we agreed to ship on friday", "", "ship on friday is what bob said"]
+    joined = _join_chunk_texts(texts, hard_cut_boundaries=[True, True])
+    assert joined == [(0, texts[0]), (2, texts[2])]

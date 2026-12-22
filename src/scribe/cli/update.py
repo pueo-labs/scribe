@@ -12,7 +12,6 @@ import os
 import platform
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -27,6 +26,7 @@ import typer
 from packaging.version import InvalidVersion, Version
 
 from scribe import __version__
+from scribe.paths import default_log_dir, find_program
 
 GITHUB_REPO = "pueo-labs/scribe"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20"
@@ -507,9 +507,18 @@ if ($busy) {
     if ($code -eq 0) { Write-Host 'Scribe is up to date.' }
     else { Write-Host "The update failed. Run it again with: $($command -join ' ')" }
 }
+$result = if ($code -eq 0) { 'updated' } elseif ($busy) { 'not changed: Scribe was running' } else { "failed: exit code $code" }
+"$(Get-Date -Format s) $result" | Add-Content -LiteralPath $env:SCRIBE_UPDATE_LOG -ErrorAction Continue
 if ($env:SCRIBE_UPDATE_WAIT -eq '1') { Read-Host 'Press Enter to close this window' | Out-Null }
 exit $code
 """
+
+
+def _update_log() -> Path:
+    """Where the separate window records how the update ended."""
+    folder = default_log_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "update.log"
 
 
 def _hand_over_on_windows(argv: Sequence[str], *, wait: bool) -> None:
@@ -522,6 +531,7 @@ def _hand_over_on_windows(argv: Sequence[str], *, wait: bool) -> None:
             **os.environ,
             "SCRIBE_UPDATE_COMMAND": json.dumps(list(argv)),
             "SCRIBE_UPDATE_ROOT": sys.prefix,
+            "SCRIBE_UPDATE_LOG": str(_update_log()),
             "SCRIBE_UPDATE_WAIT": "1" if wait else "0",
         },
         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
@@ -621,7 +631,7 @@ def run_update_command(
             typer.echo("Update cancelled.")
             raise typer.Exit(code=EXIT_UP_TO_DATE)
 
-    uv_bin = shutil.which("uv")
+    uv_bin = find_program("uv")
     if uv_bin is None:
         typer.echo(
             "Error: `uv` was not found on PATH. Install uv from https://docs.astral.sh/uv/ "
@@ -635,6 +645,7 @@ def run_update_command(
         _hand_over_on_windows(exec_argv, wait=not yes)
         typer.echo("The update continues in a new window now that this command has finished.")
         typer.echo("It stops without changing anything if a recording or the tray is running.")
+        typer.echo(f"The result is added to {_update_log()}")
         return
     completed = subprocess.run(exec_argv, check=False)  # noqa: S603 - explicit argv list to resolved uv executable
     if completed.returncode != 0:

@@ -46,6 +46,18 @@ def test_trim_keeps_every_track_and_the_first_seconds(tmp_path: Path):
     assert packets >= 145
 
 
+def test_trim_to_a_single_track_format(tmp_path: Path):
+    trimmed = trim_file(_recording(tmp_path / "talk.mp4"), tmp_path / "out.aac", end_time="6")
+    assert [stream["codec_type"] for stream in _streams(trimmed)] == ["audio"]
+
+
+def test_clean_writes_ogg_at_a_low_sample_rate(tmp_path: Path):
+    source = tmp_path / "talk.wav"
+    make = [str(FFMPEG), "-v", "error", "-f", "lavfi", "-i", "sine=duration=3"]
+    subprocess.run([*make, "-ar", "16000", "-ac", "1", str(source)], check=True)
+    assert _streams(remove_silence(source, tmp_path / "out.ogg"))
+
+
 @pytest.mark.parametrize("suffix", [".mp3", ".flac", ".ogg", ".webm", ".m4a", ".wav"])
 def test_clean_writes_the_format_it_was_given(tmp_path: Path, suffix: str):
     source = tmp_path / f"talk{suffix}"

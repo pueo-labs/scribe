@@ -132,6 +132,8 @@ def _join_chunk_texts(
     for idx, raw_text in enumerate(texts):
         text = raw_text.strip()
         if not text:
+            # The words before a silent part do not overlap the words after it.
+            previous_text = ""
             continue
         if (
             idx > 0
@@ -999,6 +1001,9 @@ class OpenAITranscriber:
                         lines.append("")
                         previous_completed_text = ""
                         previous_had_hard_cut = False
+                        continue
+                    if not text.strip():
+                        previous_completed_text = ""
                         continue
                     cleaned = (
                         _deduplicate_overlap(previous_completed_text, text)

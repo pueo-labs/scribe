@@ -32,6 +32,7 @@ from openai import AuthenticationError, OpenAI
 
 from scribe.core.backends.hardware import detect_hardware
 from scribe.models.gpu import GPUConfig
+from scribe.paths import find_program
 from scribe.utils.obs_config import read_obs_websocket_config
 from scribe.utils.ollama_models import DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL
 from scribe.utils.platform import ffmpeg_install_command
@@ -149,7 +150,7 @@ def assess_local_readiness() -> LocalReadiness:
     except Exception:
         backend_ok = False
 
-    ffmpeg = shutil.which("ffmpeg") is not None
+    ffmpeg = find_program("ffmpeg") is not None
     can_transcribe = backend_ok and ffmpeg
     transcribe_fix: str | None = None
     if not backend_ok:
@@ -426,7 +427,7 @@ class SystemDiagnostics:
 
     def check_ffmpeg(self) -> DiagnosticResult:
         """Check FFmpeg availability."""
-        ffmpeg_path = shutil.which("ffmpeg")
+        ffmpeg_path = find_program("ffmpeg")
 
         if ffmpeg_path:
             try:
@@ -465,7 +466,7 @@ class SystemDiagnostics:
 
     def check_ffprobe(self) -> DiagnosticResult:
         """Check FFprobe availability."""
-        ffprobe_path = shutil.which("ffprobe")
+        ffprobe_path = find_program("ffprobe")
 
         if ffprobe_path:
             result = DiagnosticResult(

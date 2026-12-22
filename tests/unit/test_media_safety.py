@@ -2,6 +2,7 @@
 
 import contextlib
 import http.server
+import socket
 import subprocess
 import threading
 from io import StringIO
@@ -115,6 +116,34 @@ def test_escape_sequences_in_text_do_not_reach_the_terminal():
     assert "\x1b[31m" in output.getvalue()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '\\<img src="http://example.invalid/x.png">',
+        "\\![x](http://example.invalid/x.png)",
+        "\\[a](http://example.invalid)",
+        "[b]: http://example.invalid",
+        "![x][b]",
+    ],
+)
+def test_a_backslash_does_not_turn_generated_markup_back_on(text: str):
+    html = pytest.importorskip("markdown_it").MarkdownIt().render(format_notes(text, {}, {}))
+    assert "<img" not in html
+    assert "<a " not in html
+    assert "example.invalid" in html or text == "![x][b]"
+
+
+@pytest.mark.parametrize("proxy", ["127.0.0.1:8080", "http://127.0.0.1:8080"])
+def test_a_configured_proxy_stays_reachable(monkeypatch, proxy: str):
+    monkeypatch.delenv("SCRIBE_ALLOW_LOCAL_URLS", raising=False)
+    monkeypatch.setattr("scribe.utils.network.getproxies", lambda: {"http": proxy})
+    with only_public_addresses() as refused:
+        assert socket.getaddrinfo("127.0.0.1", 8080)
+        with pytest.raises(OSError, match="Refused a local"):
+            socket.getaddrinfo("127.0.0.2", 8080)
+    assert refused == ["127.0.0.2"]
+
+
 def test_notes_do_not_load_images_or_html():
     notes = format_notes(
         "See ![x](https://example.invalid/?d=secret).",
@@ -123,4 +152,5 @@ def test_notes_do_not_load_images_or_html():
     )
     assert "![" not in notes
     assert "](" not in notes
-    assert "\\<img" in notes
+    assert "<img" not in notes
+    assert "< img" in notes

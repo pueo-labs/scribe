@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -170,6 +171,22 @@ def _fresh_media_in(directories: Sequence[Path], start_ts: float, exclude: set[s
     return found
 
 
+def _name_pattern(path: Path) -> tuple[str, str]:
+    """The folder and name of an OBS file without its date, time, or copy number."""
+    stem = re.sub(r" \(\d+\)$", "", path.stem)
+    return normalized_media_path(path.parent), re.sub(r"\d", "0", stem).casefold()
+
+
+def other_new_media(
+    media: str, directory: str | Path, start_ts: float, exclude: set[str]
+) -> list[Path]:
+    """List other videos that appeared during this recording, oldest first."""
+    chosen = Path(media)
+    found = _fresh_media_in([Path(directory), chosen.parent], start_ts, exclude)
+    others = [path for path in found if path.stem.casefold() != chosen.stem.casefold()]
+    return sorted(others, key=lambda path: path.stat().st_mtime)
+
+
 def split_recording_parts(
     media: str,
     confirmed_path: str | None,
@@ -180,19 +197,29 @@ def split_recording_parts(
     """List every part when OBS split a recording, or nothing when it is one file.
 
     OBS reports only the last part when it stops. The file Scribe saw growing at the
-    start is then a different one. OBS may change the container but not the name.
+    start is then a different one. OBS may change the container but not the name. All
+    parts sit in one folder under one name pattern, so another program's file does not
+    count.
     """
     if not confirmed_path:
         return []
     first, last = Path(confirmed_path), Path(media)
     same = first.stem.casefold() == last.stem.casefold()
-    if same or not _fresh_media_file(first, start_ts, exclude):
+    if (
+        same
+        or _name_pattern(first) != _name_pattern(last)
+        or not _fresh_media_file(first, start_ts, exclude)
+    ):
         return []
     found = {
         normalized_media_path(part): part
         for part in [
             first,
-            *_fresh_media_in([Path(directory), last.parent], start_ts, exclude),
+            *(
+                part
+                for part in _fresh_media_in([Path(directory), last.parent], start_ts, exclude)
+                if _name_pattern(part) == _name_pattern(last)
+            ),
             last,
         ]
     }

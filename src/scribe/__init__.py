@@ -19,7 +19,8 @@ import warnings as _warnings
 
 # Windows looks for programs in the current folder before PATH. Without this, an
 # ffmpeg.exe downloaded beside a recording would run in place of the real one. It
-# covers shutil.which and programs started by name, here and in child processes.
+# covers programs started by name, here and in child processes, and shutil.which from
+# Python 3.12. scribe.paths.find_program covers 3.11.
 if _sys.platform == "win32":
     _os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 

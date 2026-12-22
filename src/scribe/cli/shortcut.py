@@ -28,6 +28,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from scribe.paths import find_program
 from scribe.utils.platform import is_macos, is_windows
 
 if TYPE_CHECKING:
@@ -50,7 +51,7 @@ def resolve_scribe_command() -> list[str]:
     Callers (especially shortcut creation) should treat a PATH hit as the
     most adaptive choice and avoid baking ephemeral project/venv paths.
     """
-    on_path = shutil.which("scribe")
+    on_path = find_program("scribe")
     if on_path:
         return [on_path]
 
@@ -74,7 +75,7 @@ def _get_launcher_target_and_args() -> tuple[str, list[str]]:
     This makes the generated launchers (wrappers, .desktop, .app) adapt to the
     user's eventual stable install (uv tool, etc.).
     """
-    if shutil.which("scribe"):
+    if find_program("scribe"):
         return "scribe", ["rec"]
     tokens = _get_scribe_command()
     return tokens[0], [*tokens[1:], "rec"]
@@ -398,7 +399,7 @@ def _linux_icon_path() -> Path:
 def _linux_desktop_entry(target: str, args: list[str], icon: Path) -> str:
     # Prefer bare "scribe" for PATH adaptability at runtime.
     # The .desktop Terminal=true will resolve via shell PATH.
-    if target == "scribe" or shutil.which("scribe"):
+    if target == "scribe" or find_program("scribe"):
         exec_line = "scribe rec"
     else:
         exec_line = " ".join(shlex.quote(t) for t in [target, *args])
@@ -524,7 +525,7 @@ def _install_linux(target: str, args: list[str], desktop: bool) -> list[Path]:
         desk.chmod(0o755)
         created.append(desk)
 
-    updater = shutil.which("update-desktop-database")
+    updater = find_program("update-desktop-database")
     if updater:
         with suppress(Exception):
             subprocess.run(

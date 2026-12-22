@@ -518,6 +518,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
             segments: list[TranscriptSegment] = []
             generation_ids: list[str] = []
             elapsed_seconds = 0.0
+            after_silence = False
             reported_cost = 0.0
             has_reported_cost = False
             cost_reporting_complete = True
@@ -583,10 +584,11 @@ class OpenRouterTranscriber(OpenAITranscriber):
                 if plans is not None:
                     plan = plans[index - 1]
                     start, end = plan.start_ms / 1000.0, plan.end_ms / 1000.0
-                    if plan.hard_cut_before and segments:
+                    if plan.hard_cut_before and segments and not after_silence:
                         # Both sides of a hard cut contain the same moment of audio.
                         text = _deduplicate_overlap(segments[-1].text, text)
-                if not result.text:
+                after_silence = not result.text.strip()
+                if after_silence:
                     console.print(
                         f"[yellow]No speech was returned for part {index} of "
                         f"{len(chunk_paths)}.[/yellow]"

@@ -259,6 +259,8 @@ import shutil
 from pathlib import Path
 from typing import Literal
 
+from scribe.paths import find_program
+
 PlatformType = Literal["windows", "macos", "linux", "unknown"]
 
 
@@ -351,7 +353,7 @@ def get_ffmpeg_path() -> Path | None:
     """
     # Try PATH first
     ffmpeg_cmd = "ffmpeg.exe" if is_windows() else "ffmpeg"
-    path_result = shutil.which(ffmpeg_cmd)
+    path_result = find_program(ffmpeg_cmd)
     if path_result:
         return Path(path_result)
 
@@ -405,7 +407,7 @@ def get_ffprobe_path() -> Path | None:
     """
     # Try PATH first
     ffprobe_cmd = "ffprobe.exe" if is_windows() else "ffprobe"
-    path_result = shutil.which(ffprobe_cmd)
+    path_result = find_program(ffprobe_cmd)
     if path_result:
         return Path(path_result)
 
@@ -453,7 +455,7 @@ def get_obs_executable_path() -> Path | None:
             return candidate
 
     if not is_windows() and not is_macos():
-        discovered = shutil.which("obs")
+        discovered = find_program("obs")
         if discovered:
             discovered_path = Path(discovered)
             if _is_executable_file(discovered_path):

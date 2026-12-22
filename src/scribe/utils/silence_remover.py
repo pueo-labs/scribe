@@ -48,11 +48,12 @@ def _ffmpeg() -> str:
     return str(resolved) if resolved else "ffmpeg"
 
 
+_MULTITRACK_SUFFIXES = {".mkv", ".mka", ".mp4", ".m4v", ".m4a", ".mov", ".webm", ".avi", ".ts"}
 _AUDIO_CODECS = {
     ".wav": ["pcm_s16le"],
     ".flac": ["flac"],
     ".mp3": ["libmp3lame", "-b:a", "192k"],
-    ".ogg": ["libvorbis", "-b:a", "192k"],
+    ".ogg": ["libvorbis", "-q:a", "5"],
     ".opus": ["libopus", "-b:a", "128k"],
     ".webm": ["libopus", "-b:a", "128k"],
     **{
@@ -324,6 +325,7 @@ def trim_file(
     # Seeking to zero after the input drops the first seconds of video with B-frames.
     seek = ["-ss", safe_start]
     from_start = not safe_start.strip("0:.")
+    every_track = ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
     cmd = [
         _ffmpeg(),
         "-nostdin",
@@ -336,8 +338,9 @@ def trim_file(
         *([] if from_start else seek),
         "-to",
         safe_end,
-        # FFmpeg otherwise keeps one audio track of a recording that has several.
-        *("-map", "0:v?", "-map", "0:a?", "-map", "0:s?"),
+        # FFmpeg otherwise keeps one audio track of a recording that has several. Audio
+        # formats that hold a single track are left to its own choice.
+        *(every_track if output_path.suffix.lower() in _MULTITRACK_SUFFIXES else []),
         "-c",
         "copy",  # Copy without re-encoding (fast!)
         "-y",  # Overwrite output file
