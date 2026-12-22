@@ -326,6 +326,17 @@ def _is_executable_file(path: Path) -> bool:
     return os.access(path, os.X_OK)
 
 
+# FFmpeg picks a format from a file's content, not its name. A playlist or manifest
+# renamed to .mp4 would make it open other files, network shares, and web addresses, and
+# -protocol_whitelist does not stop that. Only formats that hold their own media are read.
+MEDIA_INPUT_OPTIONS = (
+    "-format_whitelist",
+    "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,w64,mp3,flac,ogg,aac,loas,avi,asf,flv,"
+    "mpeg,mpegts,mpegvideo,m4v,mxf,gxf,dv,rm,nut,aiff,caf,au,amr,amrnb,amrwb,ac3,eac3,"
+    "dts,dtshd,truehd,mlp,ape,wv,tta,tak,mpc,mpc8,dsf,iff,voc,ivf,h264,hevc,av1,obu,gsm",
+)
+
+
 def get_ffmpeg_path() -> Path | None:
     """
     Find ffmpeg executable with platform-specific search.

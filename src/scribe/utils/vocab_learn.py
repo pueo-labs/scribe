@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 
 from scribe.utils.notes_content import transcript_body_start
@@ -19,11 +21,20 @@ from scribe.utils.safe_write import atomic_write
 from scribe.utils.transcript_loader import load_transcript_text, read_transcript_bytes
 from scribe.utils.vocabulary import CustomVocabulary
 
-_WORD = re.compile(r"\w+(?:['\u2019.+-]\w+)*[+#]*")
 _LINE_LABEL = re.compile(r"^\s*(?:\[[^\]]*\]\s*)?(?:[^\s:][^:]{0,40}:\s+)?")
 _SENTENCE_END = re.compile(r"[.!?:\u2026][\"'\u201d\u2019)\]]*\s*$")
 _MAX_WORDS = 4
 _SOUND_ALIKE = 0.55
+
+
+@lru_cache(maxsize=1)
+def _word_pattern() -> re.Pattern[str]:
+    """Words, keeping the vowel signs that Hindi, Arabic, and others write as marks."""
+    marks = "".join(
+        chr(code) for code in range(0x300, 0x20000) if unicodedata.category(chr(code))[0] == "M"
+    )
+    part = rf"[\w{re.escape(marks)}]+"
+    return re.compile(rf"{part}(?:['\u2019.+-]{part})*[+#]*")
 
 
 @dataclass(frozen=True)
@@ -66,9 +77,11 @@ def load_words(path: Path) -> list[Token]:
         # A speaker label is not speech: renaming SPEAKER_01 must not become a term.
         lines = [_LINE_LABEL.sub("", line) for line in body]
     tokens: list[Token] = []
-    for line in lines:
+    for raw in lines:
+        # Editors may store an accent apart from its letter; that is not a correction.
+        line = unicodedata.normalize("NFC", raw)
         cursor = 0
-        for match in _WORD.finditer(line):
+        for match in _word_pattern().finditer(line):
             before = line[cursor : match.start()]
             starts = cursor == 0 or bool(_SENTENCE_END.search(before))
             tokens.append(Token(match.group(), starts))
@@ -81,9 +94,13 @@ def _joined(words: Iterable[str]) -> str:
 
 
 def _is_term(tokens: list[Token]) -> bool:
-    """Names and terms carry a digit or a capital that a sentence start does not explain."""
+    """Names and terms carry a digit or a capital that a sentence start does not explain.
+
+    Scripts without capital letters give no such sign, so any word there may be one.
+    """
     return any(
-        any(ch.isdigit() for ch in token.text)
+        token.text.lower() == token.text.upper()
+        or any(ch.isdigit() for ch in token.text)
         or any(ch.isupper() for ch in token.text[1:])
         or (token.text[0].isupper() and not token.starts_sentence and token.text != "I")
         for token in tokens
@@ -131,12 +148,13 @@ def learn(original: list[Token], corrected: list[Token], *, min_count: int = 2) 
 
 def _caution(term: str, heard: str, corrected: list[str]) -> str | None:
     """Why replacing this spelling everywhere could damage correct text."""
-    if heard.casefold() == term.casefold():
-        return None
-    if _contains(corrected, heard):
+    if heard.casefold() != term.casefold() and _contains(corrected, heard):
         return "also used correctly in this transcript"
-    if " " not in heard and heard.islower():
+    if " " not in heard and not any(ch.isupper() or ch.isdigit() for ch in heard):
         return "may be an ordinary word"
+    # A glossary term is also applied to its own lowercase spelling.
+    if " " not in term and term[1:].islower():
+        return f"would also change the ordinary word {term.lower()}, if there is one"
     return None
 
 

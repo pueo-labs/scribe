@@ -28,7 +28,7 @@ from scribe.core.recording_policy import (
 )
 from scribe.exceptions import ProcessError
 from scribe.paths import state_dir
-from scribe.utils.platform import get_ffmpeg_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffmpeg_path
 from scribe.utils.safe_write import safe_copy
 
 _SUBPROCESS_PROBE_ERRORS = (OSError, subprocess.SubprocessError)
@@ -168,6 +168,35 @@ def _fresh_media_in(directories: Sequence[Path], start_ts: float, exclude: set[s
             seen.add(key)
             found.append(entry)
     return found
+
+
+def split_recording_parts(
+    media: str,
+    confirmed_path: str | None,
+    directory: str | Path,
+    start_ts: float,
+    exclude: set[str],
+) -> list[Path]:
+    """List every part when OBS split a recording, or nothing when it is one file.
+
+    OBS reports only the last part when it stops. The file Scribe saw growing at the
+    start is then a different one. OBS may change the container but not the name.
+    """
+    if not confirmed_path:
+        return []
+    first, last = Path(confirmed_path), Path(media)
+    same = first.stem.casefold() == last.stem.casefold()
+    if same or not _fresh_media_file(first, start_ts, exclude):
+        return []
+    found = {
+        normalized_media_path(part): part
+        for part in [
+            first,
+            *_fresh_media_in([Path(directory), last.parent], start_ts, exclude),
+            last,
+        ]
+    }
+    return sorted(found.values(), key=lambda part: part.stat().st_mtime)
 
 
 def select_recording_media(
@@ -500,7 +529,8 @@ def remux_mkv_to_mp4(
     try:
         # Without -map, FFmpeg keeps one audio stream and exits 0. OBS writes one
         # stream per enabled track, and the MKV is removed after this succeeds.
-        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-map", "0", "-c", "copy"]
+        cmd = [str(ffmpeg_path), "-y", *MEDIA_INPUT_OPTIONS, "-i", mkv_path]
+        cmd += ["-map", "0", "-c", "copy"]
         cmd += [*track_name_options(Path(mkv_path)), mp4_path]
         result = run_fn(
             cmd,

@@ -88,7 +88,9 @@ def _is_mix_of(track: PreparedAudio, parts: Sequence[PreparedAudio]) -> bool:
     """Whether a track is only the sum of the others, so dropping it loses nothing."""
     size = len(parts)
     gram, target = np.zeros((size, size)), np.zeros(size)
-    starts = range(0, max(0, track.samples - _WINDOW) + 1, _WINDOW)
+    last = max(0, track.samples - _WINDOW)
+    # The last window may overlap the one before, so the end is always checked.
+    starts = sorted({*range(0, last + 1, _WINDOW), last})
     for start in starts:
         columns = np.stack([_window(part, start) for part in parts]).astype(np.float64)
         gram += columns @ columns.T

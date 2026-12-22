@@ -40,7 +40,7 @@ def test_resolve_prefers_scribe_on_path(monkeypatch):
 def test_resolve_falls_back_to_python_module(monkeypatch):
     monkeypatch.setattr(sc.shutil, "which", lambda _: None)
     monkeypatch.setattr(sc.sys, "argv", ["/tmp/not-scribe"])
-    assert sc.resolve_scribe_command() == [sys.executable, "-m", "scribe"]
+    assert sc.resolve_scribe_command() == [sys.executable, "-P", "-m", "scribe"]
 
 
 def test_get_launcher_target_and_args(monkeypatch):

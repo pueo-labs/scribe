@@ -12,9 +12,10 @@ from tempfile import TemporaryDirectory
 import av
 import numpy as np
 from numpy.typing import NDArray
+from rich.markup import escape
 
 from scribe.exceptions import TranscriptionError
-from scribe.utils.logging import get_logger
+from scribe.utils.logging import console, get_logger
 from scribe.utils.platform import get_ffmpeg_path
 
 logger = get_logger(__name__)
@@ -22,6 +23,8 @@ logger = get_logger(__name__)
 SAMPLE_RATE = 16_000
 LOUDNESS_FILTER = "dynaudnorm=f=250:g=15:m=30"
 MAX_SECTION_SECONDS = 302.0
+# The review pass reads the same file again; comparing long tracks twice is slow.
+_separable: dict[str, list[int]] = {}
 
 
 @dataclass(frozen=True)
@@ -156,8 +159,14 @@ def _separate_tracks(
             with spool.open("r+b") as stream:
                 stream.truncate(longest * 4)
         prepared = [PreparedAudio(spool, longest, source.resolve(), digest) for spool in spools]
-        chosen = tracks_to_separate(prepared)
         names = audio_track_names(source, numbers)
+        if digest not in _separable:
+            console.print("[cyan]Checking whether the audio tracks hold different voices...[/cyan]")
+            _separable[digest] = tracks_to_separate(prepared)
+            if _separable[digest]:
+                listed = ", ".join(names[index] for index in _separable[digest])
+                console.print(f"[cyan]Transcribing these tracks apart: {escape(listed)}[/cyan]")
+        chosen = _separable[digest]
     except (OSError, ValueError, TranscriptionError, av.FFmpegError) as error:
         logger.warning("Could not read tracks apart; transcribing their mix: %s", error)
         chosen, names = [], []

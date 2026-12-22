@@ -178,9 +178,10 @@ class OllamaProvider(AIProvider):
         # decoding; callers pass it through kwargs (see chat_completion_with_json).
         if kwargs.get("format") is not None:
             payload["format"] = kwargs["format"]
-        # Ollama's top-level switch for reasoning models' thinking phase.
-        if kwargs.get("think") is not None:
-            payload["think"] = bool(kwargs["think"])
+        # Thinking counts against max_tokens. A reasoning model such as the default
+        # qwen3.5:2b can spend all of it and return no answer, so it is off unless
+        # a caller asks for it. Models without a thinking phase ignore the switch.
+        payload["think"] = bool(kwargs.get("think", False))
 
         data = self._post_chat(payload)
         message = data.get("message") or {}

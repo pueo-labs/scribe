@@ -17,7 +17,7 @@ from typing import Any
 from rich.markup import escape
 
 from scribe.utils.logging import get_logger
-from scribe.utils.platform import get_ffmpeg_path, get_ffprobe_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffmpeg_path, get_ffprobe_path
 
 logger = get_logger(__name__)
 
@@ -44,6 +44,7 @@ def _audio_track_tags(path: Path) -> list[dict[str, Any]]:
                 "stream=index:stream_tags=language,title,handler_name",
                 "-of",
                 "json",
+                *MEDIA_INPUT_OPTIONS,
                 "--",
                 str(path.resolve()),
             ],
@@ -105,7 +106,8 @@ def _decodes(source: Path, track: int) -> bool:
     ffmpeg = get_ffmpeg_path()
     if ffmpeg is None:
         return False
-    command = [str(ffmpeg), "-v", "error", "-nostdin", "-i", str(source.resolve())]
+    command = [str(ffmpeg), "-v", "error", "-nostdin", *MEDIA_INPUT_OPTIONS]
+    command += ["-i", str(source.resolve())]
     command += ["-map", f"0:a:{track}", "-t", "0.5", "-f", "null", "-"]
     try:
         result = subprocess.run(  # noqa: S603 - trusted local ffmpeg binary

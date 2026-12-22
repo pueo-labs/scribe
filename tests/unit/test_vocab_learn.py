@@ -59,6 +59,33 @@ def test_a_word_that_is_also_right_elsewhere_carries_a_caution(tmp_path: Path) -
     assert item.caution == "also used correctly in this transcript"
 
 
+def test_a_name_that_is_also_an_ordinary_word_carries_a_caution(tmp_path: Path) -> None:
+    (case,) = _learn(tmp_path, "We asked will. She told will.", "We asked Will. She told Will.")
+    assert case.caution == "may be an ordinary word"
+    (name,) = _learn(tmp_path, "Ask Marc. Tell Marc too.", "Ask Mark. Tell Mark too.")
+    assert name.caution == "would also change the ordinary word mark, if there is one"
+
+
+def test_scripts_without_capitals_are_proposed_with_a_caution(tmp_path: Path) -> None:
+    (item,) = _learn(
+        tmp_path,
+        "\uae40\ubbfc\uc900 left. Then \uae40\ubbfc\uc900 came.",
+        "\uae40\ubbfc\uc218 left. Then \uae40\ubbfc\uc218 came.",
+    )
+    assert item.term == "\uae40\ubbfc\uc218"
+    assert item.caution == "may be an ordinary word"
+    # A Hindi vowel sign is part of its word.
+    result = learn(
+        *(load_words(_write(tmp_path / "h.txt", w)) for w in ("\u0915\u093f", "\u0915\u0940"))
+    )
+    assert (result.original_words, result.changed_words) == (1, 1)
+
+
+def test_an_accent_stored_apart_is_not_a_correction(tmp_path: Path) -> None:
+    composed, apart = "Ask Jos\u00e9 now. Jos\u00e9 left.", "Ask Jose\u0301 now. Jose\u0301 left."
+    assert _learn(tmp_path, composed, apart, min_count=1) == []
+
+
 def test_generated_headers_and_speaker_labels_are_not_speech(tmp_path: Path) -> None:
     rule = "\u2500" * 80
     text = "Meeting: x\nDate: May 1, 2026\nDuration: 1 minutes\n\nSpeakers: {0}\n\n" + rule
@@ -96,8 +123,9 @@ def test_existing_entries_are_never_changed(tmp_path: Path) -> None:
 
 
 def test_learned_terms_help_a_new_transcript_without_other_changes(tmp_path: Path) -> None:
-    safe = [item for item in _learn(tmp_path, HEARD, FIXED) if item.caution is None]
-    lines, _ = accept(CustomVocabulary(), safe)
+    wanted = {"PostgreSQL", "Nowak"}
+    chosen = [item for item in _learn(tmp_path, HEARD, FIXED) if item.term in wanted]
+    lines, _ = accept(CustomVocabulary(), chosen)
     append_lines(tmp_path / "learned.txt", lines)
     aliases = CustomVocabulary.from_file(tmp_path / "learned.txt").aliases
     said = "The PostgreSQL backup finished. A gray sequel post was good, Nowak said."
@@ -163,3 +191,19 @@ def test_unrelated_transcripts_are_refused(files: tuple[Path, Path, Path]) -> No
     assert result.exit_code == 1
     assert "do not look like" in result.output
     assert not target.exists()
+
+
+def test_a_glossary_found_later_in_the_search_is_not_hidden(
+    files: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixed, heard, target = files
+    legacy = target.parent.with_name("legacy")
+    legacy.mkdir()
+    _write(legacy / "work.txt", "GraphQL\n")
+    monkeypatch.setattr("scribe.paths.vocabulary_dirs", lambda *_args: (target.parent, legacy))
+    command = ["vocab", "learn", str(fixed), "--against", str(heard), "--yes", "--to"]
+    assert CliRunner().invoke(app, [*command, "work"]).exit_code == 0
+    assert "GraphQL\nPostgreSQL" in (legacy / "work.txt").read_text(encoding="utf-8")
+    result = CliRunner().invoke(app, [*command, "finance"])
+    assert result.exit_code == 1
+    assert "comes with Scribe" in result.output

@@ -158,9 +158,17 @@ transcription, so notes omit them as event dates and exclude those headers from
 model evidence. Spoken dates remain in the transcript evidence. These controls
 reduce unsupported claims; they do not verify factual accuracy. Review notes
 against the original transcript before relying on them. Notes retain the existing
-minimum of 100 transcript words. With `scribe notes --evidence`, DOCX
-paragraphs and decoded text lines supply the source references. Choose a
-separate output path to preserve the original transcript.
+minimum of 100 transcript words. Choose a separate output path to preserve the
+original transcript.
+
+`scribe notes --evidence` asks for a quote from the transcript behind each decision
+and next step, and checks that the quote is really there. Items that pass show the
+quote and, for a JSON transcript, its time. Items that do not pass stay in the notes
+marked `[unverified]`, so you can check them yourself. A matching quote shows that
+the words are in the transcript. It does not show that the decision or task was
+understood correctly, or that nothing was missed. The checked references are saved
+next to the notes in a `.evidence.json` file. DOCX paragraphs and text lines have no
+audio times, so their references name the line.
 
 Configure meme quality with `SCRIBE_MEME_QA_THRESHOLD` and
 `SCRIBE_MEME_QA_ATTEMPTS`. Memes use a separate configurable image provider and
@@ -213,7 +221,9 @@ or was also used correctly, so accepting it could change correct text later.
 Accepted entries are added to the `learned` glossary, or the one you name with
 `--to`. Existing entries are never changed, and nothing leaves your computer. Without
 a terminal nothing is saved unless you add `--yes`, which accepts only entries
-without a caution. Matching works on languages that put spaces between words.
+without a caution. A name such as `Mark` always carries one, because a glossary term
+also changes its lowercase spelling. Matching needs spaces between words, so it does not
+suit Chinese, Japanese, or Thai.
 
 Search finds moments where every word is spoken within about 30 seconds. Words
 as typed come first, then whole words, then newer recordings. If no moment holds
@@ -370,8 +380,13 @@ log names, and log contents. Review its JSON before sharing it.
 Precedence, highest first:
 
 1. CLI flags.
-2. Environment variables and `.env`.
+2. Environment variables, then `.env`.
 3. The [user config file](STORAGE.md).
+
+Scribe reads one `.env` file: the one named by `SCRIBE_ENV_FILE`, or the first found
+in the Scribe config folder, your home folder, and an editable source checkout. A
+`.env` in the folder you run Scribe from is not used, because it could have arrived
+with someone else's files and redirect your transcripts or API keys.
 
 Run `scribe init` for the guided configuration flow. See the
 [Deployment Guide](DEPLOYMENT.md) for supported installs and settings.

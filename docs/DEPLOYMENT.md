@@ -238,8 +238,13 @@ contracts before they can become official release artifacts.
 Configuration layers, highest precedence first:
 
 1. CLI flags.
-2. Environment variables and `.env`.
+2. Environment variables, then `.env`.
 3. The [user config file](STORAGE.md).
+
+Scribe reads one `.env` file: the one named by `SCRIBE_ENV_FILE`, or the first found
+in the Scribe config folder, your home folder, and an editable source checkout. A
+`.env` in the folder you run Scribe from is not used, because it could have arrived
+with someone else's files and redirect your transcripts or API keys.
 
 Common environment values:
 

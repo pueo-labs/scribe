@@ -92,6 +92,10 @@ local secondary acoustic review pass (`core/review_engine.py`,
 `core/transcription_review.py`, `core/language_evidence.py`, and
 `cli/transcription_review.py`) that surfaces uncertainty and disagreements without
 silently downloading checkpoints or falling back to cloud APIs.
+`core/track_separation.py` decides whether the audio tracks of a recording hold
+different voices. If they do, each track gets its own primary and secondary pass, and
+the segments are merged by time with the track name as the speaker. If one track
+leaks into another, the tracks are mixed instead.
 The local backend registry in `src/scribe/core/backends/` separates hardware
 detection from faster-whisper, MLX, and whisper.cpp adapters. Experimental local
 diarization is off by default and uses `core/diarization/` when explicitly enabled.

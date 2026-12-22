@@ -153,7 +153,7 @@ def _remove_silence(
     reduction_text = f"{reduction:.1f}%" if reduction is not None else "n/a (empty input)"
     console.print(f"  Reduction:     {reduction_text}")
     console.print()
-    console.print("[dim]Note: Silent sections are reduced to near-silence.[/dim]")
-    console.print("[dim]This makes transcription much faster as Whisper skips silent parts.[/dim]")
+    console.print("[dim]Long silences were cut out, so times differ from the original.[/dim]")
+    console.print("[dim]The result is audio only. The original file is unchanged.[/dim]")
     console.print()
     console.print(f"[bold]Output:[/bold] {escape(str(output_path))}", soft_wrap=True)

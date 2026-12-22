@@ -532,10 +532,10 @@ def default_transcript_path(audio_path: Path) -> Path:
     for suffix in ("_16k_mono", "_standardized", "_converted"):
         stem = stem.replace(suffix, "")
     stem = f"{stem}_transcription"
+    # Windows and macOS treat names that differ only in case as the same file.
+    used = (f"{stem}.".casefold(), f"{stem}_".casefold())
     try:
-        taken = any(
-            entry.name.startswith((f"{stem}.", f"{stem}_")) for entry in audio_path.parent.iterdir()
-        )
+        taken = any(entry.name.casefold().startswith(used) for entry in audio_path.parent.iterdir())
     except OSError:
         taken = False
     if taken:

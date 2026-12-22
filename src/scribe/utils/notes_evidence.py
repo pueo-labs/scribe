@@ -240,29 +240,24 @@ def _non_commitment(text: str) -> bool:
     return any(phrase in lowered for phrase in _NON_COMMITMENT)
 
 
-def _proposal_refs(item: Any) -> tuple[str, list[tuple[str, str]]] | None:
+def _proposal_refs(item: Any) -> tuple[str, list[tuple[str, str]]]:
+    """The wording of an item and the references it gives, keeping text without any."""
+    if isinstance(item, str):
+        return item.strip(), []
     if not isinstance(item, dict):
-        return None
+        return "", []
     text = item.get("text")
-    source_id = item.get("source_id")
-    quote = item.get("quote")
-    if not isinstance(text, str) or not isinstance(source_id, str) or not isinstance(quote, str):
-        return None
-    cleaned = text.strip()
-    if not cleaned:
-        return None
+    cleaned = text.strip() if isinstance(text, str) else ""
     extra = item.get("refs")
-    refs: list[tuple[str, str]] = []
-    if isinstance(extra, list):
-        for ref in extra:
-            if (
-                isinstance(ref, dict)
-                and isinstance(ref.get("source_id"), str)
-                and isinstance(ref.get("quote"), str)
-            ):
-                refs.append((ref["source_id"].strip(), ref["quote"].strip()))
-    if not refs:
-        refs = [(source_id.strip(), quote.strip())]
+    candidates = extra if isinstance(extra, list) and extra else [item]
+    refs = [
+        (ref["source_id"].strip(), ref["quote"].strip())
+        for ref in candidates
+        if isinstance(ref, dict)
+        and isinstance(ref.get("source_id"), str)
+        and isinstance(ref.get("quote"), str)
+        and ref["source_id"].strip()
+    ]
     return cleaned, refs
 
 
@@ -272,16 +267,12 @@ def merge_step_objects(parts: list[list[Any]]) -> list[dict[str, Any]]:
     index_by_text: dict[str, int] = {}
     for part in parts:
         for item in part:
-            parsed = _proposal_refs(item)
-            if parsed is None:
-                merged.append({"text": "", "source_id": "", "quote": "", "malformed": item})
-                continue
-            text, refs = parsed
+            text, refs = _proposal_refs(item)
             key = normalize_quote(text).casefold()
             existing = index_by_text.get(key)
             if existing is None:
                 index_by_text[key] = len(merged)
-                first_id, first_quote = refs[0]
+                first_id, first_quote = refs[0] if refs else ("", "")
                 merged.append(
                     {
                         "text": text,
@@ -325,22 +316,7 @@ def resolve_next_steps(
     by_id = {span.source_id: span for span in snapshot.spans}
     resolved: list[ResolvedStep] = []
     for item in proposals:
-        parsed = _proposal_refs(item)
-        if parsed is None:
-            resolved.append(
-                ResolvedStep(
-                    text="" if not isinstance(item, str) else item.strip(),
-                    status="unverified",
-                    source_ids=(),
-                    quotes=(),
-                    start=None,
-                    end=None,
-                    review_warning=None,
-                    reason="Malformed reference.",
-                )
-            )
-            continue
-        text, refs = parsed
+        text, refs = _proposal_refs(item)
         accepted: list[SourceSpan] = []
         accepted_quotes: list[str] = []
         reasons: list[str] = []
@@ -432,9 +408,12 @@ def display_bullet(step: ResolvedStep, *, timing_available: bool) -> str:
 def evidence_lines(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> list[str]:
     """Renderable lines for one section, with referenced items first."""
     ordered = sorted(steps, key=lambda step: step.status == "unverified")
-    lines = [display_bullet(step, timing_available=snapshot.timing_available) for step in ordered]
-    if not lines:
-        return []
+    return [display_bullet(step, timing_available=snapshot.timing_available) for step in ordered]
+
+
+def limit_lines(snapshot: SourceSnapshot) -> list[str]:
+    """What the references do not show; printed once, after the last section."""
+    lines = []
     if not snapshot.timing_available:
         lines.append("Audio timing is unavailable for this text snapshot.")
     lines.append(

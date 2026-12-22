@@ -37,6 +37,7 @@ from scribe.utils.notes_evidence import (
     catalog_for_prompt,
     evidence_breakdown_schema,
     evidence_lines,
+    limit_lines,
     merge_step_objects,
     resolve_next_steps,
     snapshot_from_text,
@@ -351,6 +352,10 @@ class NotesGenerator:
             )
             for key, items in (("next_steps", evidence_steps), ("decisions", evidence_decisions)):
                 refined_breakdown[key] = evidence_lines(self._evidence_snapshot, items)
+            for key in ("next_steps", "decisions"):
+                if refined_breakdown[key]:
+                    refined_breakdown[key] += limit_lines(self._evidence_snapshot)
+                    break
 
         # Step 6: Format as Markdown
         markdown_content = self._format_markdown(summary, refined_breakdown, transcript_data)

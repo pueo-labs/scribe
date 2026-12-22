@@ -112,6 +112,14 @@ def test_a_mix_holding_an_extra_voice_is_not_dropped(tmp_path: Path) -> None:
     assert _choose(tmp_path, everyone, microphone, call) == []
 
 
+def test_the_end_of_a_mix_is_checked_before_it_is_dropped(tmp_path: Path) -> None:
+    extra = 7 * SAMPLE_RATE // 2
+    first, second = _voice(1, SECONDS + 4)[:-1000], _voice(2, SECONDS + 4)[:-1000]
+    both = first + second
+    both[-extra:] += 2 * _voice(3, SECONDS)[:extra]
+    assert _choose(tmp_path, both, first, second) == []
+
+
 def test_silent_and_short_tracks_do_not_count(tmp_path: Path) -> None:
     silence = np.zeros(SECONDS * SAMPLE_RATE)
     assert _choose(tmp_path, _voice(0), silence) == []
@@ -322,3 +330,9 @@ def test_people_sharing_a_track_are_numbered(
     )
     assert heard == [0, 1]
     assert [item.speaker for item in result.segments] == ["Me", "Call 1", "Me", "Call 2"]
+
+    worker.converter.combine_audio_tracks.side_effect = OSError("disk full")
+    kept = worker._label_people_within_tracks(
+        tmp_path / "a.mkv", transcript, SimpleNamespace(apply=diarize)
+    )
+    assert kept.segments == transcript.segments

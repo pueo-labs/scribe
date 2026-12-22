@@ -45,7 +45,7 @@ def resolve_scribe_command() -> list[str]:
       1. A ``scribe`` console script on PATH (e.g. ``uv tool install``) -- preferred
          for durable shortcuts because it relies on PATH at *runtime*.
       2. The currently-running entry point, if it looks like a scribe executable.
-      3. ``<python> -m scribe`` as a universal fallback.
+      3. ``<python> -P -m scribe`` as a universal fallback.
 
     Callers (especially shortcut creation) should treat a PATH hit as the
     most adaptive choice and avoid baking ephemeral project/venv paths.
@@ -59,7 +59,7 @@ def resolve_scribe_command() -> list[str]:
         if arg0.name.lower().startswith("scribe") and arg0.exists():
             return [str(arg0.resolve())]
 
-    return [sys.executable, "-m", "scribe"]
+    return [sys.executable, "-P", "-m", "scribe"]
 
 
 def _get_scribe_command() -> list[str]:

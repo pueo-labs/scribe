@@ -278,6 +278,13 @@ def _root(
     ),
 ) -> None:
     """Scribe: local-first speech transcription, notes, and humor."""
+    from scribe.models.config import ignored_env_file
+
+    if (ignored := ignored_env_file()) is not None:
+        typer.echo(
+            f"Note: {ignored} is not used. Set SCRIBE_ENV_FILE to its path if you trust it.",
+            err=True,
+        )
 
 
 def _apply_diarization_options(

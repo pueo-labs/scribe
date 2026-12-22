@@ -25,6 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlparse
 
 import httpx
 from openai import AuthenticationError, OpenAI
@@ -32,7 +33,7 @@ from openai import AuthenticationError, OpenAI
 from scribe.core.backends.hardware import detect_hardware
 from scribe.models.gpu import GPUConfig
 from scribe.utils.obs_config import read_obs_websocket_config
-from scribe.utils.ollama_models import DEFAULT_OLLAMA_MODEL
+from scribe.utils.ollama_models import DEFAULT_OLLAMA_BASE_URL, DEFAULT_OLLAMA_MODEL
 from scribe.utils.platform import ffmpeg_install_command
 
 
@@ -56,6 +57,34 @@ def _tcp_port_listening(host: str, port: int, timeout: float = 0.2) -> bool:
             return True
     except OSError:
         return False
+
+
+def _reserved_ollama_port_fix(base_url: str | None) -> str | None:
+    """Explain an Ollama port that Windows has set aside, so no program can use it."""
+    parsed = urlparse(base_url or DEFAULT_OLLAMA_BASE_URL)
+    port = parsed.port or 11434
+    if os.name != "nt" or parsed.hostname not in {"127.0.0.1", "localhost"}:
+        return None
+
+    def reserved(candidate: int) -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            try:
+                probe.bind(("127.0.0.1", candidate))
+            except OSError as error:
+                return getattr(error, "winerror", None) == 10013
+        return False
+
+    if _tcp_port_listening("127.0.0.1", port) or not reserved(port):
+        return None
+    free = next((item for item in range(12434, 65000, 1000) if not reserved(item)), None)
+    if free is None:
+        return None
+    address = f"127.0.0.1:{free}"
+    return (
+        f"Windows has reserved port {port}, so Ollama cannot start. Set the environment "
+        f"variables OLLAMA_HOST={address} and SCRIBE_OLLAMA_BASE_URL=http://{address}, "
+        "then restart Ollama."
+    )
 
 
 @dataclass
@@ -170,6 +199,9 @@ def assess_local_readiness() -> LocalReadiness:
             can_take_notes = False
             notes_detail = "Ollama has no models installed (or isn't running)"
             notes_fix = f"Install/start Ollama (https://ollama.com), then `ollama pull {DEFAULT_OLLAMA_MODEL}`."
+            if reserved_fix := _reserved_ollama_port_fix(base_url):
+                notes_detail = "Ollama cannot use its port"
+                notes_fix = reserved_fix
     except Exception:
         can_take_notes = False
         notes_detail = "Ollama not reachable (optional, for free local notes)"
@@ -1074,15 +1106,28 @@ class SystemDiagnostics:
         return result
 
     def check_env_file(self) -> DiagnosticResult:
-        """Check .env file existence."""
-        env_file = Path(".env")
+        """Show which .env file is used, and one in this folder that is not."""
+        from scribe.models.config import _find_env_file, ignored_env_file
+        from scribe.paths import config_dir
 
-        if env_file.exists():
+        env_file = _find_env_file()
+        ignored = ignored_env_file()
+        if ignored is not None:
+            result = DiagnosticResult(
+                name=".env File",
+                status="warn",
+                message="The .env in this folder is not used",
+                details=f"Path: {ignored}",
+                fix_suggestion=(
+                    f"Move it to {config_dir() / '.env'}, or set SCRIBE_ENV_FILE to its path"
+                ),
+            )
+        elif env_file:
             result = DiagnosticResult(
                 name=".env File",
                 status="pass",
                 message="Found",
-                details=f"Path: {env_file.absolute()}",
+                details=f"Path: {env_file}",
             )
         else:
             result = DiagnosticResult(
@@ -1178,6 +1223,7 @@ class SystemDiagnostics:
 
         cmd = [
             sys.executable,
+            "-P",
             "-m",
             "pip_audit",
             "--local",

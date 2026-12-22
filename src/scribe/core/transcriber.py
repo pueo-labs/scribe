@@ -144,7 +144,7 @@ from scribe.core.converter import (
 from scribe.core.local_whisper import LocalWhisperTranscriber
 from scribe.core.openai_api import OpenAITranscriber
 from scribe.core.openrouter_api import OpenRouterTranscriber
-from scribe.exceptions import ProcessError, TranscriptionError, ValidationError
+from scribe.exceptions import TranscriptionError, ValidationError
 from scribe.models.config import ScribeConfig
 from scribe.models.gpu import GPUConfig
 from scribe.models.options import ModelSize, TranscriptionMethod
@@ -992,6 +992,7 @@ class Transcriber:
         numbers = tracks_to_mix(source)
         track_of = dict(zip(audio_track_names(source, numbers), numbers, strict=True))
         labeled: list[TranscriptSegment] = []
+        details: dict[str, object] = {}
         for name in transcript.metadata["separate_audio_tracks"]:
             own = [segment for segment in transcript.segments if segment.speaker == name]
             result = replace(transcript, segments=own)
@@ -1001,10 +1002,13 @@ class Transcriber:
                     try:
                         self.converter.combine_audio_tracks(source, audio, [track_of[name]])
                         result = apply_diarizer_safely(diarizer, audio, result)
-                    except ProcessError as error:
+                    except Exception as error:
+                        # Labels are an extra; losing them must not lose the transcript.
                         logger.warning(
                             "Could not read track %s for speaker labels: %s", name, error
                         )
+            if "diarization" in result.metadata:
+                details[name] = result.metadata["diarization"]
             people = [person for person in result.speakers if person != name]
             labels = {person: f"{name} {index}" for index, person in enumerate(people, 1)}
             if len(people) < 2:
@@ -1017,7 +1021,8 @@ class Transcriber:
                 speaker = labels.get(segment.speaker or "", name)
                 labeled.append(replace(segment, speaker=speaker, words=words or None))
         labeled.sort(key=lambda segment: (segment.start, segment.end))
-        return replace(transcript, segments=labeled)
+        metadata = {**transcript.metadata, **({"diarization_by_track": details} if details else {})}
+        return replace(transcript, segments=labeled, metadata=metadata)
 
     def _write_bounded_primary(
         self, audio_path: Path, transcript: Transcript, diarizer: "SpeakerDiarizer | None"

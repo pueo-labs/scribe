@@ -234,8 +234,9 @@ def cleanup_music_intermediates(
 
 
 def _is_instrumental_error(error: BaseException) -> bool:
-    text = str(error)
-    return "No speech detected" in text or "instrumental" in text.lower()
+    # str() adds context such as file paths, and a folder may be named "Instrumental".
+    text = str(getattr(error, "message", None) or error)
+    return "no speech detected" in text.lower()
 
 
 def run_music_command(request: MusicCommandRequest, deps: MusicCommandDeps) -> None:

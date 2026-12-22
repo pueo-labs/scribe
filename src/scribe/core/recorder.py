@@ -126,6 +126,7 @@ from scribe.core.recording_media import (
     low_recording_space_warning,
     private_obs_fallback_dir,
     refresh_media_identity,
+    split_recording_parts,
 )
 from scribe.core.recording_media import (
     confirm_recording_file_progress as _confirm_recording_file_progress_impl,
@@ -333,6 +334,19 @@ class OBSRecorder:
                         self._session.advance(RecordingEvent.MEDIA_MISSING)
                     raise
                 self._session.advance(RecordingEvent.MEDIA_FOUND)
+
+                parts = split_recording_parts(
+                    media, confirmed_path, eff_dir, start_ts, media_baseline
+                )
+                if parts:
+                    listed = "\n".join(f"  {part}" for part in parts)
+                    raise ProcessError(
+                        "OBS split this recording into several files, and Scribe handles one "
+                        "file per recording. Every part was left where OBS saved it:\n"
+                        f"{listed}\nTranscribe them with `scribe batch`. To get one file next "
+                        "time, turn off Automatic File Splitting in OBS Settings -> Output -> "
+                        "Recording."
+                    )
 
                 if not self._wait_until_file_finalized(media):
                     raise ProcessError(

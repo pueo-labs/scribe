@@ -370,7 +370,7 @@ def persist_music_session(
 
 
 def write_music_lyrics(audio_path: Path, metadata: dict[str, Any], lyrics: str) -> Path:
-    """Atomically replace a lyrics output without following an existing symlink."""
+    """Write lyrics beside the track, keeping an earlier file that may hold corrections."""
     lines = [f"Track: {audio_path.stem}"]
     duration_formatted = metadata.get("duration_formatted")
     if duration_formatted:
@@ -389,6 +389,8 @@ def write_music_lyrics(audio_path: Path, metadata: dict[str, Any], lyrics: str) 
 
     lyrics_path = audio_path.parent / f"{audio_path.stem}_lyrics.txt"
     lyrics_path.parent.mkdir(parents=True, exist_ok=True)
+    if lyrics_path.exists() or lyrics_path.is_symlink():
+        lyrics_path = lyrics_path.with_stem(f"{lyrics_path.stem}_{uuid4().hex[:8]}")
     atomic_write(lyrics_path, "\n".join(lines) + "\n", encoding="utf-8")
     return lyrics_path
 

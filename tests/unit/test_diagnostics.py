@@ -655,9 +655,10 @@ class TestEnvFileCheck:
 
     def test_env_file_exists(self, tmp_path, monkeypatch):
         """Test .env file exists."""
-        monkeypatch.chdir(tmp_path)
         env_file = tmp_path / ".env"
         env_file.touch()
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SCRIBE_ENV_FILE", str(env_file))
 
         diagnostics = SystemDiagnostics()
         result = diagnostics.check_env_file()
@@ -665,9 +666,20 @@ class TestEnvFileCheck:
         assert result.status == "pass"
         assert "Found" in result.message
 
+    def test_env_file_in_the_current_folder_is_reported_as_unused(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SCRIBE_ENV_FILE", "")
+        (tmp_path / ".env").write_text("SCRIBE_LOCAL_ONLY=false\n", encoding="utf-8")
+
+        result = SystemDiagnostics().check_env_file()
+
+        assert result.status == "warn"
+        assert "SCRIBE_ENV_FILE" in result.fix_suggestion
+
     def test_env_file_missing(self, tmp_path, monkeypatch):
         """Test .env file missing."""
         monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("SCRIBE_ENV_FILE", "")
 
         diagnostics = SystemDiagnostics()
         result = diagnostics.check_env_file()

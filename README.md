@@ -64,8 +64,9 @@ covered in the [deployment guide](docs/DEPLOYMENT.md).
   `--method openrouter` (with a $5 per-file reported-cost guard and `--max-spend`
   override). Neither is selected by `auto`.
 - **Optional speaker labels and notes**: Token-free local speaker labels
-  (NVIDIA Nemotron on GPU or CPU), opt-in best-guess speaker names, glossary
-  correction, and opt-in transcript notes (local Ollama by default).
+  (NVIDIA Nemotron on GPU or CPU), opt-in best-guess speaker names, a glossary
+  that can learn from your corrections, and opt-in transcript notes (local Ollama by
+  default) that can quote the transcript behind each decision and next step.
 - **Optional resident voice and archive search**: Global dictation, read-aloud,
   and structured transcript search via `scribe query`.
 

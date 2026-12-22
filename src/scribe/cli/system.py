@@ -391,15 +391,17 @@ def show_info(
 
 
 def _resolve_provider_key(*env_names: str) -> str | None:
-    """Resolve an API key from process env (including SCRIBE_* aliases) or local .env."""
+    """Resolve an API key from process env (including SCRIBE_* aliases) or the .env in use."""
     for name in env_names:
         value = os.getenv(name)
         if value and value.strip():
             return value.strip()
     try:
-        from dotenv import dotenv_values, find_dotenv
+        from dotenv import dotenv_values
 
-        env_path = find_dotenv(usecwd=True)
+        from scribe.models.config import _find_env_file
+
+        env_path = _find_env_file()
         if env_path:
             values = dotenv_values(env_path)
             for name in env_names:

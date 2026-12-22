@@ -94,12 +94,12 @@ def run_joke_command(
                     bakeoff_result = run_joke_bakeoff(transcript, humor_config)
                     joke_text = bakeoff_result["joke"]
                     console.print()
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
+                    console.print(f"[bold cyan]Joke:[/bold cyan] {escape(joke_text)}")
                     console.print()
                     return
                 except Exception as exc:
                     console.print(
-                        f"[yellow]Bake-off failed: {exc}, falling back to single provider[/yellow]"
+                        f"[yellow]Bake-off failed: {escape(str(exc))}, falling back to single provider[/yellow]"
                     )
                     enable_bakeoff = False
 
@@ -110,7 +110,7 @@ def run_joke_command(
                 console.print()
                 if result:
                     joke_text, _comedy_style = result
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
+                    console.print(f"[bold cyan]Joke:[/bold cyan] {escape(joke_text)}")
                     console.print()
                 else:
                     console.print("[bold yellow]Warning:[/bold yellow] Failed to generate joke")
@@ -418,15 +418,26 @@ def run_vocab_learn_command(
     """Propose glossary entries from a corrected transcript and save the accepted ones."""
     from scribe.paths import vocabulary_dirs
     from scribe.utils import vocab_learn
-    from scribe.utils.vocabulary import _SAFE_GLOSSARY_NAME, CustomVocabulary
+    from scribe.utils.vocabulary import (
+        _SAFE_GLOSSARY_NAME,
+        CustomVocabulary,
+        _bundled_glossary_dir,
+    )
 
     muted = ScribeTheme.TEXT_MUTED
-    target = vocabulary_dirs()[0] / f"{glossary}.txt"
     try:
         if not _SAFE_GLOSSARY_NAME.match(glossary):
             raise ValueError("--to needs a glossary name made of letters, digits, '.', '-' or '_'")
-        if target.with_suffix(".json").exists():
+        # A new file would hide a glossary of the same name found later in the search.
+        folders = vocabulary_dirs()
+        target = next(
+            (path for folder in folders if (path := folder / f"{glossary}.txt").exists()),
+            folders[0] / f"{glossary}.txt",
+        )
+        if any((folder / f"{glossary}.json").exists() for folder in folders):
             raise ValueError(f"{glossary} is a JSON glossary; choose another name with --to")
+        if not target.exists() and any(_bundled_glossary_dir().glob(f"{glossary}.*")):
+            raise ValueError(f"{glossary} comes with Scribe; choose another name with --to")
         existing = CustomVocabulary.from_file(target) if target.exists() else CustomVocabulary()
         result = vocab_learn.learn(
             vocab_learn.load_words(original), vocab_learn.load_words(edited), min_count=min_count
@@ -497,8 +508,9 @@ def run_vocab_command(name: str | None, *, console: Any) -> None:
             f"[{ScribeTheme.TEXT_MUTED}]{len(vocab)} terms, "
             f"{len(vocab.aliases)} with aliases[/{ScribeTheme.TEXT_MUTED}]"
         )
-        for term in vocab.words:
-            variants = vocab.aliases.get(term)
+        for word in vocab.words:
+            term = escape(word)
+            variants = [escape(item) for item in vocab.aliases.get(word, [])]
             if variants:
                 console.print(
                     f"  [{ScribeTheme.TEXT_PRIMARY}]{term}[/{ScribeTheme.TEXT_PRIMARY}] "
@@ -518,7 +530,7 @@ def run_vocab_command(name: str | None, *, console: Any) -> None:
         for path in sorted(root.glob("*.txt")) + sorted(root.glob("*.json")):
             found = True
             console.print(
-                f"  [{ScribeTheme.PRIMARY}]{path.stem}[/{ScribeTheme.PRIMARY}] "
+                f"  [{ScribeTheme.PRIMARY}]{escape(path.stem)}[/{ScribeTheme.PRIMARY}] "
                 f"[{ScribeTheme.TEXT_MUTED}]({label})[/{ScribeTheme.TEXT_MUTED}]"
             )
     if not found:

@@ -236,8 +236,8 @@ class OpenRouterTranscriber(OpenAITranscriber):
             raise ValueError("response body is not a JSON object")
 
         text = body.get("text")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError("response did not contain non-empty transcript text")
+        if not isinstance(text, str):
+            raise ValueError("response did not contain transcript text")
 
         usage = body.get("usage")
         usage = usage if isinstance(usage, dict) else {}
@@ -586,7 +586,12 @@ class OpenRouterTranscriber(OpenAITranscriber):
                     if plan.hard_cut_before and segments:
                         # Both sides of a hard cut contain the same moment of audio.
                         text = _deduplicate_overlap(segments[-1].text, text)
-                if text.strip() or not segments:
+                if not result.text:
+                    console.print(
+                        f"[yellow]No speech was returned for part {index} of "
+                        f"{len(chunk_paths)}.[/yellow]"
+                    )
+                if text.strip():
                     segments.append(TranscriptSegment(start=start, end=end, text=text))
                 elapsed_seconds += max(0.0, chunk_duration - _CHUNK_OVERLAP_SECONDS)
                 if result.generation_id:
@@ -611,6 +616,9 @@ class OpenRouterTranscriber(OpenAITranscriber):
                     self._render_transcript(partial_transcript, audio_path, partial=True),
                 )
                 self.last_transcript = partial_transcript
+
+            if not segments:
+                raise TranscriptionError("OpenRouter returned no speech for this recording")
 
             transcript = self._build_transcript(
                 segments,

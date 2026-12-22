@@ -48,6 +48,20 @@ def _ffmpeg() -> str:
     return str(resolved) if resolved else "ffmpeg"
 
 
+_AUDIO_CODECS = {
+    ".wav": ["pcm_s16le"],
+    ".flac": ["flac"],
+    ".mp3": ["libmp3lame", "-b:a", "192k"],
+    ".ogg": ["libvorbis", "-b:a", "192k"],
+    ".opus": ["libopus", "-b:a", "128k"],
+    ".webm": ["libopus", "-b:a", "128k"],
+    **{
+        suffix: ["aac", "-b:a", "192k"]
+        for suffix in (".m4a", ".mp4", ".m4v", ".mov", ".mkv", ".aac")
+    },
+}
+
+
 def remove_silence(
     input_path: Path,
     output_path: Path | None = None,
@@ -56,7 +70,10 @@ def remove_silence(
     keep_silence: float = 0.5,
 ) -> Path:
     """
-    Remove silence from audio/video file using FFmpeg.
+    Write the audio of a recording with long silences cut out.
+
+    The result is audio only and shorter than the source, so its times no longer match
+    the original. Video cannot follow the cuts. Separate recording tracks are mixed.
 
     This uses a simple but effective approach: the silenceremove filter
     which reduces silent sections. While it doesn't physically cut out
@@ -91,13 +108,20 @@ def remove_silence(
 
     # Default output path
     if output_path is None:
-        output_path = input_path.parent / f"{input_path.stem}_cleaned{input_path.suffix}"
+        suffix = input_path.suffix if input_path.suffix.lower() in _AUDIO_CODECS else ".m4a"
+        output_path = input_path.parent / f"{input_path.stem}_cleaned{suffix}"
+    if output_path.resolve() == input_path.resolve():
+        raise ValueError("The cleaned file cannot replace the original")
+    codec = _AUDIO_CODECS.get(output_path.suffix.lower())
+    if codec is None:
+        raise ValueError(
+            f"Cannot write {output_path.suffix or 'a file without an extension'}; "
+            f"use one of: {', '.join(_AUDIO_CODECS)}"
+        )
 
     logger.info(f"Removing silence from: {input_path.name}")
     logger.info(f"Threshold: {threshold}, Min duration: {duration}s")
 
-    # Use silenceremove filter
-    # This reduces silent sections to near-silence, making transcription much faster
     filter_complex = (
         f"silenceremove="
         f"start_periods=1:"
@@ -109,29 +133,40 @@ def remove_silence(
         f"detection=peak"
     )
 
-    # Build FFmpeg command
+    from scribe.core.audio_tracks import tracks_to_mix
+    from scribe.utils.platform import MEDIA_INPUT_OPTIONS
+
+    tracks = tracks_to_mix(input_path)
+    if tracks:
+        pads = "".join(f"[0:a:{track}]" for track in tracks)
+        mix = f"{pads}amix=inputs={len(tracks)}:duration=longest:normalize=0"
+        filters = [
+            "-filter_complex",
+            f"{mix},alimiter=limit=0.95:level=disabled,{filter_complex}[out]",
+            "-map",
+            "[out]",
+        ]
+    else:
+        filters = ["-map", "0:a:0", "-af", filter_complex]
+
     cmd = [
         _ffmpeg(),
         "-nostdin",
         "-protocol_whitelist",
         "file,pipe",
+        *MEDIA_INPUT_OPTIONS,
         "-i",
         str(input_path),
-        "-af",
-        filter_complex,
-        "-c:v",
-        "copy",  # Copy video without re-encoding (fast)
+        *filters,
+        "-vn",
         "-c:a",
-        "aac",  # Re-encode audio to apply filter
-        "-b:a",
-        "192k",  # Good audio quality
+        *codec,
         "-y",  # Overwrite output file
         str(output_path),
     ]
 
     try:
         logger.info("Running FFmpeg silence removal...")
-        logger.info("Note: This reduces silent sections for faster transcription")
         subprocess.run(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -178,12 +213,15 @@ def analyze_silence(
 
     logger.info(f"Analyzing silence in: {input_path.name}")
 
+    from scribe.utils.platform import MEDIA_INPUT_OPTIONS
+
     # Use silencedetect filter to analyze
     cmd = [
         _ffmpeg(),
         "-nostdin",
         "-protocol_whitelist",
         "file,pipe",
+        *MEDIA_INPUT_OPTIONS,
         "-i",
         str(input_path),
         "-af",
@@ -281,19 +319,25 @@ def trim_file(
     logger.info(f"Trimming file: {input_path.name}")
     logger.info(f"Time range: {safe_start} to {safe_end}")
 
-    # Build FFmpeg command
-    # Using -t for duration or -to for end time
+    from scribe.utils.platform import MEDIA_INPUT_OPTIONS
+
+    # Seeking to zero after the input drops the first seconds of video with B-frames.
+    seek = ["-ss", safe_start]
+    from_start = not safe_start.strip("0:.")
     cmd = [
         _ffmpeg(),
         "-nostdin",
         "-protocol_whitelist",
         "file,pipe",
+        *(seek if from_start else []),
+        *MEDIA_INPUT_OPTIONS,
         "-i",
         str(input_path),
-        "-ss",
-        safe_start,  # Start time
+        *([] if from_start else seek),
         "-to",
-        safe_end,  # End time
+        safe_end,
+        # FFmpeg otherwise keeps one audio track of a recording that has several.
+        *("-map", "0:v?", "-map", "0:a?", "-map", "0:s?"),
         "-c",
         "copy",  # Copy without re-encoding (fast!)
         "-y",  # Overwrite output file

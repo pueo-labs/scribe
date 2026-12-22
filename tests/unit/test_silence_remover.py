@@ -11,7 +11,8 @@ def test_remove_silence_uses_default_output_name(tmp_path: Path) -> None:
     input_path = tmp_path / "meeting.mp4"
     input_path.write_text("video")
 
-    with patch("scribe.utils.silence_remover.subprocess.run") as mock_run:
+    done = subprocess.CompletedProcess([], 0, stdout="{}", stderr="")
+    with patch("scribe.utils.silence_remover.subprocess.run", return_value=done) as mock_run:
         result = remove_silence(input_path)
 
     assert result == tmp_path / "meeting_cleaned.mp4"

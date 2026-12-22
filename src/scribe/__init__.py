@@ -13,7 +13,15 @@ __author__ = "Nick Seal"
 __license__ = "Apache-2.0"
 
 import contextlib as _contextlib
+import os as _os
+import sys as _sys
 import warnings as _warnings
+
+# Windows looks for programs in the current folder before PATH. Without this, an
+# ffmpeg.exe downloaded beside a recording would run in place of the real one. It
+# covers shutil.which and programs started by name, here and in child processes.
+if _sys.platform == "win32":
+    _os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
 
 # pydub (a transitive dependency) emits SyntaxWarning on first import under Python
 # 3.12+ because its regex literals use invalid escape sequences, and it imports the

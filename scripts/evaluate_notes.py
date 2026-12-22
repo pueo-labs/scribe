@@ -45,7 +45,9 @@ def _claim(bullet: str) -> str:
 
 
 def _has(text: str, word: str) -> bool:
-    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE) is not None
+    """Match a whole word, with the common endings: book, books, booked, booking, 9th."""
+    ending = "(?:s|es|d|ed|ing|age|st|nd|rd|th)?"
+    return re.search(rf"(?<!\w){re.escape(word)}{ending}(?!\w)", text, re.IGNORECASE) is not None
 
 
 def _matches(text: str, groups: list[list[str]]) -> bool:
@@ -77,8 +79,15 @@ def score(meeting: dict[str, Any], markdown: str) -> dict[str, Any]:
                 elif any(named) and not any(owner in names for names in named):
                     wrong_owner.append(label)
     invented = [
-        text for text in claims if any(_matches(text, trap["words"]) for trap in meeting["traps"])
+        text
+        for text in claims
+        if any(
+            _matches(text, trap["words"])
+            and not any(_has(text, word) for word in trap.get("unless", []))
+            for trap in meeting["traps"]
+        )
     ]
+    # A meeting without outcomes should have none, whatever the bullet says.
     rest = [text for i, text in enumerate(claims) if i not in used and text not in invented]
     if not meeting["decisions"] and not meeting["tasks"]:
         invented, rest = [*invented, *rest], []

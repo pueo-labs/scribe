@@ -244,13 +244,16 @@ module handles both with appropriate detail levels.
 
 import logging
 import os
+import re
 import sys
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from rich.console import Console
+from rich.console import Console, ConsoleOptions, RenderableType
 from rich.logging import RichHandler
+from rich.segment import Segment
 
 from scribe.utils.terminal_ui import get_terminal_ui_config
 
@@ -285,7 +288,27 @@ class TerminalSafeRichHandler(RichHandler):
 
 # Global console instance
 _ui_config = get_terminal_ui_config()
-console = Console(no_color=not _ui_config.use_color)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class TerminalSafeConsole(Console):
+    """Drop control characters that arrive inside text.
+
+    Transcripts, file names, and model answers are untrusted. An escape sequence in one
+    could clear the screen or write to the clipboard. Rich's own codes are not text.
+    """
+
+    def render(
+        self, renderable: RenderableType, options: ConsoleOptions | None = None
+    ) -> Iterator[Segment]:
+        for segment in super().render(renderable, options):
+            if segment.control is None and _CONTROL.search(segment.text):
+                yield Segment(_CONTROL.sub("", segment.text), segment.style)
+            else:
+                yield segment
+
+
+console: Console = TerminalSafeConsole(no_color=not _ui_config.use_color)
 
 
 def setup_logging(
@@ -362,7 +385,7 @@ def setup_logging(
         console=console,
         show_time=True,
         show_path=False,
-        markup=True,
+        markup=False,
         rich_tracebacks=True,
         tracebacks_show_locals=False,
     )
