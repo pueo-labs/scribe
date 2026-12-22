@@ -806,6 +806,7 @@ def test_a_silent_chunk_is_not_a_failure(tmp_path: Path) -> None:
     assert [item.text for item in transcriber.last_transcript.segments] == [long, "Back again now."]
 
 
+@pytest.mark.requires_ffmpeg
 def test_a_person_on_one_channel_is_kept(tmp_path: Path) -> None:
     rate, second = 16000, 16000
     tone = (8000 * np.sin(np.arange(20 * second) / 5)).astype(np.int16)
