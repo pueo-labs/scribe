@@ -20,6 +20,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from scribe.core.audio_tracks import track_name_options
 from scribe.core.recording_policy import (
     assess_recording_file_stability,
     media_discovery_poll_interval,
@@ -499,7 +500,8 @@ def remux_mkv_to_mp4(
     try:
         # Without -map, FFmpeg keeps one audio stream and exits 0. OBS writes one
         # stream per enabled track, and the MKV is removed after this succeeds.
-        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-map", "0", "-c", "copy", mp4_path]
+        cmd = [str(ffmpeg_path), "-y", "-i", mkv_path, "-map", "0", "-c", "copy"]
+        cmd += [*track_name_options(Path(mkv_path)), mp4_path]
         result = run_fn(
             cmd,
             stdout=subprocess.DEVNULL,

@@ -134,11 +134,30 @@ both at once. Scribe will not stop or adopt a capture it did not start.
 ## Separate audio tracks
 
 OBS can record the microphone and desktop audio on separate tracks. Scribe keeps
-every track in the saved file. Before transcription it mixes tracks that have no
-language label, so each voice is heard. The mixed copy is temporary.
+every track in the saved file.
 
-A mix cannot separate people who speak at the same time, and the recognizer may
-then keep only one of them. When tracks have language labels, such as a dubbed
+With the default `max` quality on faster-whisper, Scribe transcribes tracks apart
+when they hold different voices. People who talk at the same time are both kept, and
+each line names its track. To choose the names, open **Settings > Output** in OBS,
+select the advanced output mode, and name the tracks on the **Audio** tab, for
+example `Me` and `Call`. Unnamed tracks appear as `Track 1` and
+`Track 2`. With speaker labels on, several people on one track are
+numbered, such as `Call 1` and `Call 2`.
+
+**Use headphones.** If the call plays through speakers, the microphone hears it too,
+and transcribing both tracks would write those words twice. Scribe looks for this and
+then mixes the tracks instead. It also mixes when:
+
+- the recording is shorter than 90 seconds, which is too short to check for leakage;
+- one track already contains another, unless every other track is also separate, in
+  which case the combined track is skipped;
+- the quality is not `max`, or a cloud method or another local engine is used;
+- `SCRIBE_SEPARATE_AUDIO_TRACKS=false` is set.
+
+A mix hears every voice, but when people talk at the same time the recognizer may
+keep only one of them. Very faint leakage can go unnoticed and repeat a few words.
+
+Only tracks without a language label are combined or separated. When tracks have language labels, such as a dubbed
 film, Scribe transcribes only the first and says so. To transcribe another one,
 extract it first (`0:a:1` is the second track):
 

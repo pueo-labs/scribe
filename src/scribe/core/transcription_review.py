@@ -1,6 +1,7 @@
 """File review orchestration; preserve primary output on secondary failures."""
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ from scribe.core.review_engine import PassSettings, PhaseCallback, bounded_pass
 from scribe.models.config import ScribeConfig
 from scribe.models.gpu import GPUConfig
 from scribe.models.transcript import Transcript
-from scribe.models.transcription_review import AcousticPass, ReviewReceipt
+from scribe.models.transcription_review import AcousticPass, ReviewReceipt, ReviewSpan
 from scribe.utils.logging import get_logger
 from scribe.utils.model_selection import resolve_verification, resolve_verifier_model
 from scribe.utils.review_audio import source_hash
@@ -77,7 +78,22 @@ def pass_settings(
         strict_compute_type=config.local_compute_type is not None,
         max_seconds=config.max_audio_duration_hours * 3600,
         even_loudness=config.audio_frontend != "raw",
+        separate_tracks=config.separate_audio_tracks,
     )
+
+
+def _track_pairs(
+    primary: AcousticPass | None, secondary: AcousticPass
+) -> list[tuple[str, AcousticPass, AcousticPass]]:
+    """Match tracks so people talking at once are not compared word by word across tracks."""
+    if primary is None or not primary.tracks or len(primary.tracks) != len(secondary.tracks):
+        return []
+    names = primary.transcript.metadata["separate_audio_tracks"]
+    return list(zip(names, primary.tracks, secondary.tracks, strict=True))
+
+
+def _named(name: str, spans: list[ReviewSpan]) -> list[ReviewSpan]:
+    return [replace(span, reasons=(*span.reasons, f"track: {name}")) for span in spans]
 
 
 def complete_review(
@@ -125,7 +141,11 @@ def complete_review(
             raise ValueError("Source changed between acoustic passes; comparison refused")
         receipt.secondary_options = dict(secondary.transcript.metadata)
         receipt.secondary_language_windows = secondary.windows
-        receipt.spans = compare_passes(primary, secondary)
+        pairs = _track_pairs(acoustic, secondary)
+        for name, first, second in pairs:
+            receipt.spans.extend(_named(name, compare_passes(first.transcript, second)))
+        if not pairs:
+            receipt.spans = compare_passes(primary, secondary)
         if acoustic is None:
             receipt.error = (
                 "Recording-wide primary language diagnostics are unavailable for the selected "
@@ -134,7 +154,11 @@ def complete_review(
             )
         else:
             receipt.language_windows = acoustic.windows
-            receipt.spans.extend(primary_flags(acoustic))
+            for name, first, _ in pairs:
+                receipt.spans.extend(_named(name, primary_flags(first)))
+            if not pairs:
+                receipt.spans.extend(primary_flags(acoustic))
+            receipt.spans.sort(key=lambda span: (span.start, span.end, span.reasons))
             if acoustic.transcript.metadata.get("language_scan_error"):
                 receipt.error = "Primary recording-wide language scan failed; primary retained."
         if secondary.transcript.metadata.get("language_scan_error"):

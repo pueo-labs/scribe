@@ -57,6 +57,8 @@ class AcousticPass:
     source_sha256: str
     source_path: str
     normalized_seconds: float
+    # One pass per track when a recording's tracks were transcribed apart.
+    tracks: tuple["AcousticPass", ...] = ()
 
 
 @dataclass

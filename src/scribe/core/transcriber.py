@@ -131,7 +131,7 @@ if TYPE_CHECKING:
     from scribe.core.diarizer import SpeakerDiarizer
     from scribe.utils.vocabulary import CustomVocabulary
 
-from scribe.core.audio_tracks import tracks_to_mix
+from scribe.core.audio_tracks import audio_track_names, tracks_to_mix
 from scribe.core.converter import (
     FRONTEND_FFMPEG_CONDITIONED,
     FRONTEND_FFMPEG_RAW,
@@ -144,12 +144,12 @@ from scribe.core.converter import (
 from scribe.core.local_whisper import LocalWhisperTranscriber
 from scribe.core.openai_api import OpenAITranscriber
 from scribe.core.openrouter_api import OpenRouterTranscriber
-from scribe.exceptions import TranscriptionError, ValidationError
+from scribe.exceptions import ProcessError, TranscriptionError, ValidationError
 from scribe.models.config import ScribeConfig
 from scribe.models.gpu import GPUConfig
 from scribe.models.options import ModelSize, TranscriptionMethod
 from scribe.models.session import TranscriptionSession
-from scribe.models.transcript import Transcript
+from scribe.models.transcript import Transcript, TranscriptSegment
 from scribe.models.transcription_review import AcousticPass
 from scribe.utils.files import cleanup_files, default_transcript_path
 from scribe.utils.logging import get_logger
@@ -980,6 +980,45 @@ class Transcriber:
             )
         return transcript_path
 
+    def _label_people_within_tracks(
+        self, source: Path, transcript: Transcript, diarizer: "SpeakerDiarizer"
+    ) -> Transcript:
+        """Number the people on a shared track; a track with one person keeps its name."""
+        from dataclasses import replace
+        from tempfile import TemporaryDirectory
+
+        from scribe.core.local_whisper import apply_diarizer_safely
+
+        numbers = tracks_to_mix(source)
+        track_of = dict(zip(audio_track_names(source, numbers), numbers, strict=True))
+        labeled: list[TranscriptSegment] = []
+        for name in transcript.metadata["separate_audio_tracks"]:
+            own = [segment for segment in transcript.segments if segment.speaker == name]
+            result = replace(transcript, segments=own)
+            if own and name in track_of:
+                with TemporaryDirectory(prefix="scribe-track-") as folder:
+                    audio = Path(folder) / "track.wav"
+                    try:
+                        self.converter.combine_audio_tracks(source, audio, [track_of[name]])
+                        result = apply_diarizer_safely(diarizer, audio, result)
+                    except ProcessError as error:
+                        logger.warning(
+                            "Could not read track %s for speaker labels: %s", name, error
+                        )
+            people = [person for person in result.speakers if person != name]
+            labels = {person: f"{name} {index}" for index, person in enumerate(people, 1)}
+            if len(people) < 2:
+                labels = dict.fromkeys(people, name)
+            for segment in result.segments:
+                words = tuple(
+                    replace(word, speaker=labels.get(word.speaker or "", name))
+                    for word in segment.words or ()
+                )
+                speaker = labels.get(segment.speaker or "", name)
+                labeled.append(replace(segment, speaker=speaker, words=words or None))
+        labeled.sort(key=lambda segment: (segment.start, segment.end))
+        return replace(transcript, segments=labeled)
+
     def _write_bounded_primary(
         self, audio_path: Path, transcript: Transcript, diarizer: "SpeakerDiarizer | None"
     ) -> Path:
@@ -993,7 +1032,10 @@ class Transcriber:
         # Decoders read one track of the source, so listen to the mix when there is one.
         audible = audio_path if tracks_to_mix(source) else source
         if diarizer is not None:
-            transcript = apply_diarizer_safely(diarizer, audible, transcript)
+            if "separate_audio_tracks" in transcript.metadata:
+                transcript = self._label_people_within_tracks(source, transcript, diarizer)
+            else:
+                transcript = apply_diarizer_safely(diarizer, audible, transcript)
         output_path = default_transcript_path(audio_path)
         silence_periods = detect_silence_if_needed(
             audible, transcript.duration, self.config.enable_silence_detection

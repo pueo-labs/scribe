@@ -82,6 +82,11 @@ assigned once by its midpoint.
 within a region, as releases before 2.16.0 did. Scribe also uses the original levels
 when FFmpeg is missing. The transcript metadata records which was used.
 
+When [separate audio tracks](RECORDING.md#separate-audio-tracks) are transcribed
+apart, both passes decode each track and the comparison runs track by track. Flagged
+passages name the track. `separate_audio_tracks` in the transcript metadata lists the
+names; it is absent when the tracks were mixed.
+
 `--language`, configured manual language and operator vocabulary remain primary
 controls. The secondary independently detects language and receives no glossary
 prompt. Exact speech-activity spans are also compared with both decodes in five-second

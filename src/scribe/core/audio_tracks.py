@@ -8,6 +8,7 @@ that still looks complete.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -21,10 +22,13 @@ from scribe.utils.platform import get_ffmpeg_path, get_ffprobe_path
 logger = get_logger(__name__)
 
 _UNDECLARED_LANGUAGES = {"", "und"}
+_GENERIC_NAME = re.compile(
+    r"(track|audio|simple|adv).*\d|.*handler|core media audio", re.IGNORECASE
+)
 
 
-def audio_track_languages(path: Path) -> list[str]:
-    """Return one declared language (or an empty string) for each audio track."""
+def _audio_track_tags(path: Path) -> list[dict[str, Any]]:
+    """Return the container tags of each audio track."""
     ffprobe = get_ffprobe_path()
     if ffprobe is None:
         return []
@@ -37,7 +41,7 @@ def audio_track_languages(path: Path) -> list[str]:
                 "-select_streams",
                 "a",
                 "-show_entries",
-                "stream=index:stream_tags=language",
+                "stream=index:stream_tags=language,title,handler_name",
                 "-of",
                 "json",
                 "--",
@@ -55,8 +59,45 @@ def audio_track_languages(path: Path) -> list[str]:
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         logger.warning("Could not count audio tracks in %s: %s", path.name, error)
         return []
-    languages = [str((stream.get("tags") or {}).get("language", "")).lower() for stream in streams]
+    return [stream.get("tags") or {} for stream in streams]
+
+
+def audio_track_languages(path: Path) -> list[str]:
+    """Return one declared language (or an empty string) for each audio track."""
+    languages = [str(tags.get("language", "")).lower() for tags in _audio_track_tags(path)]
     return ["" if value in _UNDECLARED_LANGUAGES else value for value in languages]
+
+
+def track_name_options(path: Path) -> list[str]:
+    """FFmpeg options that carry OBS track names into MP4, which has no title field."""
+    import av
+
+    try:
+        with av.open(str(path), metadata_errors="ignore") as container:
+            titles = [stream.metadata.get("title", "") for stream in container.streams.audio]
+    except (OSError, ValueError, av.FFmpegError) as error:
+        logger.warning("Could not read track names in %s: %s", path.name, error)
+        return []
+    return [
+        option
+        for index, title in enumerate(titles)
+        if title.strip()
+        for option in (f"-metadata:s:a:{index}", f"handler_name={title.strip()}")
+    ]
+
+
+def audio_track_names(path: Path, tracks: list[int]) -> list[str]:
+    """Names for speaker labels: the track name set in OBS, or "Track 1" and so on."""
+    tags = _audio_track_tags(path)
+    names: list[str] = []
+    for track in tracks:
+        own = tags[track] if track < len(tags) else {}
+        title = str(own.get("title") or own.get("handler_name") or "")
+        name = " ".join(re.sub(r"[^\w\s'().&-]", " ", title).split())[:40].strip()
+        if not name or _GENERIC_NAME.fullmatch(name) or name in names:
+            name = f"Track {track + 1}"
+        names.append(name)
+    return names
 
 
 def _decodes(source: Path, track: int) -> bool:

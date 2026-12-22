@@ -167,6 +167,14 @@ class ScribeConfig(BaseSettings):
         ),
     )
 
+    separate_audio_tracks: bool = Field(
+        default=True,
+        description=(
+            "In max, transcribe recording tracks apart and label each one when they hold "
+            "different voices. Off always mixes them. Env: SCRIBE_SEPARATE_AUDIO_TRACKS."
+        ),
+    )
+
     default_language: str | None = Field(
         default=None, description="Explicit forced file language; unset/auto detects speech"
     )
