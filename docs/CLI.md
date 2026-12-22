@@ -170,6 +170,12 @@ understood correctly, or that nothing was missed. The checked references are sav
 next to the notes in a `.evidence.json` file. DOCX paragraphs and text lines have no
 audio times, so their references name the line.
 
+A larger local model finds more. On eight short synthetic meetings, the default
+`qwen3.5:2b` missed 28 of 63 expected decisions and tasks, and `qwen3.5:27b` missed 4
+of 42. If your graphics card can hold it, use `--model qwen3.5:27b`. Real meetings
+have not been measured. `scripts/evaluate_notes.py` repeats the test with any model
+([#162](https://github.com/pueo-labs/scribe/issues/162)).
+
 Configure meme quality with `SCRIBE_MEME_QA_THRESHOLD` and
 `SCRIBE_MEME_QA_ATTEMPTS`. Memes use a separate configurable image provider and
 can incur a separate image-generation charge.
