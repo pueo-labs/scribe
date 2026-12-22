@@ -4,11 +4,20 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.16.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.17.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.17.0] - 2026-12-21
+
+This release transcribes separate recording tracks apart, learns glossary entries
+from transcripts you corrected, and can check decisions in notes against the
+transcript. It also fixes empty local notes, a Windows updater that could remove
+Scribe, and several ways a recording or transcript could be lost. It does not claim
+completion of the clean-machine, real OBS, or desktop hardware records; operational
+proof moves from `2.16.1` to `2.17.1`.
 
 ### Added
 
