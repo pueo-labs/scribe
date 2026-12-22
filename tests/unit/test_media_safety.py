@@ -144,6 +144,14 @@ def test_a_configured_proxy_stays_reachable(monkeypatch, proxy: str):
     assert refused == ["127.0.0.2"]
 
 
+@pytest.mark.parametrize("bypass", ["127.0.0.2", "localhost,127.0.0.2,[::1]"])
+def test_no_proxy_does_not_open_local_addresses(monkeypatch, bypass: str):
+    monkeypatch.delenv("SCRIBE_ALLOW_LOCAL_URLS", raising=False)
+    monkeypatch.setattr("scribe.utils.network.getproxies", lambda: {"no": bypass})
+    with only_public_addresses(), pytest.raises(OSError, match="Refused a local"):
+        socket.getaddrinfo("127.0.0.2", 80)
+
+
 def test_notes_do_not_load_images_or_html():
     notes = format_notes(
         "See ![x](https://example.invalid/?d=secret).",

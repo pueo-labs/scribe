@@ -214,6 +214,7 @@ def _read_key() -> str | None:
         readable, _writable, _errors = select.select([sys.stdin], [], [], 0)
         if not readable:
             return None
-        # More than one waiting character is a paste or an escape sequence, not a key.
+        # Different waiting characters are a paste or an escape sequence, not a key. One
+        # character several times is a key that was pressed again or held.
         value = os.read(sys.stdin.fileno(), 4096).decode("utf-8", "replace")
-        return value.lower() if len(value) == 1 else None
+        return value[0].lower() if len(set(value)) == 1 else None

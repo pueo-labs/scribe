@@ -6,7 +6,7 @@ import ipaddress
 import os
 import socket
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 from urllib.parse import urljoin, urlparse
 from urllib.request import getproxies
@@ -122,11 +122,13 @@ def only_public_addresses() -> Iterator[list[str]]:
     if local_urls_allowed():
         yield refused
         return
-    # A proxy is often given as host:port, without a scheme.
-    proxies = {
-        urlparse(value if "://" in value else f"http://{value}").hostname
-        for value in getproxies().values()
-    }
+    proxies = set()
+    for scheme, value in getproxies().items():
+        if scheme == "no":  # NO_PROXY lists hosts to reach directly, not proxies.
+            continue
+        # A proxy is often given as host:port, without a scheme.
+        with suppress(ValueError):
+            proxies.add(urlparse(value if "://" in value else f"http://{value}").hostname)
     resolve = socket.getaddrinfo
 
     def checked(host: Any, *args: Any, **options: Any) -> Any:

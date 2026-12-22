@@ -81,6 +81,7 @@ def test_a_match_in_the_working_folder_is_replaced_by_the_one_on_path(tmp_path, 
     planted = os.path.join(".", "ffmpeg.EXE")
     monkeypatch.setattr("scribe.paths.shutil.which", lambda _name: planted)
     assert find_program("ffmpeg") == str(real)
+    assert find_program("ffmpeg.EXE") == str(real)
     monkeypatch.setenv("PATH", ".")
     assert find_program("ffmpeg") is None
 

@@ -1453,8 +1453,10 @@ class VoiceTrayService:
 
     def _return_to_idle(self) -> None:
         """Go idle only if still running, so a worker finishing after stop() does
-        not clobber the terminal 'stopped' state."""
-        self._set_state_if_running("idle")
+        not clobber the terminal 'stopped' state. Hotkeys that failed during the
+        action are still broken, so that error shows now."""
+        broken = self._watchdog_error_message
+        self._set_state_if_running("error" if broken else "idle", broken)
 
     def _on_press(self, key: object) -> None:  # pragma: no cover
         key_name = key_name_from_object(key)

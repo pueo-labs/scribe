@@ -107,6 +107,17 @@ def test_a_background_failure_still_shows_when_idle(voice: _Voice) -> None:
     assert voice.service.state == "error"
 
 
+def test_hotkeys_that_failed_during_a_dictation_show_as_broken_after_it(voice: _Voice) -> None:
+    voice.service._watchdog_error_message = "hotkey reconnect failed"
+    voice.service._report_background_error("hotkey reconnect failed")
+    voice.tap()
+    assert voice.heard == [32000]
+    assert (voice.service.state, voice.service.error_message) == (
+        "error",
+        "hotkey reconnect failed",
+    )
+
+
 def test_changing_a_hotkey_keeps_the_next_tap_as_stop(voice: _Voice) -> None:
     assert voice.service.set_hotkey("read", "f7")
     voice.tap()
@@ -229,8 +240,9 @@ def test_pasted_text_is_not_read_as_keys(monkeypatch: pytest.MonkeyPatch) -> Non
             monkeypatch.setattr("sys.stdin", terminal)
             os.write(primary, b"Did we agree")
             assert overlay._read_key() is None
-            os.write(primary, b"d")
-            assert overlay._read_key() == "d"
+            for typed, key in ((b"d", "d"), (b"qq", "q")):
+                os.write(primary, typed)
+                assert overlay._read_key() == key
     finally:
         os.close(primary)
 

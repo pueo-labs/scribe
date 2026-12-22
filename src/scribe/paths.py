@@ -61,6 +61,8 @@ def find_program(name: str) -> str | None:
     if found is None or os.path.dirname(found) != ".":
         return found
     suffixes = [suffix for suffix in os.environ.get("PATHEXT", "").split(os.pathsep) if suffix]
+    if name.upper().endswith(tuple(suffix.upper() for suffix in suffixes)):
+        suffixes.insert(0, "")
     for folder in os.environ.get("PATH", "").split(os.pathsep):
         for suffix in suffixes if os.path.isabs(folder) else []:
             candidate = os.path.join(folder, name + suffix)
