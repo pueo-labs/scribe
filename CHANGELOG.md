@@ -10,6 +10,18 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Added
+
+- Transcribe separate recording tracks apart in the default `max` quality, and
+  label each line with its track name. When two people talked at the same time
+  throughout, mixing the tracks lost 36 to 54% of the words in English, Spanish, and
+  Japanese tests; transcribing them apart lost 3 to 5%. Scribe checks that no
+  track leaks into another and otherwise keeps mixing them.
+  `SCRIBE_SEPARATE_AUDIO_TRACKS=false` always mixes (#158).
+- Keep OBS track names when a recording is converted to MP4.
+- `scribe vocab learn` proposes glossary entries from a transcript you corrected by
+  hand, and saves only what you accept (#160).
+
 ## [2.16.0] - 2026-12-21
 
 This release makes sure that every recorded audio track reaches the transcript,

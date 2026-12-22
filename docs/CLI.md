@@ -198,7 +198,22 @@ scribe query "budget" --json                    # for scripts
 
 scribe vocab
 scribe vocab finance
+
+# Learn names and terms from a transcript you corrected by hand
+scribe vocab learn meeting-fixed.txt --against meeting_transcription.json
+scribe vocab learn meeting-fixed.txt --against meeting_transcription.json --to work
 ```
+
+`vocab learn` compares your corrected transcript with Scribe's original and tells you
+how much you changed. It proposes names and terms that you fixed at least twice and
+that sound like what was heard, and asks about each one. It does not propose
+rewording, punctuation, or deletions. An entry with a caution may be an ordinary word
+or was also used correctly, so accepting it could change correct text later.
+
+Accepted entries are added to the `learned` glossary, or the one you name with
+`--to`. Existing entries are never changed, and nothing leaves your computer. Without
+a terminal nothing is saved unless you add `--yes`, which accepts only entries
+without a caution. Matching works on languages that put spaces between words.
 
 Search finds moments where every word is spoken within about 30 seconds. Words
 as typed come first, then whole words, then newer recordings. If no moment holds

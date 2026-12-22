@@ -1587,16 +1587,38 @@ def vocab_command(
     name: str | None = typer.Argument(
         None, help="Glossary to show (name or .txt/.json path); omit to list all"
     ),
+    edited: Path | None = typer.Argument(None, help="With `learn`: the transcript you corrected"),
+    against: Path | None = typer.Option(
+        None, "--against", help="With `learn`: Scribe's original transcript (JSON or text)"
+    ),
+    to: str = typer.Option("learned", "--to", help="With `learn`: your glossary to add terms to"),
+    min_count: int = typer.Option(
+        2, "--min-count", min=1, help="With `learn`: fixes needed before a term is proposed"
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="With `learn`: accept every entry that has no caution"
+    ),
 ) -> None:
     """
-    List available domain glossaries, or show one glossary's terms.
+    List glossaries, show one glossary's terms, or learn terms from a corrected transcript.
 
     Glossaries bias transcription toward your domain terms and rewrite known
     misrecognitions to the canonical form. Use one with `--vocab <name>` on
     transcribe/url/batch. User vocabulary follows XDG data paths on Linux.
-    """
-    from scribe.cli.extras_cmd import run_vocab_command
 
+    `scribe vocab learn EDITED --against ORIGINAL` proposes the names and terms you
+    fixed by hand. Nothing is saved until you accept it, and nothing leaves this machine.
+    """
+    from scribe.cli.extras_cmd import run_vocab_command, run_vocab_learn_command
+
+    if edited is not None or against is not None:
+        if name != "learn" or edited is None or against is None:
+            console.print("[red]Use: scribe vocab learn EDITED --against ORIGINAL[/red]")
+            raise typer.Exit(2)
+        run_vocab_learn_command(
+            edited, against, to, min_count=min_count, assume_yes=yes, console=console
+        )
+        return
     run_vocab_command(name, console=console)
 
 

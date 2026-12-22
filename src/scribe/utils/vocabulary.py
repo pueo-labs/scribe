@@ -384,9 +384,11 @@ class CustomVocabulary:
                         canonical = canonical.strip()
                         variants = [v.strip() for v in rhs.split(",") if v.strip()]
                         if canonical:
-                            words.append(canonical)
+                            if canonical not in aliases:
+                                words.append(canonical)
                             if variants:
-                                aliases[canonical] = variants
+                                # A term may continue on later lines, as learned entries do.
+                                aliases.setdefault(canonical, []).extend(variants)
                     else:
                         words.append(line)
             logger.debug(f"Loaded {len(words)} terms from text file (comments filtered)")
