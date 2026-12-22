@@ -1,6 +1,7 @@
 """Acoustic review policy, source binding, bounded decode, and honest failure outcomes."""
 
 import json
+import shutil
 import wave
 from dataclasses import replace
 from itertools import pairwise
@@ -690,3 +691,83 @@ def test_report_shows_actual_language_timeline_with_bounded_table():
     report = render_review(receipt)
     assert "en / 0.990" in report and "es / 0.950" in report
     assert "00:00:07.5" in report and "speech spans" in report
+
+
+def _loud_then_quiet(path):
+    tone = np.sin(2 * np.pi * 300 * np.arange(16000 * 5) / 16000)
+    samples = np.concatenate([0.5 * tone, 0.002 * tone, np.zeros(8001)])
+    with wave.open(str(path), "wb") as stream:
+        stream.setnchannels(1)
+        stream.setsampwidth(2)
+        stream.setframerate(16000)
+        stream.writeframes((samples * 32767).astype("<i2").tobytes())
+    return path, len(samples)
+
+
+@pytest.mark.requires_ffmpeg
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg is required")
+def test_even_loudness_lifts_quiet_speech_and_keeps_the_timeline(tmp_path):
+    source, length = _loud_then_quiet(tmp_path / "levels.wav")
+
+    def level(audio, start, end):
+        return float(np.abs(audio.read(start, end)).max())
+
+    with prepare_review_audio(source, 60) as original:
+        assert not original.even_loudness
+        assert level(original, 7, 9) < level(original, 1, 3) / 100
+    with prepare_review_audio(source, 60, even_loudness=True) as even:
+        assert even.even_loudness
+        assert even.samples == length
+        assert even.path.stat().st_size == length * 4
+        assert level(even, 7, 9) > level(even, 1, 3) / 20
+        assert even.source_sha256 == source_hash(source)
+        assert level(even, 10.1, 10.4) < 0.01
+
+
+def test_missing_or_failing_ffmpeg_keeps_the_original_levels(tmp_path, monkeypatch):
+    import scribe.utils.review_audio as review_audio
+
+    source, length = _loud_then_quiet(tmp_path / "levels.wav")
+    for ffmpeg in (None, tmp_path / "not-a-program"):
+        monkeypatch.setattr(review_audio, "get_ffmpeg_path", lambda path=ffmpeg: path)
+        with prepare_review_audio(source, 60, even_loudness=True) as audio:
+            assert (audio.even_loudness, audio.samples) == (False, length)
+
+
+@pytest.mark.parametrize(("frontend", "even"), [("conditioned", True), ("raw", False)])
+def test_both_passes_follow_the_audio_front_end_setting(tmp_path, frontend, even):
+    config = ScribeConfig(
+        _env_file=None,
+        output_folder=tmp_path,
+        log_folder=tmp_path,
+        audio_frontend=frontend,
+    )
+    for primary in (True, False):
+        settings = pass_settings(config, GPUConfig(has_gpu=False), "large-v3", primary=primary)
+        assert settings.even_loudness is even
+
+
+@pytest.mark.parametrize(("even", "feeds_back"), [(True, False), (False, True)])
+def test_earlier_text_is_fed_back_only_at_original_levels(
+    tmp_path, monkeypatch, cached_checkpoint, even, feeds_back
+):
+    import scribe.utils.review_audio as review_audio
+
+    def copy(spool, output, samples):
+        output.write_bytes(spool.read_bytes())
+        return True
+
+    monkeypatch.setattr(review_audio, "_even_loudness", copy)
+    engine = FakeEngine()
+    stable = [LanguageWindow(0, 20, (("en", 0.99),), 20, "speech")]
+    with (
+        patch("faster_whisper.WhisperModel", return_value=engine),
+        patch("scribe.core.review_engine.scan_language", return_value=stable),
+    ):
+        result = bounded_pass(
+            audio_file(tmp_path / "talk.wav", 20),
+            PassSettings("large-v3", even_loudness=even),
+        )
+    assert engine.calls[0][1]["condition_on_previous_text"] is feeds_back
+    expected = "pyav:decode-mono-16k:filter=" + ("dynaudnorm" if even else "none")
+    assert result.transcript.metadata["audio_frontend"] == expected

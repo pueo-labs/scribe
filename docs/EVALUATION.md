@@ -87,13 +87,13 @@ still contribute to a corpus that contains reference units.
 ## Audio front-end provenance and A/B protocol
 
 Every Scribe transcript records its `audio_frontend` provenance string in
-structured metadata (for example `pyav:decode-mono-16k:filter=none` for `max`,
+structured metadata (for example `pyav:decode-mono-16k:filter=dynaudnorm` for `max`,
 `ffmpeg:pcm_s16le-mono-16k:filter=loudnorm+acompressor+alimiter` for conditioned
-non-`max` local profiles, or `ffmpeg:pcm_s16le-mono-16k:filter=none` when
-`SCRIBE_AUDIO_FRONTEND=raw` is selected). Container extensions (`.wav`, `.m4a`,
+non-`max` local profiles). With `SCRIBE_AUDIO_FRONTEND=raw` the filter is `none`
+in every local profile. Container extensions (`.wav`, `.m4a`,
 `.mp3`, etc.) follow the same front-end path within each profile.
 
-Before changing the default conditioning chain for non-`max` profiles, hold the
+Before changing a default conditioning chain, hold the
 model, decoding options, and corpus clips fixed, run one manifest with
 `SCRIBE_AUDIO_FRONTEND=conditioned` and one with `SCRIBE_AUDIO_FRONTEND=raw`,
 record `metadata.audio_frontend` on every row, and compare both runs with

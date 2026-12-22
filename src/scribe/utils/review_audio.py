@@ -1,6 +1,7 @@
 """Stream source audio into an owned disk spool, keeping section reads bounded."""
 
 import math
+import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,8 +14,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from scribe.exceptions import TranscriptionError
+from scribe.utils.logging import get_logger
+from scribe.utils.platform import get_ffmpeg_path
+
+logger = get_logger(__name__)
 
 SAMPLE_RATE = 16_000
+LOUDNESS_FILTER = "dynaudnorm=f=250:g=15:m=30"
 MAX_SECTION_SECONDS = 302.0
 
 
@@ -24,6 +30,7 @@ class PreparedAudio:
     samples: int
     source_path: Path
     source_sha256: str
+    even_loudness: bool = False
 
     @property
     def duration(self) -> float:
@@ -52,8 +59,41 @@ def source_hash(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _even_loudness(spool: Path, output: Path, samples: int) -> bool:
+    """Even out loudness without moving anything on the timeline; False if unavailable.
+
+    Whisper scales each section to its loudest moment, so a quiet speaker beside a
+    loud one can be left out of the transcript.
+    """
+    ffmpeg = get_ffmpeg_path()
+    if ffmpeg is None:
+        logger.warning("FFmpeg not found; transcribing the original levels")
+        return False
+    pcm = ["-f", "f32le", "-ar", str(SAMPLE_RATE), "-ac", "1"]
+    # Padding here and the cut below keep the exact length, so times still match the source.
+    filters = f"{LOUDNESS_FILTER},aresample={SAMPLE_RATE},apad=whole_len={samples}"
+    command = [str(ffmpeg), "-v", "error", "-nostdin", "-y", *pcm, "-i", str(spool)]
+    command += ["-af", filters, *pcm, str(output)]
+    try:
+        subprocess.run(  # noqa: S603 - trusted local ffmpeg binary
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=max(300, samples / SAMPLE_RATE),
+            check=True,
+        )
+        with output.open("r+b") as stream:
+            stream.truncate(samples * 4)
+    except (OSError, subprocess.SubprocessError) as error:
+        logger.warning("Could not even out loudness; transcribing original levels: %s", error)
+        return False
+    return True
+
+
 @contextmanager
-def prepare_review_audio(source: Path, max_seconds: float) -> Iterator[PreparedAudio]:
+def prepare_review_audio(
+    source: Path, max_seconds: float, *, even_loudness: bool = False
+) -> Iterator[PreparedAudio]:
     """Decode mono 16 kHz PCM incrementally; only this context owns its spool.
 
     Separate recording tracks are mixed first. The evidence hash stays that of the source.
@@ -116,4 +156,9 @@ def prepare_review_audio(source: Path, max_seconds: float) -> Iterator[PreparedA
             raise TranscriptionError("Source audio changed while preparing review")
         if samples == 0 or samples / SAMPLE_RATE > max_seconds:
             raise TranscriptionError("Source audio is empty or exceeds the duration limit")
-        yield PreparedAudio(spool, samples, source.resolve(), digest)
+        leveled = Path(directory) / "leveled.f32"
+        even = even_loudness and _even_loudness(spool, leveled, samples)
+        if even:
+            spool.unlink()
+            spool = leveled
+        yield PreparedAudio(spool, samples, source.resolve(), digest, even)
