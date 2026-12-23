@@ -94,7 +94,9 @@ temporary workspace. See the [CLI guide](docs/CLI.md) and
 
 - **Local and explicit by default**: `scribe FILE`, `--method auto`, and
   `--method local` stay offline with no API key required. `SCRIBE_LOCAL_ONLY=1`
-  enforces a strict cloud guard. `scribe doctor` is offline; `scribe doctor --live`
+  enforces a strict cloud guard, and Scribe defaults `ORT_DISABLE_TELEMETRY=1`
+  before ONNX Runtime initializes so local inference does not write a persistent
+  telemetry device ID. `scribe doctor` is offline; `scribe doctor --live`
   is the explicit connectivity check. See
   [acoustic review limits](docs/ACOUSTIC_REVIEW.md) and
   [cloud transcription](docs/CLOUD_TRANSCRIPTION.md).

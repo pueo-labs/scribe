@@ -13,7 +13,13 @@ __author__ = "Nick Seal"
 __license__ = "Apache-2.0"
 
 import contextlib as _contextlib
+import os as _os
 import warnings as _warnings
+
+# Disable ONNX Runtime's persistent device-ID/telemetry behavior before any
+# submodule or dependency can import onnxruntime, while honoring explicit user
+# overrides (e.g., ORT_DISABLE_TELEMETRY=0).
+_os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
 
 # pydub (a transitive dependency) emits SyntaxWarning on first import under Python
 # 3.12+ because its regex literals use invalid escape sequences, and it imports the
