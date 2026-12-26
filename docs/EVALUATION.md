@@ -84,6 +84,45 @@ Default normalization carries the versioned identity `scribe.norm/v3`:
 empty reference has no finite per-sample WER or CER, while its insertion errors
 still contribute to a corpus that contains reference units.
 
+## Quiet gaps
+
+Ten invented words in one pause and one invented word in each of ten pauses
+add the same ten insertions to corpus WER. The second case can send a reviewer
+to ten different places. Use `--quiet-gaps` alongside the ordinary report to
+count affected intervals.
+
+Mark each human-verified non-speech interval as its own JSONL row. Give the
+recording a stable pseudonymous ID, use non-overlapping intervals and exclude
+uncertain boundaries. Keep soft speech in the ordinary evaluation.
+
+```json
+{"id":"gap-1","reference":"","hypothesis":"yes","audio_seconds":6,"processing_seconds":0,"metadata":{"quiet_gap":"true","recording_id":"call-1"}}
+```
+
+```sh
+uv run python scripts/evaluate_transcripts.py baseline.jsonl --quiet-gaps --compare candidate.jsonl --output gaps.json
+```
+
+Omit `--compare` for one run. Only the literal string `"true"` selects a gap.
+An absent marker or `"false"` leaves a row out. Other marker values, nonempty
+gap references, duplicate sample IDs and missing recording IDs are errors.
+A pair needs the same selected IDs, durations and recording assignments.
+
+The `scribe.evaluation.quiet-gaps/v1` report counts a gap once if its
+hypothesis has any normalized words. It reports total inserted words, the
+highest count in one gap and insertions per quiet minute. Word counts follow
+the selected normalization and can undercount unspaced languages. Compare
+within a language and inspect CER separately. No selected gaps gives null
+rates. The fraction delta is candidate minus baseline. A negative value
+means fewer affected gaps. A paired 95% bootstrap interval resamples whole
+recordings and is omitted as null below two recordings. Few recordings can
+give unstable intervals.
+
+The output includes manifest hashes in argument order, without transcript
+text, paths or sample and recording IDs. Treat hashes as linkable. This
+offline report never classifies audio, changes transcripts or estimates
+the duration of an invented phrase from word count.
+
 ## Audio front-end provenance and A/B protocol
 
 Every Scribe transcript records its `audio_frontend` provenance string in
