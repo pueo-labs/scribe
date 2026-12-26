@@ -89,7 +89,15 @@ advisory coverage and still require source review. There are no advisory ignores
 
 ## Native source checks
 
-On Windows, validate the Go tray source without publishing its unsigned output:
+The Windows tray uses the Go patch floor declared in `cmd/scribe-tray/go.mod`.
+CI reads that file. The native check also compares the compiler embedded in
+the executable with the selected Go toolchain. Keep the unsigned output local.
+
+The tray limits the service authentication reply to one 512-byte line and
+sets a five-second deadline on each command write. A disconnect stops the
+tray. The service remains responsible for recording and transcript recovery.
+The tests use synthetic loopback traffic and fake menu and keyboard callbacks.
+They do not exercise real hotkeys, microphone capture or desktop permissions.
 
 ```powershell
 pwsh -File scripts/check_native_tray.ps1

@@ -17,6 +17,11 @@ _RUNTIME_WARNING_SHOWN = False
 _VIDEO_DIR = re.compile(r'^\s*XDG_VIDEOS_DIR\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 
 
+def uses_xdg() -> bool:
+    """Only Linux uses XDG paths for settings, data and control files."""
+    return sys.platform == "linux"
+
+
 def legacy_dir(home: Path | None = None) -> Path:
     return (Path.home() if home is None else home) / ".scribe"
 
@@ -36,22 +41,22 @@ def data_home(home: Path | None = None) -> Path:
 
 
 def config_dir(home: Path | None = None) -> Path:
-    return config_home(home) / "scribe" if sys.platform == "linux" else legacy_dir(home)
+    return config_home(home) / "scribe" if uses_xdg() else legacy_dir(home)
 
 
 def data_dir(home: Path | None = None) -> Path:
-    return data_home(home) / "scribe" if sys.platform == "linux" else legacy_dir(home)
+    return data_home(home) / "scribe" if uses_xdg() else legacy_dir(home)
 
 
 def state_dir(home: Path | None = None) -> Path:
-    if sys.platform != "linux":
+    if not uses_xdg():
         return legacy_dir(home)
     base = Path.home() if home is None else home
     return _xdg_home("XDG_STATE_HOME", base / ".local/state") / "scribe"
 
 
 def default_log_dir(home: Path | None = None) -> Path:
-    return state_dir(home) / "logs" if sys.platform == "linux" else legacy_dir(home) / "logs"
+    return state_dir(home) / "logs" if uses_xdg() else legacy_dir(home) / "logs"
 
 
 def vocabulary_dirs(home: Path | None = None) -> tuple[Path, ...]:
@@ -64,7 +69,7 @@ def videos_dir(home: Path | None = None) -> Path:
     base = Path.home() if home is None else home
     if sys.platform == "darwin":
         return base / "Movies"
-    if sys.platform != "linux":
+    if not uses_xdg():
         return base / "Videos"
     try:
         lines = (config_home(home) / "user-dirs.dirs").read_text(encoding="utf-8").splitlines()
@@ -97,12 +102,19 @@ def _no_symlink_components(path: Path) -> None:
             raise OSError(f"Scribe runtime path must not contain a symbolic link: {component}")
 
 
+def _owned_by_user(info: os.stat_result) -> bool:
+    """Reject private runtime entries if the current user cannot be identified."""
+    if not hasattr(os, "getuid"):
+        return False
+    return bool(info.st_uid == os.getuid())
+
+
 def _private_directory(path: Path, *, create: bool = False) -> None:
     _no_symlink_components(path)
     if create:
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+    if not stat.S_ISDIR(info.st_mode) or not _owned_by_user(info):
         raise OSError(f"Scribe runtime directory must be a directory owned by your user: {path}")
     if stat.S_IMODE(info.st_mode) != 0o700:
         raise OSError(f"Scribe runtime directory must have permissions 0700: {path}")
@@ -110,7 +122,7 @@ def _private_directory(path: Path, *, create: bool = False) -> None:
 
 def runtime_dir(home: Path | None = None) -> Path:
     """Return a validated private control directory; never replace an unsafe override."""
-    if sys.platform != "linux":
+    if not uses_xdg():
         return legacy_dir(home)
     value = os.environ.get("XDG_RUNTIME_DIR", "")
     if value:
@@ -140,14 +152,14 @@ def runtime_dir(home: Path | None = None) -> Path:
 
 def validate_runtime_file(path: Path, *, socket_file: bool = False) -> None:
     """Reject existing control leaves with the wrong type, owner, or permissions."""
-    if sys.platform != "linux":
+    if not uses_xdg():
         return
     try:
         info = path.lstat()
     except FileNotFoundError:
         return
     valid_type = stat.S_ISSOCK(info.st_mode) if socket_file else stat.S_ISREG(info.st_mode)
-    if not valid_type or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+    if not valid_type or not _owned_by_user(info) or stat.S_IMODE(info.st_mode) != 0o600:
         raise OSError(
             f"Scribe runtime file must be user-owned, private, and the expected type: {path}"
         )

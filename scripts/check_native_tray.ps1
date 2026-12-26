@@ -120,6 +120,13 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Could not read embedded native build metadata.`n$buildInfo"
     }
+    $compiler = (& go env GOVERSION)
+    if ($LASTEXITCODE -ne 0 -or -not $compiler) {
+        throw "Could not identify the selected Go compiler."
+    }
+    if (($buildInfo -split "\n", 2)[0].Trim() -notmatch ":\s+$([regex]::Escape($compiler))$") {
+        throw "The native executable does not report the selected compiler $compiler."
+    }
     if ($buildInfo -notmatch "vcs\.revision=$([regex]::Escape($head))") {
         throw "Native build metadata does not name the current source commit $head."
     }

@@ -31,28 +31,61 @@ var (
 	runtimeErrMu  sync.Mutex
 	runtimeErr    error
 	registeredMu  sync.Mutex
-	registered    []*hotkey.Hotkey
+	registered    []shortcut
 	quitting      atomic.Bool
 )
 
+// Only the desktop adapter may register global keys or change the system tray.
+type shortcut interface {
+	Register() error
+	Unregister() error
+	Keydown() <-chan hotkey.Event
+}
+
+type desktop struct {
+	run     func(func(), func())
+	quit    func()
+	tooltip func(string)
+	menu    func() (<-chan struct{}, <-chan struct{})
+	key     func(hotkey.Key) shortcut
+}
+
+var ui = desktop{
+	run:     systray.Run,
+	quit:    systray.Quit,
+	tooltip: systray.SetTooltip,
+	key:     func(code hotkey.Key) shortcut { return hotkey.New([]hotkey.Modifier{}, code) },
+	menu: func() (<-chan struct{}, <-chan struct{}) {
+		systray.SetTitle("Scribe")
+		systray.SetIcon(iconData)
+		dictate := systray.AddMenuItem("Start/Stop Dictation ("+dictateKey+")", "Toggle dictation")
+		systray.AddSeparator()
+		quit := systray.AddMenuItem("Quit", "Quit Scribe")
+		return dictate.ClickedCh, quit.ClickedCh
+	},
+}
+
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Stdin); err != nil && err != flag.ErrHelp {
 		log.Printf("Scribe native tray stopped: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	flag.IntVar(&port, "port", 0, "Port for Python IPC server")
-	flag.StringVar(&dictateKey, "dictate", "F9", "Hotkey for dictation")
-	flag.StringVar(&readKey, "read", "F8", "Hotkey for read aloud")
-	flag.StringVar(&iconPath, "icon", "", "Path to the canonical Scribe tray icon")
-	flag.Parse()
+func run(args []string, input io.Reader) error {
+	flags := flag.NewFlagSet("scribe-tray", flag.ContinueOnError)
+	flags.IntVar(&port, "port", 0, "Port for Python IPC server")
+	flags.StringVar(&dictateKey, "dictate", "F9", "Hotkey for dictation")
+	flags.StringVar(&readKey, "read", "F8", "Hotkey for read aloud")
+	flags.StringVar(&iconPath, "icon", "", "Path to the canonical Scribe tray icon")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
 
-	if port <= 0 {
+	if port <= 0 || port > 65535 {
 		return fmt.Errorf("must provide a valid -port")
 	}
-	token, err := readCapability(os.Stdin)
+	token, err := readCapability(input)
 	if err != nil {
 		return err
 	}
@@ -69,7 +102,7 @@ func run() error {
 		return fmt.Errorf("read tray icon: %w", err)
 	}
 
-	conn, err = net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	conn, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 5*time.Second)
 	if err != nil {
 		return fmt.Errorf("connect to Python service: %w", err)
 	}
@@ -81,7 +114,7 @@ func run() error {
 		return err
 	}
 
-	systray.Run(onReady, onExit)
+	ui.run(onReady, onExit)
 	return getRuntimeError()
 }
 
@@ -114,12 +147,12 @@ func authenticate(connection net.Conn, token string) (*bufio.Reader, error) {
 	if _, err := fmt.Fprintf(connection, "AUTH %s\n", token); err != nil {
 		return nil, fmt.Errorf("send native tray authentication: %w", err)
 	}
-	reader := bufio.NewReader(connection)
-	response, err := reader.ReadString('\n')
+	reader := bufio.NewReaderSize(connection, 512)
+	response, err := reader.ReadSlice('\n')
 	if err != nil {
 		return nil, fmt.Errorf("read native tray authentication: %w", err)
 	}
-	if strings.TrimSpace(response) != "AUTH OK" {
+	if string(response) != "AUTH OK\n" && string(response) != "AUTH OK\r\n" {
 		return nil, fmt.Errorf("native tray IPC authentication rejected")
 	}
 	return reader, nil
@@ -146,67 +179,94 @@ func monitorService(reader *bufio.Reader) {
 func updateTrayState(state string) {
 	switch state {
 	case "idle":
-		systray.SetTooltip("Scribe - Ready")
+		ui.tooltip("Scribe - Ready")
 	case "recording":
-		systray.SetTooltip("Scribe - Recording")
+		ui.tooltip("Scribe - Recording")
 	case "transcribing":
-		systray.SetTooltip("Scribe - Transcribing")
+		ui.tooltip("Scribe - Transcribing")
 	case "speaking":
-		systray.SetTooltip("Scribe - Reading Aloud")
+		ui.tooltip("Scribe - Reading Aloud")
 	case "error":
-		systray.SetTooltip("Scribe - Error")
+		ui.tooltip("Scribe - Error")
 	case "stopped":
-		systray.SetTooltip("Scribe - Stopped")
+		ui.tooltip("Scribe - Stopped")
 	}
 }
 
 func onReady() {
-	systray.SetTitle("Scribe")
-	systray.SetTooltip("Scribe - Starting")
-	systray.SetIcon(iconData)
-
+	ui.tooltip("Scribe - Starting")
 	if err := setupHotkeys(); err != nil {
 		failTray(err)
 		return
 	}
-
-	mDictate := systray.AddMenuItem("Start/Stop Dictation ("+dictateKey+")", "Toggle dictation")
-	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("Quit", "Quit Scribe")
-
+	dictate, quit := ui.menu()
 	if err := sendCommand("READY"); err != nil {
 		failTray(fmt.Errorf("confirm native tray readiness: %w", err))
 		return
 	}
+	registeredMu.Lock()
+	if len(registered) != 2 {
+		registeredMu.Unlock()
+		failTray(fmt.Errorf("hotkeys unavailable"))
+		return
+	}
+	dictateKeyDown, readKeyDown := registered[0].Keydown(), registered[1].Keydown()
+	registeredMu.Unlock()
 	go monitorService(serviceReader)
-	startHotkeyListeners()
+	go listen(dictate, quit, dictateKeyDown, readKeyDown)
+}
 
-	go func() {
-		for {
-			select {
-			case <-mDictate.ClickedCh:
-				if err := sendCommand("DICTATE"); err != nil {
-					failTray(err)
-					return
-				}
-			case <-mQuit.ClickedCh:
-				beginShutdown()
-				if err := sendCommand("QUIT"); err != nil {
-					log.Printf("Could not notify Python service during quit: %v", err)
-				}
-				systray.Quit()
+func listen(dictate, quit <-chan struct{}, dictateKeyDown, readKeyDown <-chan hotkey.Event) {
+	for {
+		command := "DICTATE"
+		select {
+		case _, ok := <-dictate:
+			if !ok {
 				return
 			}
+		case _, ok := <-dictateKeyDown:
+			if !ok {
+				return
+			}
+		case _, ok := <-readKeyDown:
+			if !ok {
+				return
+			}
+			command = "READ"
+		case _, ok := <-quit:
+			if !ok || beginShutdown() {
+				return
+			}
+			if err := sendCommand("QUIT"); err != nil {
+				log.Printf("Could not notify Python service during quit: %v", err)
+			}
+			ui.quit()
+			return
 		}
-	}()
+		if quitting.Load() {
+			return
+		}
+		if err := sendCommand(command); err != nil {
+			failTray(err)
+			return
+		}
+	}
 }
 
 func sendCommand(command string) error {
 	writeMu.Lock()
 	defer writeMu.Unlock()
+	// Check under the write lock so a queued command cannot follow QUIT.
+	if quitting.Load() && command != "QUIT" {
+		return fmt.Errorf("native tray is shutting down")
+	}
 	if conn == nil {
 		return fmt.Errorf("native tray IPC connection is unavailable")
 	}
+	if err := conn.SetWriteDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		return fmt.Errorf("set command deadline: %w", err)
+	}
+	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }()
 	if _, err := fmt.Fprintf(conn, "%s\n", command); err != nil {
 		return fmt.Errorf("send %s command: %w", strings.ToLower(command), err)
 	}
@@ -247,46 +307,22 @@ func validateHotkeys(dictate string, read string) (hotkey.Key, hotkey.Key, error
 }
 
 func setupHotkeys() error {
-	dictateHotkey := hotkey.New([]hotkey.Modifier{}, dictateCode)
+	registeredMu.Lock()
+	defer registeredMu.Unlock()
+	if quitting.Load() {
+		return fmt.Errorf("tray is shutting down")
+	}
+	dictateHotkey := ui.key(dictateCode)
 	if err := dictateHotkey.Register(); err != nil {
 		return fmt.Errorf("register dictate hotkey %s: %w", dictateKey, err)
 	}
-	readHotkey := hotkey.New([]hotkey.Modifier{}, readCode)
+	readHotkey := ui.key(readCode)
 	if err := readHotkey.Register(); err != nil {
 		_ = dictateHotkey.Unregister()
 		return fmt.Errorf("register read hotkey %s: %w", readKey, err)
 	}
-	registeredMu.Lock()
-	registered = []*hotkey.Hotkey{dictateHotkey, readHotkey}
-	registeredMu.Unlock()
+	registered = []shortcut{dictateHotkey, readHotkey}
 	return nil
-}
-
-func startHotkeyListeners() {
-	registeredMu.Lock()
-	keys := append([]*hotkey.Hotkey(nil), registered...)
-	registeredMu.Unlock()
-	if len(keys) != 2 {
-		failTray(fmt.Errorf("native hotkeys were not registered before readiness"))
-		return
-	}
-	dictateHotkey, readHotkey := keys[0], keys[1]
-	go func() {
-		for range dictateHotkey.Keydown() {
-			if err := sendCommand("DICTATE"); err != nil {
-				failTray(err)
-				return
-			}
-		}
-	}()
-	go func() {
-		for range readHotkey.Keydown() {
-			if err := sendCommand("READ"); err != nil {
-				failTray(err)
-				return
-			}
-		}
-	}()
 }
 
 func failTray(err error) {
@@ -299,7 +335,7 @@ func failTray(err error) {
 		runtimeErr = err
 	}
 	runtimeErrMu.Unlock()
-	systray.Quit()
+	ui.quit()
 }
 
 func beginShutdown() bool {
