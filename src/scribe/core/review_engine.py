@@ -6,7 +6,7 @@ import math
 import sys
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -18,7 +18,8 @@ from scribe.core.language_evidence import decoding_regions, scan_bounds
 from scribe.exceptions import TranscriptionError
 from scribe.models.transcript import Transcript, TranscriptSegment, TranscriptWord
 from scribe.models.transcription_review import AcousticDiagnostic, AcousticPass, LanguageWindow
-from scribe.utils.review_audio import PreparedAudio, prepare_review_audio
+from scribe.utils.prepared_audio import PreparedAudio
+from scribe.utils.review_audio import prepare_recording
 from scribe.utils.review_checkpoint import resolve_cached_checkpoint
 
 PhaseCallback = Callable[[str], None]
@@ -58,6 +59,9 @@ class WhisperEngine(Protocol):
     ) -> tuple[Iterable[SegmentResult], Any]: ...
 
 
+_REPLY_PAUSE_SECONDS = 1.0
+
+
 @dataclass(frozen=True)
 class PassSettings:
     model: str
@@ -71,6 +75,7 @@ class PassSettings:
     strict_compute_type: bool = False
     max_seconds: float = 86_400
     even_loudness: bool = False
+    separate_tracks: bool = False
 
 
 def _score(value: float) -> float:
@@ -144,11 +149,120 @@ def _owned_segment(
     return TranscriptSegment(seg_start, seg_end, segment.text)
 
 
+def _decode_audio(
+    model: WhisperEngine,
+    audio: PreparedAudio,
+    settings: PassSettings,
+    name: str | None,
+    phase: PhaseCallback | None,
+    started: float,
+) -> tuple[list[TranscriptSegment], list[LanguageWindow], list[AcousticDiagnostic], str | None]:
+    """Scan and decode one prepared timeline."""
+    from faster_whisper import BatchedInferencePipeline
+
+    of = f" of {name}" if name else ""
+    if phase:
+        phase(
+            f"Scanning language evidence across recording{of} (elapsed {time.monotonic() - started:.1f}s)"
+        )
+    scan_error: str | None = None
+    try:
+        windows = scan_language(model, audio)
+    except Exception as error:
+        # Preserve an acoustic primary when auxiliary language evidence fails.
+        scan_error = f"{type(error).__name__}: {error}"
+        windows = [
+            LanguageWindow(start, end, (), 0, "uncertain")
+            for start, end in scan_bounds(audio.duration)
+        ]
+    regions = decoding_regions(audio.duration, windows, settings.language)
+    segments: list[TranscriptSegment] = []
+    diagnostics = []
+    if phase:
+        phase(
+            f"Transcribing bounded acoustic sections{of} (elapsed {time.monotonic() - started:.1f}s)"
+        )
+    for region in regions:
+        offset = max(0.0, region.start - 1)
+        values = audio.read(offset, min(audio.duration, region.end + 1))
+        options: dict[str, Any] = {
+            "language": region.language,
+            "task": "transcribe",
+            "beam_size": settings.beam_size,
+            "best_of": settings.beam_size,
+            "initial_prompt": settings.prompt or None,
+            "word_timestamps": True,
+            "vad_filter": True,
+            "vad_parameters": {"min_silence_duration_ms": 400},
+        }
+        if settings.batch_size > 0:
+            # Explicit batching retains its distinct fallback semantics.
+            pipeline = BatchedInferencePipeline(model=model)
+            iterator, _ = pipeline.transcribe(values, batch_size=settings.batch_size, **options)
+        else:
+            iterator, _ = model.transcribe(
+                values,
+                temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
+                compression_ratio_threshold=2.4,
+                log_prob_threshold=-1.0,
+                no_speech_threshold=0.6,
+                # Measured in issue #166: with even loudness, earlier text caused
+                # repeats and gaps. At original levels, dropping it lost more speech.
+                condition_on_previous_text=not (audio.even_loudness or region.uncertain),
+                prompt_reset_on_temperature=0.5,
+                **options,
+            )
+        for segment in cast(Iterable[SegmentResult], iterator):
+            owned = _owned_segment(segment, offset, region.start, region.end, audio.duration)
+            if owned is None:
+                continue
+            segments.append(owned)
+            diagnostics.append(
+                AcousticDiagnostic(
+                    owned.start,
+                    owned.end,
+                    _score(segment.avg_logprob),
+                    _score(segment.no_speech_prob),
+                    _score(segment.compression_ratio),
+                    _score(segment.temperature or 0.0),
+                )
+            )
+    return segments, windows, diagnostics, scan_error
+
+
+def _split_at_pauses(segment: TranscriptSegment) -> list[TranscriptSegment]:
+    """Break a segment where its speaker stops, so another track's reply can fit between."""
+    words = segment.words or ()
+    cuts = [
+        index
+        for index in range(1, len(words))
+        if words[index].start - words[index - 1].end >= _REPLY_PAUSE_SECONDS
+    ]
+    if not cuts:
+        return [segment]
+    groups = [words[i:j] for i, j in zip([0, *cuts], [*cuts, len(words)], strict=True)]
+    return [
+        replace(
+            segment,
+            start=group[0].start,
+            end=max(word.end for word in group),
+            text="".join(word.text for word in group),
+            words=group,
+        )
+        for group in groups
+    ]
+
+
+def _label(segment: TranscriptSegment, name: str) -> TranscriptSegment:
+    words = tuple(replace(word, speaker=name) for word in segment.words or ()) or None
+    return replace(segment, speaker=name, words=words)
+
+
 def bounded_pass(
     source: Path, settings: PassSettings, phase: PhaseCallback | None = None
 ) -> AcousticPass:
     """One model at a time; no preceding transcript is supplied as a prompt."""
-    from faster_whisper import BatchedInferencePipeline, WhisperModel
+    from faster_whisper import WhisperModel
 
     if settings.strict_compute_type:
         import ctranslate2  # type: ignore[import-untyped]
@@ -198,79 +312,31 @@ def bounded_pass(
                 local_files_only=settings.cached_only,
             ),
         )
-        with prepare_review_audio(
-            source, settings.max_seconds, even_loudness=settings.even_loudness
-        ) as audio:
-            if phase:
-                phase(
-                    f"Scanning language evidence across recording (elapsed {time.monotonic() - started:.1f}s)"
-                )
-            scan_error: str | None = None
-            try:
-                windows = scan_language(model, audio)
-            except Exception as error:
-                # Preserve an acoustic primary when auxiliary language evidence fails.
-                scan_error = f"{type(error).__name__}: {error}"
-                windows = [
-                    LanguageWindow(start, end, (), 0, "uncertain")
-                    for start, end in scan_bounds(audio.duration)
-                ]
-            regions = decoding_regions(audio.duration, windows, settings.language)
-            segments: list[TranscriptSegment] = []
-            diagnostics = []
-            if phase:
-                phase(
-                    f"Transcribing bounded acoustic sections (elapsed {time.monotonic() - started:.1f}s)"
-                )
-            for region in regions:
-                offset = max(0.0, region.start - 1)
-                values = audio.read(offset, min(audio.duration, region.end + 1))
-                options: dict[str, Any] = {
-                    "language": region.language,
-                    "task": "transcribe",
-                    "beam_size": settings.beam_size,
-                    "best_of": settings.beam_size,
-                    "initial_prompt": settings.prompt or None,
-                    "word_timestamps": True,
-                    "vad_filter": True,
-                    "vad_parameters": {"min_silence_duration_ms": 400},
-                }
-                if settings.batch_size > 0:
-                    # Explicit batching retains its distinct fallback semantics.
-                    pipeline = BatchedInferencePipeline(model=model)
-                    iterator, _ = pipeline.transcribe(
-                        values, batch_size=settings.batch_size, **options
-                    )
-                else:
-                    iterator, _ = model.transcribe(
-                        values,
-                        temperature=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0),
-                        compression_ratio_threshold=2.4,
-                        log_prob_threshold=-1.0,
-                        no_speech_threshold=0.6,
-                        # Measured in issue #166: with even loudness, earlier text caused
-                        # repeats and gaps. At original levels, dropping it lost more speech.
-                        condition_on_previous_text=not (audio.even_loudness or region.uncertain),
-                        prompt_reset_on_temperature=0.5,
-                        **options,
-                    )
-                for segment in cast(Iterable[SegmentResult], iterator):
-                    owned = _owned_segment(
-                        segment, offset, region.start, region.end, audio.duration
-                    )
-                    if owned is None:
-                        continue
-                    segments.append(owned)
-                    diagnostics.append(
-                        AcousticDiagnostic(
-                            owned.start,
-                            owned.end,
-                            _score(segment.avg_logprob),
-                            _score(segment.no_speech_prob),
-                            _score(segment.compression_ratio),
-                            _score(segment.temperature or 0.0),
-                        )
-                    )
+        with prepare_recording(
+            source,
+            settings.max_seconds,
+            even_loudness=settings.even_loudness,
+            separate=settings.separate_tracks,
+        ) as prepared:
+            decoded = [
+                (name, *_decode_audio(model, audio, settings, name, phase, started))
+                for name, audio in prepared
+            ]
+            audio = prepared[0][1]
+            separate = [name for name, _ in prepared if name is not None]
+            segments = [
+                _label(part, name) if name else part
+                for name, found, *_ in decoded
+                for segment in found
+                for part in (_split_at_pauses(segment) if name else [segment])
+            ]
+            windows = [window for _, _, found, *_ in decoded for window in found]
+            diagnostics = [item for *_, found, _ in decoded for item in found]
+            if separate:
+                segments.sort(key=lambda item: (item.start, item.end))
+                windows.sort(key=lambda item: (item.start, item.end))
+                diagnostics.sort(key=lambda item: (item.start, item.end))
+            scan_error = next((error for *_, error in decoded if error), None)
             if not segments:
                 raise TranscriptionError(
                     "No speech detected in audio; no acoustic transcript was produced"
@@ -317,6 +383,8 @@ def bounded_pass(
                     "overlap_policy": "one second context; each word owned by midpoint in original-time cell",
                 },
             )
+            if separate:
+                transcript.metadata["separate_audio_tracks"] = separate
             return AcousticPass(
                 transcript,
                 windows,
@@ -325,6 +393,20 @@ def bounded_pass(
                 audio.source_sha256,
                 str(audio.source_path),
                 audio.duration,
+                tuple(
+                    AcousticPass(
+                        replace(transcript, segments=found),
+                        track_windows,
+                        track_diagnostics,
+                        0.0,
+                        audio.source_sha256,
+                        str(audio.source_path),
+                        audio.duration,
+                    )
+                    for _, found, track_windows, track_diagnostics, _ in decoded
+                )
+                if separate
+                else (),
             )
     finally:
         if model is not None:

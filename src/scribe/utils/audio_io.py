@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from scribe.utils.platform import get_ffmpeg_path, get_ffprobe_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffmpeg_path, get_ffprobe_path
 
 AudioArray = np.ndarray[Any, np.dtype[np.float32]]
 
@@ -67,6 +67,7 @@ def _probe_stream_info(path: Path) -> tuple[int | None, int | None]:
                 "stream=channels,sample_rate",
                 "-of",
                 "json",
+                *MEDIA_INPUT_OPTIONS,
                 "--",
                 str(path.resolve()),
             ],
@@ -120,6 +121,7 @@ def _decode_with_ffmpeg(
         "-nostdin",
         "-protocol_whitelist",
         "file,pipe",
+        *MEDIA_INPUT_OPTIONS,
         "-i",
         str(path),
         "-f",

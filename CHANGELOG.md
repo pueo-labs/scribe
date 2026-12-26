@@ -4,11 +4,103 @@ All notable changes to Scribe are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Version 2.16.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
+Version 2.17.0 is the current GitHub release. Version 2.8.1 was the first. Scribe
 is not published on PyPI. Older versioned sections describe development
 milestones that predate this repository's Git history.
 
 ## [Unreleased]
+
+## [2.17.0] - 2026-12-21
+
+This release transcribes separate recording tracks apart, learns glossary entries
+from transcripts you corrected, and can check decisions in notes against the
+transcript. It also fixes empty local notes, a Windows updater that could remove
+Scribe, and several ways a recording or transcript could be lost. It does not claim
+completion of the clean-machine, real OBS, or desktop hardware records; operational
+proof moves from `2.16.1` to `2.17.1`.
+
+### Added
+
+- Transcribe separate recording tracks apart in the default `max` quality, and
+  label each line with its track name. When two people talked at the same time
+  throughout, mixing the tracks lost 36 to 54% of the words in English, Spanish, and
+  Japanese tests; transcribing them apart lost 3 to 5%. Scribe checks that no
+  track leaks into another and otherwise keeps mixing them.
+  `SCRIBE_SEPARATE_AUDIO_TRACKS=false` always mixes (#158).
+- Keep OBS track names when a recording is converted to MP4.
+- `scribe vocab learn` proposes glossary entries from a transcript you corrected by
+  hand, and saves only what you accept (#160).
+- `scribe notes --evidence` attaches the source quote to each decision and
+  action item, and marks the ones it could not check as unverified (#162).
+- `scripts/evaluate_notes.py` counts the decisions and action items that notes
+  miss, invent, or give to the wrong person, using synthetic meetings (#162).
+- `scribe doctor` explains when Windows has reserved the port Ollama uses, and
+  suggests a free one.
+
+### Changed
+
+- Scribe no longer reads a `.env` file from the current folder. A `.env` that came
+  with someone else's files could send transcripts and API keys to another server.
+  Keep it in the Scribe configuration folder or your home folder, or name it with
+  `SCRIBE_ENV_FILE`. Scribe says so when it ignores one. An editable checkout still
+  reads its own `.env`.
+- `scribe clean` writes audio only and mixes every audio track. It refuses to
+  replace its source.
+
+### Fixed
+
+- **Windows: `scribe update` could remove Scribe.** The update tried to replace the
+  program while it was running, which Windows does not allow, and left no working
+  install. It now closes first and continues in a separate window. The fault is in
+  2.16.0 and earlier, so on Windows move to this release with the
+  `uv tool install --force` command in the [deployment guide](docs/DEPLOYMENT.md),
+  with Scribe closed, and not with `scribe update`. Recordings, transcripts, and
+  settings are not affected.
+- Local notes with the default Ollama model were often empty, because the model
+  spent its whole answer on hidden reasoning. Scribe now turns that off.
+- List every part when OBS splits a recording into several files. Scribe processed
+  only the last part and reported success. It now names all parts, leaves them in
+  place, and ends with an error.
+- Keep the finished part of a cloud transcription when OpenAI becomes unavailable
+  midway.
+- Accept silent stretches in long cloud transcriptions. One silent part used to
+  fail the whole transcription.
+- Keep people who are heard on only one stereo channel in cloud transcription.
+- Stop refusing long recordings for cloud transcription because of their total
+  size. They are sent in parts.
+- Never replace an earlier lyrics file, or a transcript whose name differs only in
+  upper and lower case.
+- Report a music transcription failure as a failure when the folder or file name
+  contains "instrumental".
+- Voice: keep a dictation when something else happens during it. Reading aloud, a
+  failed model or hotkey reconnect, a changed hotkey, or an unplugged microphone
+  could discard what was said.
+- Voice: keep a copied image or files on Windows. Inserting text or reading a
+  selection erased them. Scribe now types the text, or does not read the
+  selection and says why.
+- Voice: `Ctrl` with a letter, `Tab`, and `Backspace` now work as hotkeys on Windows.
+- Voice on Omarchy: send each command once when the service is slow to answer. An
+  insert could run several times. The terminal overlay no longer has an insert key,
+  because it pasted into itself and read the text as commands. Use `Super+Alt+I`.
+- Voice on macOS: turning off start at login removes the entry before it can close
+  the tray.
+- `scribe clean --trim` keeps every audio track and the first seconds.
+- Download into a new folder each time, so that an older download with the same
+  title is not transcribed, or deleted, in its place.
+
+### Security
+
+- Ask FFmpeg to open media only as ordinary audio and video formats. A file could
+  pose as a video while being a playlist that opened other files or addresses. Such
+  files are now refused.
+- Refuse connections to local and internal addresses during a URL download, also
+  after a redirect. Live streams and other downloads that need FFmpeg to connect by
+  itself are refused too. `SCRIBE_ALLOW_LOCAL_URLS=1` allows both.
+- Do not start programs or import Python modules from the current folder.
+- Remove terminal control characters from printed titles, names, and transcripts.
+- Tell the notes model to ignore instructions inside a transcript, and disable
+  links, images, and HTML in the items it writes.
+- Remove xAI, Google, and Hugging Face keys from support bundles.
 
 ## [2.16.0] - 2026-12-21
 

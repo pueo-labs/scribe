@@ -33,7 +33,7 @@ from scribe.utils.validation import (
     validate_port,
     validate_positive_number,
 )
-from scribe.voice.control import ControlError, transact
+from scribe.voice.control import ControlUnreachable, transact
 from scribe.voice.overlay import overlay_plain_text
 from scribe.voice.setup import download_kokoro_assets
 
@@ -245,7 +245,7 @@ def test_transact_spawns_owner_when_stale_socket_is_unreachable(tmp_path: Path) 
     def _fake_send(*_args: object, **_kwargs: object) -> dict[str, object]:
         calls["n"] += 1
         if calls["n"] == 1:
-            raise ControlError("voice control is not reachable: connection refused")
+            raise ControlUnreachable("voice control is not reachable: connection refused")
         return {"ok": True, "state": "idle"}
 
     with (

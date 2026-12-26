@@ -8,6 +8,8 @@ import pytest
 from scribe.utils.notes_evidence import (
     EvidenceError,
     assert_same_source,
+    evidence_lines,
+    limit_lines,
     load_snapshot,
     merge_step_objects,
     resolve_next_steps,
@@ -75,7 +77,7 @@ def test_invented_id_fabricated_quote_and_malformed_item_are_unverified(tmp_path
         ],
     )
     assert [step.status for step in steps] == ["unverified"] * 4
-    assert sidecar_document(snapshot, steps)["omitted_unverified"] == 4
+    assert sidecar_document(snapshot, steps)["unverified"] == 4
 
 
 def test_empty_actions_and_withdrawn_proposal(tmp_path: Path):
@@ -171,3 +173,44 @@ def test_missing_source_fails_visibly(tmp_path: Path):
     path.unlink()
     with pytest.raises(EvidenceError, match="missing"):
         assert_same_source(snapshot, path)
+
+
+def test_decision_not_to_act_keeps_its_reference(tmp_path: Path):
+    path = _transcript(tmp_path, [{"start": 1, "end": 2, "text": "We do not renew the lease."}])
+    snapshot = load_snapshot(path)
+    item = {"text": "Do not renew the lease.", "source_id": "s0001", "quote": "do not renew"}
+    decisions = resolve_next_steps(snapshot, [item], decisions=True)
+    assert decisions[0].status == "referenced"
+    assert resolve_next_steps(snapshot, [item])[0].status == "not-a-commitment"
+    document = sidecar_document(snapshot, [], decisions)
+    assert document["decisions"][0]["source_ids"] == ["s0001"]
+    assert document["steps"] == []
+
+
+def test_item_without_a_valid_quote_is_shown_last_and_marked(tmp_path: Path):
+    path = _transcript(tmp_path, [{"start": 1, "end": 2, "text": "Send the notes."}])
+    snapshot = load_snapshot(path)
+    steps = resolve_next_steps(
+        snapshot,
+        [
+            {"text": "Book a hall.", "source_id": "s0001", "quote": "book a hall"},
+            {"text": "Send the notes.", "source_id": "s0001", "quote": "Send the notes."},
+        ],
+    )
+    lines = evidence_lines(snapshot, steps)
+    assert lines[0].startswith("Send the notes. (s0001, 00:00:01.000-00:00:02.000)")
+    assert lines[1] == "[unverified] Book a hall. (no matching quote found)"
+    assert evidence_lines(snapshot, []) == []
+    assert limit_lines(snapshot) == [
+        "A matching quote is navigable evidence, not proof of entailment or acoustic correctness."
+    ]
+
+
+def test_an_item_without_usable_references_keeps_its_wording(tmp_path: Path):
+    path = _transcript(tmp_path, [{"start": 1, "end": 2, "text": "We chose the blue one."}])
+    snapshot = load_snapshot(path)
+    items = ["Choose the blue one.", {"text": "Order it."}, {"text": "Order it.", "quote": 3}]
+    for proposals in (items, merge_step_objects([items[:1], items[1:]])):
+        resolved = resolve_next_steps(snapshot, proposals, decisions=True)
+        assert {step.status for step in resolved} == {"unverified"}
+        assert {step.text for step in resolved} == {"Choose the blue one.", "Order it."}

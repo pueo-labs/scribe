@@ -266,7 +266,7 @@ from pathlib import Path
 from typing import Any
 
 from scribe.exceptions import AudioFormatError
-from scribe.utils.platform import get_ffprobe_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffprobe_path
 
 
 def get_audio_duration(path: Path) -> float | None:
@@ -403,6 +403,7 @@ def _get_duration_ffprobe(path: Path) -> float | None:
                 "json",
                 "-show_format",
                 "-show_streams",
+                *MEDIA_INPUT_OPTIONS,
                 "--",
                 str(path.resolve()),
             ],

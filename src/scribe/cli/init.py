@@ -44,9 +44,8 @@ def _detected_keys() -> dict[str, bool]:
     """
     Detect provider API keys.
 
-    Looks beyond os.environ - also loads scribe's discovered .env file (cwd,
-    home, package dir) so the wizard sees keys even when run from outside the
-    project directory.
+    Looks beyond os.environ - also reads the .env file Scribe uses, so the wizard
+    sees keys saved there.
     """
     try:
         from dotenv import dotenv_values

@@ -259,6 +259,8 @@ import shutil
 from pathlib import Path
 from typing import Literal
 
+from scribe.paths import find_program
+
 PlatformType = Literal["windows", "macos", "linux", "unknown"]
 
 
@@ -326,6 +328,17 @@ def _is_executable_file(path: Path) -> bool:
     return os.access(path, os.X_OK)
 
 
+# FFmpeg picks a format from a file's content, not its name. A playlist or manifest
+# renamed to .mp4 would make it open other files, network shares, and web addresses, and
+# -protocol_whitelist does not stop that. Only formats that hold their own media are read.
+MEDIA_INPUT_OPTIONS = (
+    "-format_whitelist",
+    "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,wav,w64,mp3,flac,ogg,aac,loas,avi,asf,flv,"
+    "mpeg,mpegts,mpegvideo,m4v,mxf,gxf,dv,rm,nut,aiff,caf,au,amr,amrnb,amrwb,ac3,eac3,"
+    "dts,dtshd,truehd,mlp,ape,wv,tta,tak,mpc,mpc8,dsf,iff,voc,ivf,h264,hevc,av1,obu,gsm",
+)
+
+
 def get_ffmpeg_path() -> Path | None:
     """
     Find ffmpeg executable with platform-specific search.
@@ -340,7 +353,7 @@ def get_ffmpeg_path() -> Path | None:
     """
     # Try PATH first
     ffmpeg_cmd = "ffmpeg.exe" if is_windows() else "ffmpeg"
-    path_result = shutil.which(ffmpeg_cmd)
+    path_result = find_program(ffmpeg_cmd)
     if path_result:
         return Path(path_result)
 
@@ -394,7 +407,7 @@ def get_ffprobe_path() -> Path | None:
     """
     # Try PATH first
     ffprobe_cmd = "ffprobe.exe" if is_windows() else "ffprobe"
-    path_result = shutil.which(ffprobe_cmd)
+    path_result = find_program(ffprobe_cmd)
     if path_result:
         return Path(path_result)
 
@@ -442,7 +455,7 @@ def get_obs_executable_path() -> Path | None:
             return candidate
 
     if not is_windows() and not is_macos():
-        discovered = shutil.which("obs")
+        discovered = find_program("obs")
         if discovered:
             discovered_path = Path(discovered)
             if _is_executable_file(discovered_path):

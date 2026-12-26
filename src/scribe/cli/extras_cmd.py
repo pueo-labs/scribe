@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import typer
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -92,12 +94,12 @@ def run_joke_command(
                     bakeoff_result = run_joke_bakeoff(transcript, humor_config)
                     joke_text = bakeoff_result["joke"]
                     console.print()
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
+                    console.print(f"[bold cyan]Joke:[/bold cyan] {escape(joke_text)}")
                     console.print()
                     return
                 except Exception as exc:
                     console.print(
-                        f"[yellow]Bake-off failed: {exc}, falling back to single provider[/yellow]"
+                        f"[yellow]Bake-off failed: {escape(str(exc))}, falling back to single provider[/yellow]"
                     )
                     enable_bakeoff = False
 
@@ -108,7 +110,7 @@ def run_joke_command(
                 console.print()
                 if result:
                     joke_text, _comedy_style = result
-                    console.print(f"[bold cyan]Joke:[/bold cyan] {joke_text}")
+                    console.print(f"[bold cyan]Joke:[/bold cyan] {escape(joke_text)}")
                     console.print()
                 else:
                     console.print("[bold yellow]Warning:[/bold yellow] Failed to generate joke")
@@ -404,6 +406,92 @@ def run_compare_command(
         deps.exit_on_cli_error(exc)
 
 
+def run_vocab_learn_command(
+    edited: Path,
+    original: Path,
+    glossary: str,
+    *,
+    min_count: int,
+    assume_yes: bool,
+    console: Any,
+) -> None:
+    """Propose glossary entries from a corrected transcript and save the accepted ones."""
+    from scribe.paths import vocabulary_dirs
+    from scribe.utils import vocab_learn
+    from scribe.utils.vocabulary import (
+        _SAFE_GLOSSARY_NAME,
+        CustomVocabulary,
+        _bundled_glossary_dir,
+    )
+
+    muted = ScribeTheme.TEXT_MUTED
+    try:
+        if not _SAFE_GLOSSARY_NAME.match(glossary):
+            raise ValueError("--to needs a glossary name made of letters, digits, '.', '-' or '_'")
+        # A new file would hide a glossary of the same name found later in the search.
+        folders = vocabulary_dirs()
+        target = next(
+            (path for folder in folders if (path := folder / f"{glossary}.txt").exists()),
+            folders[0] / f"{glossary}.txt",
+        )
+        if any((folder / f"{glossary}.json").exists() for folder in folders):
+            raise ValueError(f"{glossary} is a JSON glossary; choose another name with --to")
+        if not target.exists() and any(_bundled_glossary_dir().glob(f"{glossary}.*")):
+            raise ValueError(f"{glossary} comes with Scribe; choose another name with --to")
+        existing = CustomVocabulary.from_file(target) if target.exists() else CustomVocabulary()
+        result = vocab_learn.learn(
+            vocab_learn.load_words(original), vocab_learn.load_words(edited), min_count=min_count
+        )
+    except (OSError, ValueError) as exc:
+        console.print(f"[{ScribeTheme.ERROR}]{escape(str(exc))}[/{ScribeTheme.ERROR}]")
+        raise typer.Exit(1) from exc
+
+    if not result.original_words or not result.corrected_words:
+        console.print("[yellow]One of the transcripts has no words to compare.[/yellow]")
+        raise typer.Exit(1)
+    share = result.changed_words / result.corrected_words
+    console.print(
+        f"You changed about {result.changed_words} of {result.corrected_words} words ({share:.1%})."
+    )
+    if share > 0.5:
+        console.print("[yellow]These do not look like two versions of one transcript.[/yellow]")
+        raise typer.Exit(1)
+
+    chosen = []
+    ask = sys.stdin.isatty() and not assume_yes
+    for item in result.proposals:
+        times = "once" if item.count == 1 else f"{item.count} times"
+        line = f'  "{escape(item.heard)}" -> [bold]{escape(item.term)}[/bold]'
+        note = f"; caution: {item.caution}" if item.caution else ""
+        console.print(f"{line} [{muted}]({times}{note})[/{muted}]")
+        if ask:
+            if typer.confirm("  Add this?", default=item.caution is None):
+                chosen.append(item)
+        elif assume_yes and item.caution is None:
+            chosen.append(item)
+    if not result.proposals:
+        console.print("No name or term was fixed often enough to propose. Try --min-count 1.")
+        return
+
+    lines, skipped = vocab_learn.accept(existing, chosen)
+    for reason in skipped:
+        console.print(f"[yellow]Not added: {escape(reason)}[/yellow]")
+    if not chosen and not ask:
+        console.print(
+            "Nothing was saved. Run this in a terminal to choose, or add --yes to save entries "
+            "without a caution."
+        )
+    if not lines:
+        return
+    try:
+        vocab_learn.append_lines(target, lines)
+    except OSError as exc:
+        console.print(f"[{ScribeTheme.ERROR}]{escape(str(exc))}[/{ScribeTheme.ERROR}]")
+        raise typer.Exit(1) from exc
+    console.print(f"Added {len(lines)} terms to {escape(str(target))}")
+    console.print(f"[{muted}]Use it with: scribe transcribe FILE --vocab {glossary}[/{muted}]")
+
+
 def run_vocab_command(name: str | None, *, console: Any) -> None:
     """Execute `scribe vocab` to list or inspect domain glossaries."""
     from scribe.paths import vocabulary_dirs
@@ -420,8 +508,9 @@ def run_vocab_command(name: str | None, *, console: Any) -> None:
             f"[{ScribeTheme.TEXT_MUTED}]{len(vocab)} terms, "
             f"{len(vocab.aliases)} with aliases[/{ScribeTheme.TEXT_MUTED}]"
         )
-        for term in vocab.words:
-            variants = vocab.aliases.get(term)
+        for word in vocab.words:
+            term = escape(word)
+            variants = [escape(item) for item in vocab.aliases.get(word, [])]
             if variants:
                 console.print(
                     f"  [{ScribeTheme.TEXT_PRIMARY}]{term}[/{ScribeTheme.TEXT_PRIMARY}] "
@@ -441,7 +530,7 @@ def run_vocab_command(name: str | None, *, console: Any) -> None:
         for path in sorted(root.glob("*.txt")) + sorted(root.glob("*.json")):
             found = True
             console.print(
-                f"  [{ScribeTheme.PRIMARY}]{path.stem}[/{ScribeTheme.PRIMARY}] "
+                f"  [{ScribeTheme.PRIMARY}]{escape(path.stem)}[/{ScribeTheme.PRIMARY}] "
                 f"[{ScribeTheme.TEXT_MUTED}]({label})[/{ScribeTheme.TEXT_MUTED}]"
             )
     if not found:

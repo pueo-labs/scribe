@@ -236,10 +236,10 @@ class OpenRouterTranscriber(OpenAITranscriber):
             raise ValueError("response body is not a JSON object")
 
         text = body.get("text")
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError("response did not contain non-empty transcript text")
-
         usage = body.get("usage")
+        # A silent part has no text. Without usage, an empty answer proves nothing was heard.
+        if not isinstance(text, str) or not (text.strip() or isinstance(usage, dict)):
+            raise ValueError("response did not contain non-empty transcript text")
         usage = usage if isinstance(usage, dict) else {}
 
         seconds = OpenRouterTranscriber._nonnegative_number(usage.get("seconds"))
@@ -518,6 +518,7 @@ class OpenRouterTranscriber(OpenAITranscriber):
             segments: list[TranscriptSegment] = []
             generation_ids: list[str] = []
             elapsed_seconds = 0.0
+            after_silence = False
             reported_cost = 0.0
             has_reported_cost = False
             cost_reporting_complete = True
@@ -583,10 +584,16 @@ class OpenRouterTranscriber(OpenAITranscriber):
                 if plans is not None:
                     plan = plans[index - 1]
                     start, end = plan.start_ms / 1000.0, plan.end_ms / 1000.0
-                    if plan.hard_cut_before and segments:
+                    if plan.hard_cut_before and segments and not after_silence:
                         # Both sides of a hard cut contain the same moment of audio.
                         text = _deduplicate_overlap(segments[-1].text, text)
-                if text.strip() or not segments:
+                after_silence = not result.text.strip()
+                if after_silence:
+                    console.print(
+                        f"[yellow]No speech was returned for part {index} of "
+                        f"{len(chunk_paths)}.[/yellow]"
+                    )
+                if text.strip():
                     segments.append(TranscriptSegment(start=start, end=end, text=text))
                 elapsed_seconds += max(0.0, chunk_duration - _CHUNK_OVERLAP_SECONDS)
                 if result.generation_id:
@@ -611,6 +618,9 @@ class OpenRouterTranscriber(OpenAITranscriber):
                     self._render_transcript(partial_transcript, audio_path, partial=True),
                 )
                 self.last_transcript = partial_transcript
+
+            if not segments:
+                raise TranscriptionError("OpenRouter returned no speech for this recording")
 
             transcript = self._build_transcript(
                 segments,

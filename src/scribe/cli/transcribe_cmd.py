@@ -347,6 +347,7 @@ def _prepare_audio_for_method(
                 console.print("[cyan]Converting to compressed MP3...[/cyan]")
             try:
                 from scribe.core.converter import Converter
+                from scribe.core.openai_api import splits_long_audio
 
                 converter = Converter()
                 prepared = converter.convert_to_mp3(
@@ -355,7 +356,7 @@ def _prepare_audio_for_method(
                     bitrate=48,
                 )
                 compressed_size_mb = prepared.stat().st_size / (1024 * 1024)
-                if compressed_size_mb > 24:
+                if compressed_size_mb > 24 and not splits_long_audio(prepared):
                     raise TranscriptionError(
                         f"Compressed file is still too large ({compressed_size_mb:.1f}MB). "
                         "Use --method local for this recording."
@@ -719,7 +720,7 @@ def run_transcribe_command(
         console.print()
 
         if hasattr(session, "joke_data") and session.joke_data:
-            console.print(f"[bold cyan]Joke:[/bold cyan] {session.joke_data['text']}")
+            console.print(f"[bold cyan]Joke:[/bold cyan] {escape(session.joke_data['text'])}")
             console.print()
 
         console.print()
@@ -985,7 +986,7 @@ def run_url_command(
         console.print()
 
         if hasattr(session, "joke_data") and session.joke_data:
-            console.print(f"[bold cyan]Joke:[/bold cyan] {session.joke_data['text']}")
+            console.print(f"[bold cyan]Joke:[/bold cyan] {escape(session.joke_data['text'])}")
             console.print()
 
         console.print()

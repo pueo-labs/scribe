@@ -8,7 +8,6 @@ preserving its stable patch seams and command names.
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +18,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from scribe.exceptions import ScribeError
+from scribe.paths import find_program
 from scribe.utils.branding import brand_header_markup
 from scribe.utils.model_selection import (
     local_resource_guidance,
@@ -370,7 +370,7 @@ def show_info(
     ):
         console.print("[yellow]Local transcription unavailable with the selected backend.[/yellow]")
         return
-    if shutil.which("ffmpeg") is None:
+    if find_program("ffmpeg") is None:
         console.print("[yellow]Local transcription needs FFmpeg.[/yellow]")
         return
     if chosen_backend == "cpu" or (chosen_backend == "faster-whisper" and not gpu_config.has_gpu):
@@ -391,15 +391,17 @@ def show_info(
 
 
 def _resolve_provider_key(*env_names: str) -> str | None:
-    """Resolve an API key from process env (including SCRIBE_* aliases) or local .env."""
+    """Resolve an API key from process env (including SCRIBE_* aliases) or the .env in use."""
     for name in env_names:
         value = os.getenv(name)
         if value and value.strip():
             return value.strip()
     try:
-        from dotenv import dotenv_values, find_dotenv
+        from dotenv import dotenv_values
 
-        env_path = find_dotenv(usecwd=True)
+        from scribe.models.config import _find_env_file
+
+        env_path = _find_env_file()
         if env_path:
             values = dotenv_values(env_path)
             for name in env_names:

@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import os
 import platform
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -26,6 +26,7 @@ import typer
 from packaging.version import InvalidVersion, Version
 
 from scribe import __version__
+from scribe.paths import default_log_dir, find_program
 
 GITHUB_REPO = "pueo-labs/scribe"
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20"
@@ -480,6 +481,68 @@ def _stdin_is_tty() -> bool:
     return bool(sys.stdin.isatty())
 
 
+# Windows cannot replace a program that is running: uv would delete part of this
+# environment, fail, and leave a Scribe that no longer starts. This runs in its own
+# window once Scribe has exited, and changes nothing while any other Scribe is open.
+_WINDOWS_UPDATE = r"""
+$ErrorActionPreference = 'Stop'
+$command = ConvertFrom-Json $env:SCRIBE_UPDATE_COMMAND
+$root = $env:SCRIBE_UPDATE_ROOT.TrimEnd('\') + '\'
+Remove-Item Env:SCRIBE_UPDATE_COMMAND, Env:SCRIBE_UPDATE_ROOT
+$busy = @()
+foreach ($try in 1..20) {
+    Start-Sleep -Milliseconds 500
+    $busy = @(Get-Process | Where-Object {
+        $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
+    if (-not $busy) { break }
+}
+$code = 1
+if ($busy) {
+    Write-Host 'Scribe is still running, for example a recording or the tray. Nothing was changed.'
+    Write-Host 'Close it and run the update again.'
+} else {
+    $rest = @($command | Select-Object -Skip 1)
+    & $command[0] @rest
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { Write-Host 'Scribe is up to date.' }
+    else { Write-Host "The update failed. Run it again with: $($command -join ' ')" }
+}
+$result = if ($code -eq 0) { 'updated' } elseif ($busy) { 'not changed: Scribe was running' } else { "failed: exit code $code" }
+"$(Get-Date -Format s) $result" | Add-Content -LiteralPath $env:SCRIBE_UPDATE_LOG -ErrorAction Continue
+if ($env:SCRIBE_UPDATE_WAIT -eq '1') { Read-Host 'Press Enter to close this window' | Out-Null }
+exit $code
+"""
+
+
+def _update_log() -> Path:
+    """Where the separate window records how the update ended."""
+    folder = default_log_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / "update.log"
+
+
+def _hand_over_on_windows(argv: Sequence[str], *, wait: bool) -> None:
+    """Start the update in a window that waits for this process to finish."""
+    root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    powershell = Path(root) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    subprocess.Popen(  # noqa: S603 - absolute system path and a fixed script
+        [str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", _WINDOWS_UPDATE],
+        env={
+            **os.environ,
+            "SCRIBE_UPDATE_COMMAND": json.dumps(list(argv)),
+            "SCRIBE_UPDATE_ROOT": sys.prefix,
+            "SCRIBE_UPDATE_LOG": str(_update_log()),
+            "SCRIBE_UPDATE_WAIT": "1" if wait else "0",
+        },
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+        close_fds=True,
+    )
+
+
+def _updates_in_place() -> bool:
+    return sys.platform != "win32"
+
+
 def run_version_command(*, as_json: bool = False) -> None:
     """Execute ``scribe version``."""
     info = detect_install_info()
@@ -568,7 +631,7 @@ def run_update_command(
             typer.echo("Update cancelled.")
             raise typer.Exit(code=EXIT_UP_TO_DATE)
 
-    uv_bin = shutil.which("uv")
+    uv_bin = find_program("uv")
     if uv_bin is None:
         typer.echo(
             "Error: `uv` was not found on PATH. Install uv from https://docs.astral.sh/uv/ "
@@ -578,6 +641,12 @@ def run_update_command(
         raise typer.Exit(code=EXIT_ERROR)
 
     exec_argv = [uv_bin, *planned_argv[1:]]
+    if not _updates_in_place():
+        _hand_over_on_windows(exec_argv, wait=not yes)
+        typer.echo("The update continues in a new window now that this command has finished.")
+        typer.echo("It stops without changing anything if a recording or the tray is running.")
+        typer.echo(f"The result is added to {_update_log()}")
+        return
     completed = subprocess.run(exec_argv, check=False)  # noqa: S603 - explicit argv list to resolved uv executable
     if completed.returncode != 0:
         typer.echo(f"Error: uv tool install exited with status {completed.returncode}.", err=True)

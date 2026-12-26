@@ -212,7 +212,7 @@ def test_doctor_and_info_report_verifier_cache_state(
     runner = CliRunner()
     monkeypatch.setenv("SCRIBE_OUTPUT_FOLDER", str(tmp_path / "out"))
     with (
-        patch("scribe.cli.system.shutil.which", return_value="/synthetic/ffmpeg"),
+        patch("shutil.which", return_value="/synthetic/ffmpeg"),
         patch("scribe.utils.review_checkpoint.verifier_cache_status", return_value=missing),
     ):
         info_result = runner.invoke(app, ["info"])

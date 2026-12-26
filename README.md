@@ -20,7 +20,7 @@ Studio is needed only for `scribe rec`. Scribe is installed from GitHub and is
 not published on PyPI.
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.16.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.17.0
 uv tool update-shell
 
 scribe init
@@ -39,6 +39,9 @@ Check for or install newer releases later (preserving extras recorded by `uv`):
 scribe update --check
 scribe update
 ```
+
+On Windows with 2.16.0 or earlier, `scribe update` can remove Scribe. Close Scribe and
+run the install command again with the new version and `--force` instead.
 
 `--torch-backend auto` selects CPU or matching CUDA PyTorch builds
 automatically. Allow disk space for the tool environment and model weights on
@@ -64,8 +67,9 @@ covered in the [deployment guide](docs/DEPLOYMENT.md).
   `--method openrouter` (with a $5 per-file reported-cost guard and `--max-spend`
   override). Neither is selected by `auto`.
 - **Optional speaker labels and notes**: Token-free local speaker labels
-  (NVIDIA Nemotron on GPU or CPU), opt-in best-guess speaker names, glossary
-  correction, and opt-in transcript notes (local Ollama by default).
+  (NVIDIA Nemotron on GPU or CPU), opt-in best-guess speaker names, a glossary
+  that can learn from your corrections, and opt-in transcript notes (local Ollama by
+  default) that can quote the transcript behind each decision and next step.
 - **Optional resident voice and archive search**: Global dictation, read-aloud,
   and structured transcript search via `scribe query`.
 
@@ -134,7 +138,7 @@ Full index: [docs/README.md](docs/README.md). Planned work and release history:
 
 ## Project status
 
-Version 2.16.0 is the current GitHub release. Linux compositor voice is
+Version 2.17.0 is the current GitHub release. Linux compositor voice is
 experimental; live desktop, OBS, and authorized provider records are tracked in
 [issue #80](https://github.com/pueo-labs/scribe/issues/80), and Python 3.15
 wheel readiness is tracked in

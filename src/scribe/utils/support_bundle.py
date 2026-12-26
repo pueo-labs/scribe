@@ -68,7 +68,7 @@ _INLINE_SECRET_PATTERN = re.compile(
     r"(\s*[:=]\s*)([^\s,;\"']+)"
 )
 _COMMON_CREDENTIAL_PATTERN = re.compile(
-    r"(?i)\b(?:sk-[A-Za-z0-9_-]{6,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})\b"
+    r"(?i)\b(?:(?:sk|xai)-[A-Za-z0-9_-]{6,}|AIza[A-Za-z0-9_-]{20,}|hf_[A-Za-z0-9]{8,}|ghp_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,})\b"
 )
 
 

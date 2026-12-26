@@ -546,7 +546,7 @@ class TestInfoCommand:
 
         monkeypatch.setenv("SCRIBE_LOCAL_BACKEND", "cpu")
         monkeypatch.setattr(backends, "backend_availability", lambda: {"cpu": True})
-        with patch("scribe.cli.system.shutil.which", return_value="/synthetic/ffmpeg"):
+        with patch("shutil.which", return_value="/synthetic/ffmpeg"):
             result = cli_runner.invoke(app, ["info"])
         assert result.exit_code == 0
         assert "$0 local ready: CPU transcription (int8)" in result.stdout

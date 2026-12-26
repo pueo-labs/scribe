@@ -28,7 +28,7 @@ Not supported as product surfaces:
 Use a global uv tool install when you want `scribe` available from any folder:
 
 ```bash
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.16.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.17.0
 uv tool update-shell
 scribe init
 scribe info
@@ -66,6 +66,10 @@ scribe update --to v2.15.1  # explicit release or rollback
 Releases and exits 0 when current, 10 when an update is available, and 1 on
 network or response errors. Scribe never runs background update checks.
 
+**Windows with 2.16.0 or earlier:** do not use `scribe update`. It can remove Scribe,
+because it tries to replace the program while it runs. Close Scribe and run the
+command below with the new version instead.
+
 As a manual fallback, rerun the versioned tool install with `--force` and the
 same extras. To return to the preceding release manually, use the earlier tag
 with the same extras:
@@ -97,7 +101,7 @@ is 3.14, which is inside Scribe's `>=3.11,<3.15` range.
 
 ```bash
 omarchy pkg add uv
-uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.16.0
+uv tool install --torch-backend auto --python 3.14 git+https://github.com/pueo-labs/scribe.git@v2.17.0
 uv tool update-shell
 scribe init
 scribe doctor
@@ -137,7 +141,7 @@ this release was not demonstrated on Omarchy hardware.
 
 ```bash
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 scribe voice check
 scribe voice omarchy-install
 ```
@@ -198,13 +202,13 @@ Install tool extras from the Git repository, for example:
 
 ```bash
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[mlx] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[whispercpp] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 uv tool install --force --python 3.14 --torch-backend auto \
-  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[diarize-nemotron] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 uv tool install --torch-backend auto --force --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 ```
 
 The current base install includes the PyTorch and faster-whisper stack, so it is
@@ -238,8 +242,13 @@ contracts before they can become official release artifacts.
 Configuration layers, highest precedence first:
 
 1. CLI flags.
-2. Environment variables and `.env`.
+2. Environment variables, then `.env`.
 3. The [user config file](STORAGE.md).
+
+Scribe reads one `.env` file: the one named by `SCRIBE_ENV_FILE`, or the first found
+in the Scribe config folder, your home folder, and an editable source checkout. A
+`.env` in the folder you run Scribe from is not used, because it could have arrived
+with someone else's files and redirect your transcripts or API keys.
 
 Common environment values:
 

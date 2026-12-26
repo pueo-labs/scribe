@@ -2,11 +2,14 @@
 Unit tests for OpenAITranscriber.
 """
 
+import wave
 from pathlib import Path
 from unittest.mock import MagicMock, Mock, patch
 
 import httpx2
+import numpy as np
 import pytest
+from pydub import AudioSegment
 
 from scribe.core.openai_api import (
     ChunkPlan,
@@ -15,7 +18,7 @@ from scribe.core.openai_api import (
     _deduplicate_overlap,
     _join_chunk_texts,
 )
-from scribe.exceptions import TranscriptionError
+from scribe.exceptions import CircuitBreakerOpen, TranscriptionError
 
 
 class TestOpenAITranscriber:
@@ -764,3 +767,66 @@ def test_cli_openai_partial_chunk_failure_exits_one_with_partial_session_outcome
     assert summary["success"] is False
     assert str(partial_file) in summary["files_created"]
     assert "00:08:59-00:17:58" in summary["error_message"]
+
+
+def _run_chunks(tmp_path: Path, answers: list[object]) -> OpenAITranscriber:
+    """Transcribe one stub chunk per answer; an exception answer is raised."""
+    audio = tmp_path / "talk.mp3"
+    audio.write_bytes(b"x" * 200)
+    chunks = [tmp_path / f"c{index}.mp3" for index in range(len(answers))]
+    for chunk in chunks:
+        chunk.write_bytes(b"x")
+    with patch("scribe.core.openai_api.OpenAI"):
+        transcriber = OpenAITranscriber(api_key="sk-test", use_server_chunking=False)
+    with (
+        patch.object(transcriber, "standardize_audio", return_value=chunks[0]),
+        patch.object(transcriber, "split_audio_on_silence", return_value=chunks),
+        patch.object(transcriber, "transcribe_chunk", side_effect=answers),
+        patch("scribe.core.openai_api.get_audio_duration", return_value=30.0),
+        patch("scribe.core.openai_api.time.sleep"),
+    ):
+        transcriber.transcribe(audio, tmp_path / "out.txt")
+    return transcriber
+
+
+def test_an_outage_keeps_the_chunks_already_transcribed(tmp_path: Path) -> None:
+    with pytest.raises(TranscriptionError, match="partial transcript saved") as raised:
+        _run_chunks(tmp_path, [(True, "Paid words."), CircuitBreakerOpen("OpenAI is unavailable")])
+    assert raised.value.context["missing_ranges"]
+    assert "Paid words." in (tmp_path / "out.partial.txt").read_text(encoding="utf-8")
+
+
+def test_a_silent_chunk_is_not_a_failure(tmp_path: Path) -> None:
+    long = "Words spoken before the break and long enough to be a real transcript file."
+    transcriber = _run_chunks(tmp_path, [(True, long), (True, ""), (True, "Back again now.")])
+    text = (tmp_path / "out.txt").read_text(encoding="utf-8")
+    assert long in text
+    assert "Back again now." in text
+    assert transcriber.last_transcript is not None
+    assert [item.text for item in transcriber.last_transcript.segments] == [long, "Back again now."]
+
+
+@pytest.mark.requires_ffmpeg
+def test_a_person_on_one_channel_is_kept(tmp_path: Path) -> None:
+    rate, second = 16000, 16000
+    tone = (8000 * np.sin(np.arange(20 * second) / 5)).astype(np.int16)
+    left, right = tone.copy(), tone.copy()
+    left[10 * second :] = 0
+    right[: 10 * second] = 0
+    source = tmp_path / "call.wav"
+    with wave.open(str(source), "wb") as stream:
+        stream.setnchannels(2)
+        stream.setsampwidth(2)
+        stream.setframerate(rate)
+        stream.writeframes(np.column_stack([left, right]).tobytes())
+    with patch("scribe.core.openai_api.OpenAI"):
+        transcriber = OpenAITranscriber(api_key="sk-test")
+    result = AudioSegment.from_file(str(transcriber.standardize_audio(source)))
+    assert result[2000:8000].dBFS > -30
+    assert result[12000:18000].dBFS > -30
+
+
+def test_words_after_a_silent_part_are_not_taken_for_overlap() -> None:
+    texts = ["we agreed to ship on friday", "", "ship on friday is what bob said"]
+    joined = _join_chunk_texts(texts, hard_cut_boundaries=[True, True])
+    assert joined == [(0, texts[0]), (2, texts[2])]

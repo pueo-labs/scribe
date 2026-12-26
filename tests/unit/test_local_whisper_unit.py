@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -15,6 +16,13 @@ from scribe.core.local_whisper import (
 from scribe.exceptions import TranscriptionError
 from scribe.models.gpu import GPUConfig
 from scribe.models.transcript import Transcript, TranscriptSegment
+
+
+@pytest.fixture(autouse=True)
+def _ignore_other_gpu_programs() -> Iterator[None]:
+    """Keep the free memory of the machine running the tests out of the results."""
+    with patch("scribe.core.local_whisper.warn_if_gpu_memory_contended", return_value=24.0):
+        yield
 
 
 def _gpu_config() -> GPUConfig:

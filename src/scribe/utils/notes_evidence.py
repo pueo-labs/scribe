@@ -1,4 +1,4 @@
-"""Validate source references on generated next-step bullets.
+"""Validate source references on generated decisions and next steps.
 
 A matching quote is navigable evidence. It is not proof that the bullet
 follows from the source, and it is not an acoustic-accuracy verdict.
@@ -16,9 +16,10 @@ from scribe.utils.notes_content import transcript_body_start
 from scribe.utils.safe_write import atomic_write
 from scribe.utils.transcript_loader import load_transcript_text, read_transcript_bytes
 
-EVIDENCE_SCHEMA = "scribe.notes-evidence/v1"
+EVIDENCE_SCHEMA = "scribe.notes-evidence/v2"
+EVIDENCE_KEYS = ("decisions", "next_steps")
 TRANSCRIPT_SCHEMA = "scribe.transcript/v1"
-PIPELINE = "production notes breakdown with validated next-step references"
+PIPELINE = "production notes breakdown with validated decision and next-step references"
 
 _NON_COMMITMENT = (
     "withdrawn",
@@ -60,7 +61,7 @@ class SourceSnapshot:
 
 @dataclass(frozen=True)
 class ResolvedStep:
-    """A next-step bullet after local reference checks."""
+    """A decision or next step after local reference checks."""
 
     text: str
     status: str
@@ -202,9 +203,9 @@ def catalog_for_prompt(snapshot: SourceSnapshot) -> str:
     """Source ids and excerpts the model may cite. Times are not included."""
     lines = [
         "SOURCE CATALOG",
-        "For each next step, return text, one source_id from this catalog, and a short",
+        "For each decision and next step, return text, one source_id from this catalog, and a short",
         "verbatim quote from that source. Do not invent ids, quotes, owners, deadlines,",
-        "or timestamps. Omit a next step you cannot support.",
+        "or timestamps. Omit a decision or next step you cannot support.",
     ]
     if not snapshot.timing_available:
         lines.append("Audio timing is unavailable for this text snapshot.")
@@ -214,22 +215,23 @@ def catalog_for_prompt(snapshot: SourceSnapshot) -> str:
 
 
 def evidence_breakdown_schema(base: dict[str, Any]) -> dict[str, Any]:
-    """Production breakdown schema with object-valued next steps."""
+    """Production breakdown schema with object-valued decisions and next steps."""
     schema = cast(dict[str, Any], json.loads(json.dumps(base)))
     properties = schema.setdefault("properties", {})
-    properties["next_steps"] = {
-        "type": "array",
-        "items": {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string"},
-                "source_id": {"type": "string"},
-                "quote": {"type": "string"},
+    for key in EVIDENCE_KEYS:
+        properties[key] = {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string"},
+                    "source_id": {"type": "string"},
+                    "quote": {"type": "string"},
+                },
+                "required": ["text", "source_id", "quote"],
+                "additionalProperties": False,
             },
-            "required": ["text", "source_id", "quote"],
-            "additionalProperties": False,
-        },
-    }
+        }
     return schema
 
 
@@ -238,48 +240,39 @@ def _non_commitment(text: str) -> bool:
     return any(phrase in lowered for phrase in _NON_COMMITMENT)
 
 
-def _proposal_refs(item: Any) -> tuple[str, list[tuple[str, str]]] | None:
+def _proposal_refs(item: Any) -> tuple[str, list[tuple[str, str]]]:
+    """The wording of an item and the references it gives, keeping text without any."""
+    if isinstance(item, str):
+        return item.strip(), []
     if not isinstance(item, dict):
-        return None
+        return "", []
     text = item.get("text")
-    source_id = item.get("source_id")
-    quote = item.get("quote")
-    if not isinstance(text, str) or not isinstance(source_id, str) or not isinstance(quote, str):
-        return None
-    cleaned = text.strip()
-    if not cleaned:
-        return None
+    cleaned = text.strip() if isinstance(text, str) else ""
     extra = item.get("refs")
-    refs: list[tuple[str, str]] = []
-    if isinstance(extra, list):
-        for ref in extra:
-            if (
-                isinstance(ref, dict)
-                and isinstance(ref.get("source_id"), str)
-                and isinstance(ref.get("quote"), str)
-            ):
-                refs.append((ref["source_id"].strip(), ref["quote"].strip()))
-    if not refs:
-        refs = [(source_id.strip(), quote.strip())]
+    candidates = extra if isinstance(extra, list) and extra else [item]
+    refs = [
+        (ref["source_id"].strip(), ref["quote"].strip())
+        for ref in candidates
+        if isinstance(ref, dict)
+        and isinstance(ref.get("source_id"), str)
+        and isinstance(ref.get("quote"), str)
+        and ref["source_id"].strip()
+    ]
     return cleaned, refs
 
 
 def merge_step_objects(parts: list[list[Any]]) -> list[dict[str, Any]]:
-    """Dedupe repeated next steps and keep every supporting reference."""
+    """Dedupe repeated items and keep every supporting reference."""
     merged: list[dict[str, Any]] = []
     index_by_text: dict[str, int] = {}
     for part in parts:
         for item in part:
-            parsed = _proposal_refs(item)
-            if parsed is None:
-                merged.append({"text": "", "source_id": "", "quote": "", "malformed": item})
-                continue
-            text, refs = parsed
+            text, refs = _proposal_refs(item)
             key = normalize_quote(text).casefold()
             existing = index_by_text.get(key)
             if existing is None:
                 index_by_text[key] = len(merged)
-                first_id, first_quote = refs[0]
+                first_id, first_quote = refs[0] if refs else ("", "")
                 merged.append(
                     {
                         "text": text,
@@ -300,8 +293,13 @@ def merge_step_objects(parts: list[list[Any]]) -> list[dict[str, Any]]:
     return merged
 
 
-def resolve_next_steps(snapshot: SourceSnapshot, proposals: Any) -> list[ResolvedStep]:
-    """Check each proposal against the snapshot. Invented references stay unverified."""
+def resolve_next_steps(
+    snapshot: SourceSnapshot, proposals: Any, *, decisions: bool = False
+) -> list[ResolvedStep]:
+    """Check each proposal against the snapshot. Invented references stay unverified.
+
+    A decision may be to not do something, so only next steps get the commitment check.
+    """
     if not isinstance(proposals, list):
         return [
             ResolvedStep(
@@ -312,28 +310,13 @@ def resolve_next_steps(snapshot: SourceSnapshot, proposals: Any) -> list[Resolve
                 start=None,
                 end=None,
                 review_warning=None,
-                reason="Next steps were not a list.",
+                reason="The section was not a list.",
             )
         ]
     by_id = {span.source_id: span for span in snapshot.spans}
     resolved: list[ResolvedStep] = []
     for item in proposals:
-        parsed = _proposal_refs(item)
-        if parsed is None:
-            resolved.append(
-                ResolvedStep(
-                    text="" if not isinstance(item, str) else item.strip(),
-                    status="unverified",
-                    source_ids=(),
-                    quotes=(),
-                    start=None,
-                    end=None,
-                    review_warning=None,
-                    reason="Malformed next-step reference.",
-                )
-            )
-            continue
-        text, refs = parsed
+        text, refs = _proposal_refs(item)
         accepted: list[SourceSpan] = []
         accepted_quotes: list[str] = []
         reasons: list[str] = []
@@ -367,7 +350,7 @@ def resolve_next_steps(snapshot: SourceSnapshot, proposals: Any) -> list[Resolve
             )
             continue
         warning = next((span.review_warning for span in accepted if span.review_warning), None)
-        if _non_commitment(text):
+        if not decisions and _non_commitment(text):
             status = "not-a-commitment"
         elif warning:
             status = "source-review"
@@ -403,8 +386,10 @@ def _clock(seconds: float) -> str:
 
 
 def display_bullet(step: ResolvedStep, *, timing_available: bool) -> str:
-    """One Markdown bullet. Unverified steps are not displayed as next steps."""
+    """One Markdown bullet; an item without a valid reference says so."""
     label = step.text
+    if step.status == "unverified":
+        return f"[unverified] {label or 'An item had no readable text.'} (no matching quote found)"
     if step.status == "not-a-commitment":
         label = f"[not a commitment] {label}"
     elif step.status == "source-review":
@@ -421,12 +406,14 @@ def display_bullet(step: ResolvedStep, *, timing_available: bool) -> str:
 
 
 def evidence_lines(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> list[str]:
-    """Renderable next-step lines, omitting unverified bullets."""
-    shown = [step for step in steps if step.status != "unverified"]
-    omitted = sum(1 for step in steps if step.status == "unverified")
-    lines = [display_bullet(step, timing_available=snapshot.timing_available) for step in shown]
-    if omitted:
-        lines.append(f"Unverified next steps omitted: {omitted}.")
+    """Renderable lines for one section, with referenced items first."""
+    ordered = sorted(steps, key=lambda step: step.status == "unverified")
+    return [display_bullet(step, timing_available=snapshot.timing_available) for step in ordered]
+
+
+def limit_lines(snapshot: SourceSnapshot) -> list[str]:
+    """What the references do not show; printed once, after the last section."""
+    lines = []
     if not snapshot.timing_available:
         lines.append("Audio timing is unavailable for this text snapshot.")
     lines.append(
@@ -435,7 +422,25 @@ def evidence_lines(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> list[
     return lines
 
 
-def sidecar_document(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> dict[str, Any]:
+def _records(items: list[ResolvedStep]) -> list[dict[str, Any]]:
+    return [
+        {
+            "text": item.text,
+            "status": item.status,
+            "source_ids": list(item.source_ids),
+            "quotes": list(item.quotes),
+            "start": item.start,
+            "end": item.end,
+            "review_warning": item.review_warning,
+            "reason": item.reason,
+        }
+        for item in items
+    ]
+
+
+def sidecar_document(
+    snapshot: SourceSnapshot, steps: list[ResolvedStep], decisions: list[ResolvedStep] | None = None
+) -> dict[str, Any]:
     """Versioned evidence record. It stores no invented owner or deadline fields."""
     return {
         "schema": EVIDENCE_SCHEMA,
@@ -447,25 +452,23 @@ def sidecar_document(snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> dic
             "Reference validity is not a human-assessed support or omission score, "
             "and it is not acoustic verification."
         ),
-        "steps": [
-            {
-                "text": step.text,
-                "status": step.status,
-                "source_ids": list(step.source_ids),
-                "quotes": list(step.quotes),
-                "start": step.start,
-                "end": step.end,
-                "review_warning": step.review_warning,
-                "reason": step.reason,
-            }
-            for step in steps
-        ],
-        "omitted_unverified": sum(1 for step in steps if step.status == "unverified"),
+        "decisions": _records(decisions or []),
+        "steps": _records(steps),
+        "unverified": sum(
+            1 for item in [*(decisions or []), *steps] if item.status == "unverified"
+        ),
     }
 
 
-def write_sidecar(path: Path, snapshot: SourceSnapshot, steps: list[ResolvedStep]) -> Path:
+def write_sidecar(
+    path: Path,
+    snapshot: SourceSnapshot,
+    steps: list[ResolvedStep],
+    decisions: list[ResolvedStep] | None = None,
+) -> Path:
     """Write the evidence sidecar next to the notes file."""
     return atomic_write(
-        path, json.dumps(sidecar_document(snapshot, steps), indent=2, ensure_ascii=False) + "\n"
+        path,
+        json.dumps(sidecar_document(snapshot, steps, decisions), indent=2, ensure_ascii=False)
+        + "\n",
     )

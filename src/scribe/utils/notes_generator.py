@@ -32,10 +32,12 @@ from scribe.utils.notes_content import (
     transcript_body,
 )
 from scribe.utils.notes_evidence import (
+    EVIDENCE_KEYS,
     SourceSnapshot,
     catalog_for_prompt,
     evidence_breakdown_schema,
     evidence_lines,
+    limit_lines,
     merge_step_objects,
     resolve_next_steps,
     snapshot_from_text,
@@ -340,13 +342,20 @@ class NotesGenerator:
         structure_detail = self._validate_output(refined_breakdown)
         logger.info("Structure/detail diagnostic: %.3f", structure_detail)
         evidence_steps = None
+        evidence_decisions = None
         if self._evidence_snapshot is not None:
             evidence_steps = resolve_next_steps(
                 self._evidence_snapshot, refined_breakdown.get("next_steps")
             )
-            refined_breakdown["next_steps"] = evidence_lines(
-                self._evidence_snapshot, evidence_steps
+            evidence_decisions = resolve_next_steps(
+                self._evidence_snapshot, refined_breakdown.get("decisions"), decisions=True
             )
+            for key, items in (("next_steps", evidence_steps), ("decisions", evidence_decisions)):
+                refined_breakdown[key] = evidence_lines(self._evidence_snapshot, items)
+            for key in ("next_steps", "decisions"):
+                if refined_breakdown[key]:
+                    refined_breakdown[key] += limit_lines(self._evidence_snapshot)
+                    break
 
         # Step 6: Format as Markdown
         markdown_content = self._format_markdown(summary, refined_breakdown, transcript_data)
@@ -358,6 +367,7 @@ class NotesGenerator:
                 final_path.with_suffix(".evidence.json"),
                 self._evidence_snapshot,
                 evidence_steps,
+                evidence_decisions,
             )
 
         total_duration = time.time() - start_time
@@ -844,31 +854,15 @@ class NotesGenerator:
         Lossless union of multiple breakdowns with simple de-dup on exact sentences.
         Conflicts are preserved as distinct bullets.
         """
-        merged: dict[str, list[Any]] = {k: [] for k in BREAKDOWN_KEYS}
-        seen: dict[str, set[str]] = {k: set() for k in BREAKDOWN_KEYS}
-        next_step_parts: list[list[Any]] = []
-        for b in parts:
-            next_step_parts.append(list(b.get("next_steps", [])))
-            for k in BREAKDOWN_KEYS:
-                if k == "next_steps":
-                    continue
-                for bullet in b.get(k, []):
-                    if not isinstance(bullet, str):
-                        continue
-                    s = bullet.strip()
-                    if s and s not in seen[k]:
-                        merged[k].append(s)
-                        seen[k].add(s)
-        if self._evidence_snapshot_or_none() is not None:
-            merged["next_steps"] = merge_step_objects(next_step_parts)
-        else:
-            for bullet in (item for part in next_step_parts for item in part):
-                if not isinstance(bullet, str):
-                    continue
-                s = bullet.strip()
-                if s and s not in seen["next_steps"]:
-                    merged["next_steps"].append(s)
-                    seen["next_steps"].add(s)
+        referenced = EVIDENCE_KEYS if self._evidence_snapshot_or_none() is not None else ()
+        merged: dict[str, list[Any]] = {}
+        for key in BREAKDOWN_KEYS:
+            sections = [list(part.get(key, [])) for part in parts]
+            if key in referenced:
+                merged[key] = merge_step_objects(sections)
+                continue
+            bullets = [item.strip() for part in sections for item in part if isinstance(item, str)]
+            merged[key] = list(dict.fromkeys(bullet for bullet in bullets if bullet))
         return merged
 
     # ---------------- Validation, Formatting, Helpers ----------------
@@ -883,9 +877,9 @@ class NotesGenerator:
             if key not in breakdown:
                 raise ValidationError(f"Missing required section: {key}")
             values = breakdown[key]
-            if key == "next_steps" and evidence:
+            if key in EVIDENCE_KEYS and evidence:
                 if not isinstance(values, list):
-                    raise ValidationError("Section next_steps must be a list")
+                    raise ValidationError(f"Section {key} must be a list")
                 # Item shape is checked locally. A string or partial object is
                 # unverified, not a reason to discard the rest of the note.
                 continue

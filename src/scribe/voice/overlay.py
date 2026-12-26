@@ -7,6 +7,7 @@ terminal. A separate GTK or Quickshell window is not part of this path.
 
 from __future__ import annotations
 
+import os
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -20,7 +21,6 @@ _LOCAL_KEYS = {
     "d": "DICTATE",
     "x": "CANCEL",
     "y": "COPY",
-    "i": "INSERT",
     "a": "READ",
 }
 
@@ -69,7 +69,7 @@ def render_overlay(snapshot: Mapping[str, Any]) -> Panel:
             Text("  Super+Alt+D dictate    Super+Alt+Shift+D cancel"),
             Text("  Super+Alt+Y copy       Super+Alt+I insert"),
             Text("  Super+Alt+A read       Super+Alt+O this overlay"),
-            Text("This window: d dictate, x cancel, y copy, i insert, a read, q close"),
+            Text("This window: d dictate, x cancel, y copy, a read, q close"),
             Text(
                 "Experimental local voice. This panel is not a hardware validation.",
                 style="dim",
@@ -214,5 +214,7 @@ def _read_key() -> str | None:
         readable, _writable, _errors = select.select([sys.stdin], [], [], 0)
         if not readable:
             return None
-        value = sys.stdin.read(1)
-        return value.lower() if value else None
+        # Different waiting characters are a paste or an escape sequence, not a key. One
+        # character several times is a key that was pressed again or held.
+        value = os.read(sys.stdin.fileno(), 4096).decode("utf-8", "replace")
+        return value[0].lower() if len(set(value)) == 1 else None

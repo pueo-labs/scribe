@@ -15,6 +15,7 @@ dependency is absent.
 
 from __future__ import annotations
 
+import os
 import queue
 import re
 import threading
@@ -260,6 +261,23 @@ def clipboard_paste(*, attempts: int = 5) -> str | None:  # pragma: no cover - c
                 return None
             time.sleep(0.05)
     return None
+
+
+def clipboard_holds_other_content() -> bool:
+    """Whether Windows has an image, files, or other non-text content on the clipboard.
+
+    ``clipboard_paste`` returns an empty string for these, so writing that back would
+    erase them.
+    """
+    if os.name != "nt":
+        return False
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32")  # type: ignore[attr-defined,unused-ignore]
+    unicode_text = 13
+    return bool(user32.CountClipboardFormats()) and not user32.IsClipboardFormatAvailable(
+        unicode_text
+    )
 
 
 def paste_modifier_name(system: str | None = None) -> str:

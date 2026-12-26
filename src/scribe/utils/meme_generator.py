@@ -13,14 +13,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypedDict, cast
 
-from dotenv import find_dotenv, load_dotenv
+from dotenv import load_dotenv
 from openai import AuthenticationError, OpenAI
 
+from scribe.models.config import _find_env_file
 from scribe.providers.openai_models import CHAT_MODEL, IMAGE_MODEL
 from scribe.utils.transcript_loader import load_transcript_text
 
 # Load environment
-load_dotenv(find_dotenv(usecwd=True), override=False)
+if _env_file := _find_env_file():
+    load_dotenv(_env_file, override=False)
 
 logger = logging.getLogger("meme_generator")
 # Use universal SCRIBE_LOG_LEVEL, fall back to MEME_LOG_LEVEL for backward compat

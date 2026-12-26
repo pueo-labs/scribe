@@ -9,7 +9,7 @@ As an installed `uv` tool:
 
 ```bash
 uv tool install --force --torch-backend auto --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 scribe tray --setup
 scribe tray --check
 ```
@@ -168,7 +168,7 @@ Install the tray extra, then add only the marked user blocks:
 
 ```bash
 uv tool install --force --torch-backend auto --python 3.14 \
-  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.16.0"
+  "scribe[tray] @ git+https://github.com/pueo-labs/scribe.git@v2.17.0"
 scribe voice check
 scribe voice omarchy-install
 ```
@@ -192,7 +192,7 @@ The installed chords, which you must confirm with Super+K, are:
 | Super+Alt+O | Open the terminal overlay |
 
 The overlay launcher is `omarchy-launch-tui scribe voice overlay`. Inside the
-overlay, `d`, `x`, `y`, `i`, `a`, and `q` dictate, cancel, copy, insert, read,
+overlay, `d`, `x`, `y`, `a`, and `q` dictate, cancel, copy, read,
 and close the panel. Closing the panel does not stop the owner. `scribe voice
 stop` does. A second `scribe voice serve` exits without loading another model.
 

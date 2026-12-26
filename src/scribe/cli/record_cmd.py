@@ -175,6 +175,7 @@ def _prepare_recording_audio(
             console.print("[cyan]Converting to compressed MP3...[/cyan]")
             try:
                 from scribe.core.converter import Converter
+                from scribe.core.openai_api import splits_long_audio
 
                 converter = Converter()
                 audio_file = converter.convert_to_mp3(
@@ -183,7 +184,7 @@ def _prepare_recording_audio(
                     bitrate=48,
                 )
                 compressed_size_mb = audio_file.stat().st_size / (1024 * 1024)
-                if compressed_size_mb > 24:
+                if compressed_size_mb > 24 and not splits_long_audio(audio_file):
                     console.print(
                         "[yellow]Tip: Try using local GPU transcription for very long recordings[/yellow]"
                     )
@@ -390,7 +391,7 @@ def run_record_command(request: RecordCommandRequest, deps: RecordCommandDeps) -
                     )
                     console.print()
                     console.print(f"[bold cyan]{style_display}:[/bold cyan]")
-                    console.print(f"[white]{joke_text}[/white]")
+                    console.print(f"[white]{escape(joke_text)}[/white]")
                     console.print()
                     session.joke_data = {"text": joke_text, "style": comedy_style}
                 else:

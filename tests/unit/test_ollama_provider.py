@@ -103,6 +103,16 @@ class TestChatCompletion:
         assert captured["options"]["num_predict"] == 64
         assert captured["options"]["temperature"] == 0.3
 
+    def test_thinking_is_off_unless_asked_for(self):
+        """A reasoning model can otherwise use every output token and return no answer."""
+        provider = _make_provider()
+        captured: dict = {}
+        provider._post_chat = lambda payload: captured.update(payload) or _native_response("x")
+        provider.chat_completion([{"role": "user", "content": "hi"}], max_tokens=2000)
+        assert captured["think"] is False
+        provider.chat_completion([{"role": "user", "content": "hi"}], think=True)
+        assert captured["think"] is True
+
     def test_num_gpu_passed_when_env_set(self, monkeypatch):
         monkeypatch.setenv("SCRIBE_OLLAMA_NUM_GPU", "999")
         provider = _make_provider()

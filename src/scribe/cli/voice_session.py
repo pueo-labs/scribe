@@ -19,6 +19,7 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from scribe.utils.logging import console
 
@@ -33,7 +34,8 @@ voice_app = typer.Typer(
 
 def _spawn_owner() -> None:
     """Start one detached owner. The resident lock rejects a second process."""
-    command = [sys.executable, "-m", "scribe", "voice", "serve"]
+    # -P keeps Python from importing a scribe.py in the folder this was run from.
+    command = [sys.executable, "-P", "-m", "scribe", "voice", "serve"]
     if os.name == "nt":
         creationflags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(
             subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200
@@ -63,7 +65,7 @@ def _transact(command: str, *, autostart: bool) -> dict[str, object]:
     try:
         return transact(command, spawn=_spawn_owner if autostart else None)
     except (ControlError, OSError) as error:
-        console.print(f"[red]{error}[/red]")
+        console.print(f"[red]{escape(str(error))}[/red]")
         raise typer.Exit(1) from error
 
 
@@ -78,9 +80,9 @@ def _print_response(payload: dict[str, object]) -> None:
     console.print(line)
     if transcript:
         preview = str(transcript)
-        console.print(preview if len(preview) <= 240 else preview[:237] + "...")
+        console.print(preview if len(preview) <= 240 else preview[:237] + "...", markup=False)
     if error:
-        console.print(f"[red]{error}[/red]")
+        console.print(f"[red]{escape(str(error))}[/red]")
     console.print("[dim]Experimental. This command did not validate Omarchy hardware.[/dim]")
 
 

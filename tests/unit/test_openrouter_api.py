@@ -651,3 +651,33 @@ def test_standardization_uses_streaming_converter(converter_class, tmp_path: Pat
         output_file=expected,
         bitrate=48,
     )
+
+
+def test_a_silent_part_is_paid_for_and_does_not_end_the_transcription(tmp_path: Path) -> None:
+    source = tmp_path / "meeting.wav"
+    source.write_bytes(b"source")
+    chunks = [tmp_path / f"chunk_{index}.mp3" for index in range(3)]
+    for chunk in chunks:
+        chunk.write_bytes(b"audio")
+    texts = iter(["Before the break.", "", "After the break."])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/key"):
+            return _account_ok()
+        usage = {"seconds": 5.0, "cost": 0.01}
+        return httpx.Response(200, json={"text": next(texts), "usage": usage})
+
+    transcriber = _transcriber(httpx.MockTransport(handler), attempts=1)
+    standardize, split = _mock_audio_pipeline(transcriber, source, chunks)
+    with (
+        standardize,
+        split,
+        patch("scribe.core.openrouter_api.get_audio_duration", return_value=15.0),
+    ):
+        transcriber.transcribe(source)
+
+    transcript = transcriber.last_transcript
+    assert transcript is not None
+    assert [item.text for item in transcript.segments] == ["Before the break.", "After the break."]
+    assert transcript.metadata["reported_cost_usd"] == pytest.approx(0.03)
+    assert transcript.metadata["completed_chunks"] == 3

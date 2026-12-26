@@ -5,11 +5,13 @@ This module provides validation functions to ensure audio files
 are within acceptable limits before processing.
 """
 
+import subprocess
 from pathlib import Path
 
 from scribe.exceptions import ValidationError
 from scribe.utils.audio import get_audio_duration
 from scribe.utils.logging import get_logger
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffprobe_path
 
 logger = get_logger(__name__)
 
@@ -76,6 +78,34 @@ def validate_audio_duration(file_path: Path, max_duration_hours: float = 12.0) -
     return duration_seconds
 
 
+def reject_linked_media(file_path: Path) -> None:
+    """Refuse a playlist or manifest that is named like a media file.
+
+    FFmpeg and libraries built on it would open whatever addresses it lists.
+    """
+    ffprobe = get_ffprobe_path()
+    if ffprobe is None:
+        return
+    try:
+        result = subprocess.run(  # noqa: S603 - trusted local ffprobe binary
+            [str(ffprobe), "-v", "error", *MEDIA_INPUT_OPTIONS, "--", str(file_path.resolve())],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
+    if result.returncode != 0 and "whitelist" in result.stderr.lower():
+        raise ValidationError(
+            f"{file_path.name} is not a supported audio or video format",
+            context={"file_path": str(file_path)},
+        )
+
+
 def validate_audio_file(
     file_path: Path, max_size_gb: float = 25.0, max_duration_hours: float = 12.0
 ) -> float | None:
@@ -93,6 +123,8 @@ def validate_audio_file(
     Raises:
         ValidationError: If file exceeds any limit
     """
+    reject_linked_media(file_path)
+
     # Validate file size
     validate_file_size(file_path, max_size_gb)
 

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from scribe.exceptions import DownloadError
-from scribe.utils.network import safe_url_for_logs
+from scribe.utils.network import local_urls_allowed, only_public_addresses, safe_url_for_logs
 from scribe.utils.validation import validate_media_url
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,7 @@ class URLDownloader:
         self.progress_callback = progress_callback
         self.cookies_from_browser = cookies_from_browser
         self._download_started_at: float | None = None
-        self._existing_paths: set[Path] = set()
+        self._work_dir = self.output_dir
 
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -93,16 +93,16 @@ class URLDownloader:
         safe_url = safe_url_for_logs(validated_url)
         logger.info("Downloading from URL: %s", safe_url)
         self._download_started_at = time.monotonic()
-        self._existing_paths = {
-            path.resolve() for path in self.output_dir.iterdir() if path.exists()
-        }
 
-        # Build yt-dlp options
+        # A fresh folder: yt-dlp keeps an existing file with the same title, and Scribe
+        # would then transcribe, and could delete, an older download.
+        self._work_dir = Path(tempfile.mkdtemp(prefix=".scribe-dl-", dir=self.output_dir))
         ydl_opts = self._build_options()
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with only_public_addresses() as blocked, yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 self._install_request_guard(ydl)
+                self._keep_ffmpeg_off_the_network()
                 # Extract info first to validate before downloading
                 info = ydl.extract_info(validated_url, download=False)
                 if info is None:
@@ -153,6 +153,7 @@ class URLDownloader:
                         context={"url": safe_url, "size_bytes": actual_size},
                     )
 
+                downloaded_file = self._keep(downloaded_file)
                 logger.info(f"Downloaded to: {downloaded_file}")
 
                 return DownloadResult(
@@ -165,6 +166,12 @@ class URLDownloader:
         except DownloadError:
             raise
         except Exception as e:
+            if blocked:
+                raise DownloadError(
+                    f"Refused a connection to a local or internal address ({blocked[0]}). "
+                    "Set SCRIBE_ALLOW_LOCAL_URLS=1 to allow it.",
+                    context={"url": safe_url},
+                ) from e
             error_msg = str(e)
             # Provide user-friendly messages for common errors
             if "is not a valid URL" in error_msg or "Unsupported URL" in error_msg:
@@ -191,6 +198,17 @@ class URLDownloader:
                     context={"url": safe_url},
                 ) from e
             raise DownloadError("Download failed", context={"url": safe_url}) from e
+        finally:
+            shutil.rmtree(self._work_dir, ignore_errors=True)
+
+    def _keep(self, downloaded: Path) -> Path:
+        """Move a finished download into the output folder under a free name."""
+        target = self.output_dir / downloaded.name
+        number = 2
+        while target.exists():
+            target = self.output_dir / f"{downloaded.stem}_{number}{downloaded.suffix}"
+            number += 1
+        return downloaded.rename(target)
 
     @property
     def max_bytes(self) -> int:
@@ -227,10 +245,29 @@ class URLDownloader:
 
         ydl.urlopen = guarded_urlopen
 
+    @staticmethod
+    def _keep_ffmpeg_off_the_network() -> None:
+        """Stop yt-dlp from handing a stream to FFmpeg, which connects without our checks."""
+        if local_urls_allowed():
+            return
+        try:
+            from yt_dlp.downloader.external import FFmpegFD  # type: ignore[import-untyped]
+        except ImportError:
+            return
+
+        def refuse(*_args: Any, **_options: Any) -> bool:
+            raise DownloadError(
+                "This stream needs FFmpeg to connect to addresses Scribe cannot check, as live "
+                "and some protected streams do. Set SCRIBE_ALLOW_LOCAL_URLS=1 if you trust it."
+            )
+
+        FFmpegFD.available = classmethod(lambda _cls, path=None: False)  # noqa: ARG005
+        FFmpegFD.real_download = refuse
+
     def _build_options(self) -> dict[str, Any]:
         """Build yt-dlp options dict."""
         opts: dict[str, Any] = {
-            "outtmpl": str(self.output_dir / "%(title).100s.%(ext)s"),
+            "outtmpl": str(self._work_dir / "%(title).100s.%(ext)s"),
             "socket_timeout": self.timeout,
             "max_filesize": self.max_bytes,
             "retries": 10,
@@ -305,36 +342,31 @@ class URLDownloader:
                 return 0.0
 
         candidates = sorted(
-            self.output_dir.iterdir(),
+            self._work_dir.iterdir(),
             key=_safe_mtime,
             reverse=True,
         )
         for candidate in candidates:
-            if (
-                candidate.resolve() not in self._existing_paths
-                and candidate.is_file()
-                and candidate.suffix.lower()
-                in (
-                    ".wav",
-                    ".mp3",
-                    ".m4a",
-                    ".mp4",
-                    ".mkv",
-                    ".webm",
-                    ".ogg",
-                    ".opus",
-                    ".flac",
-                )
+            if candidate.is_file() and candidate.suffix.lower() in (
+                ".wav",
+                ".mp3",
+                ".m4a",
+                ".mp4",
+                ".mkv",
+                ".webm",
+                ".ogg",
+                ".opus",
+                ".flac",
             ):
                 return candidate
 
         return None
 
     def _contained_file(self, candidate: Path) -> Path | None:
-        """Return a regular candidate only when it stays below output_dir."""
+        """Return a regular candidate only when it stays below the download folder."""
         try:
             resolved = candidate.resolve(strict=True)
-            resolved.relative_to(self.output_dir.resolve(strict=True))
+            resolved.relative_to(self._work_dir.resolve(strict=True))
         except (OSError, ValueError):
             return None
         return resolved if resolved.is_file() else None

@@ -27,16 +27,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from dotenv import find_dotenv, load_dotenv
+from dotenv import load_dotenv
 from openai import AuthenticationError, OpenAI
 
+from scribe.models.config import _find_env_file
 from scribe.providers.openai_models import CHAT_MODEL
 from scribe.utils.transcript_loader import load_transcript_text
 
 # -----------------------------------------------------------------------------
 # .env and logging
 # -----------------------------------------------------------------------------
-load_dotenv(find_dotenv(usecwd=True), override=False)
+if _env_file := _find_env_file():
+    load_dotenv(_env_file, override=False)
 
 logger = logging.getLogger("agentic_humor")
 # Use universal SCRIBE_LOG_LEVEL, fall back to HUMOR_LOG_LEVEL for backward compat

@@ -5,14 +5,18 @@ This module provides comprehensive validation functions for all user inputs,
 file paths, API keys, and configuration values with clear error messages.
 """
 
-import os
 import re
 from pathlib import Path
 
 import deal
 
 from scribe.exceptions import ValidationError
-from scribe.utils.network import OutboundURLPolicyError, safe_url_for_logs, validate_public_url
+from scribe.utils.network import (
+    OutboundURLPolicyError,
+    local_urls_allowed,
+    safe_url_for_logs,
+    validate_public_url,
+)
 from scribe.utils.platform import normalize_path
 
 
@@ -649,8 +653,7 @@ def validate_media_url(url: str) -> str:
 
     # Refuse loopback/internal targets by default, including public names that resolve
     # to a non-public address. A user with a local media server can explicitly opt in.
-    allow_local = os.getenv("SCRIBE_ALLOW_LOCAL_URLS", "").strip().lower() in ("1", "true", "yes")
-    if not allow_local:
+    if not local_urls_allowed():
         try:
             validate_public_url(url, allowed_schemes=frozenset({"http", "https"}))
         except OutboundURLPolicyError as error:

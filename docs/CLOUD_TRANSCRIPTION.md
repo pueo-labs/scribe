@@ -25,7 +25,8 @@ transmission is permitted.
 ## OpenRouter setup
 
 Create an OpenRouter key, then put it in your user environment or an untracked
-`.env` file. Do not put a key in `config.toml`, a command argument, source control,
+`.env` file in the [Scribe config folder](STORAGE.md) or your home folder. Scribe does
+not read a `.env` from the folder you run it in. Do not put a key in `config.toml`, a command argument, source control,
 an issue, or a support bundle.
 
 PowerShell for the current terminal:

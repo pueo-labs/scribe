@@ -56,13 +56,24 @@ from scribe.utils.files import (
     verify_file_content,
 )
 from scribe.utils.logging import console, get_logger
-from scribe.utils.platform import get_ffmpeg_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, get_ffmpeg_path
 from scribe.utils.resilience import retry_backoff_seconds
+from scribe.utils.resource_limits import reject_linked_media
 from scribe.utils.safe_write import atomic_write
 
 logger = get_logger(__name__)
 _MP3_DURATION_MARGIN_MS = 250
 _OVERLAP_TOKEN_EDGE_RE = re.compile(r"^\W+|\W+$", re.UNICODE)
+
+
+# OpenAI has an undocumented limit of about 1400 seconds per file; leave a margin.
+SPLIT_ABOVE_SECONDS = 1300
+
+
+def splits_long_audio(path: Path) -> bool:
+    """Whether this file is sent in parts, so its total size does not matter."""
+    duration = get_audio_duration(path)
+    return duration is not None and duration > SPLIT_ABOVE_SECONDS
 
 
 @dataclass(frozen=True)
@@ -121,6 +132,8 @@ def _join_chunk_texts(
     for idx, raw_text in enumerate(texts):
         text = raw_text.strip()
         if not text:
+            # The words before a silent part do not overlap the words after it.
+            previous_text = ""
             continue
         if (
             idx > 0
@@ -512,34 +525,22 @@ class OpenAITranscriber:
             f"Standardizing audio (phase-safe mono, 16kHz, {target_bitrate_kbps}kbps MP3)..."
         )
 
+        reject_linked_media(input_path)
         audio = AudioSegment.from_file(str(input_path))
         logger.debug(f"Source: {len(audio) / 1000:.1f}s, {audio.channels}ch, {audio.frame_rate}Hz")
 
         use_channel = None
 
-        # Analyze stereo for phase issues
+        # Averaging keeps a person who is on one channel only. It fails only when the
+        # channels cancel each other out, which has to hold for the whole recording.
         if audio.channels >= 2:
-            probe = audio[: min(30_000, len(audio))]
-            samples = np.array(probe.get_array_of_samples()).reshape((-1, audio.channels))
-            max_amplitude = float(1 << max(7, 8 * int(getattr(probe, "sample_width", 2)) - 1))
-
-            L = samples[:, 0].astype(np.float64)
-            R = samples[:, 1].astype(np.float64)
-            if float(np.std(L)) > 0.0 and float(np.std(R)) > 0.0:
-                corr = float(np.corrcoef(L, R)[0, 1])
-            else:
-                corr = 1.0
-            rmsL = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(L * L)) / max_amplitude))
-            rmsR = 20.0 * np.log10(max(1e-9, np.sqrt(np.mean(R * R)) / max_amplitude))
-
-            logger.debug(
-                f"Stereo analysis: corr={corr:+.3f}, rmsL={rmsL:.1f}dBFS, rmsR={rmsR:.1f}dBFS"
-            )
-
-            # Pick single channel if phase issues or imbalance
-            if corr < -0.5 or abs(rmsL - rmsR) > 6.0:
-                use_channel = "L" if rmsL >= rmsR else "R"
-                logger.info(f"Phase/imbalance detected. Using {use_channel}-only channel.")
+            step = max(1, audio.frame_rate // 4000)
+            samples = np.array(audio.get_array_of_samples()).reshape((-1, audio.channels))
+            pair = samples[::step, :2].astype(np.float64)
+            level = pair.std(axis=0)
+            if level.min() > 0 and float(np.corrcoef(pair[:, 0], pair[:, 1])[0, 1]) < -0.5:
+                use_channel = "L" if level[0] >= level[1] else "R"
+                logger.info(f"The channels cancel out. Using the {use_channel} channel only.")
 
         # Convert to mono
         if use_channel and audio.channels >= 2:
@@ -700,6 +701,7 @@ class OpenAITranscriber:
                         "-y",
                         "-ss",
                         f"{export_start_ms / 1000:.3f}",
+                        *MEDIA_INPUT_OPTIONS,
                         "-i",
                         str(file_path),
                         "-t",
@@ -776,7 +778,7 @@ class OpenAITranscriber:
                     text = response.text if hasattr(response, "text") else str(response)
 
                     record_api_success()
-                    return True, text
+                    return True, text or ""
 
             except CircuitBreakerOpen:
                 raise
@@ -844,9 +846,7 @@ class OpenAITranscriber:
         # Check duration to decide chunking strategy
         duration = get_audio_duration(audio_path)
 
-        # OpenAI has an undocumented ~1400 second (23 minute) limit per file
-        # Use client-side chunking for longer files
-        if duration and duration > 1300:  # 21.6 minutes, leave buffer
+        if duration and duration > SPLIT_ABOVE_SECONDS:
             logger.info(f"Audio is {duration / 60:.1f} minutes, using client-side chunking")
             self.use_server_chunking = False
 
@@ -916,11 +916,22 @@ class OpenAITranscriber:
                         f"Transcribing chunk {plan.index}/{len(chunk_paths)}: {plan.path.name}"
                     )
 
-                    success, text = self.transcribe_chunk(plan.path, prompt=effective_prompt)
+                    outage = False
+                    try:
+                        success, text = self.transcribe_chunk(plan.path, prompt=effective_prompt)
+                    except CircuitBreakerOpen as error:
+                        # Keep the chunks that were transcribed and paid for.
+                        logger.warning("OpenAI is unavailable: %s", error)
+                        success, text, outage = False, None, True
 
-                    if success and text and text.strip():
+                    if success and text is not None:
                         chunk_results.append((plan, text.strip()))
-                        logger.debug(f"Chunk {plan.index} transcribed: {len(text)} characters")
+                        if not text.strip():
+                            console.print(
+                                "[yellow]No speech was returned for "
+                                f"{_format_clock_ms(plan.start_ms)} to "
+                                f"{_format_clock_ms(plan.end_ms)}.[/yellow]"
+                            )
                     else:
                         chunk_results.append((plan, None))
                         failed_plans.append(plan)
@@ -930,8 +941,8 @@ class OpenAITranscriber:
                             _format_clock_ms(plan.start_ms),
                             _format_clock_ms(plan.end_ms),
                         )
-                        if self._last_chunk_auth_error is not None:
-                            auth_failed = True
+                        if outage or self._last_chunk_auth_error is not None:
+                            auth_failed = self._last_chunk_auth_error is not None
                             for remaining in chunk_plans[pos + 1 :]:
                                 chunk_results.append((remaining, None))
                                 failed_plans.append(remaining)
@@ -946,7 +957,7 @@ class OpenAITranscriber:
             logger.info("Combining transcripts...")
 
             succeeded = [(plan, text) for plan, text in chunk_results if text is not None]
-            if not succeeded:
+            if not any(text for _, text in succeeded):
                 context: dict[str, Any] = {"chunks": len(chunk_paths)}
                 if auth_failed and self._last_chunk_auth_error:
                     context["auth_error"] = self._last_chunk_auth_error
@@ -990,6 +1001,9 @@ class OpenAITranscriber:
                         lines.append("")
                         previous_completed_text = ""
                         previous_had_hard_cut = False
+                        continue
+                    if not text.strip():
+                        previous_completed_text = ""
                         continue
                     cleaned = (
                         _deduplicate_overlap(previous_completed_text, text)

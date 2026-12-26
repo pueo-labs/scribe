@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shutil
 import subprocess
+import sys
 import urllib.error
 from pathlib import Path
 from typing import Any
@@ -266,7 +269,8 @@ def test_update_to_explicit_tag_runs_exact_uv_argv_without_network() -> None:
             "fetch_latest_release",
             side_effect=AssertionError("must not query GitHub for explicit --to"),
         ),
-        patch.object(update_mod.shutil, "which", return_value="/usr/bin/uv"),
+        patch("shutil.which", return_value="/usr/bin/uv"),
+        patch.object(update_mod, "_updates_in_place", return_value=True),
         patch.object(update_mod.subprocess, "run", run_mock),
     ):
         result = runner.invoke(
@@ -452,8 +456,43 @@ def test_update_interactive_decline_and_missing_uv(monkeypatch: pytest.MonkeyPat
     with (
         patch.object(update_mod, "detect_install_info", return_value=info),
         patch.object(update_mod, "fetch_latest_release", return_value=release),
-        patch.object(update_mod.shutil, "which", return_value=None),
+        patch("shutil.which", return_value=None),
     ):
         missing_uv = runner.invoke(app, ["update", "--yes"])
     assert missing_uv.exit_code == 1
     assert "not found on PATH" in missing_uv.output
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Only Windows locks running programs")
+@pytest.mark.parametrize("busy", [False, True])
+def test_windows_update_waits_for_scribe_to_close(tmp_path: Path, busy: bool) -> None:
+    """uv would otherwise delete part of the environment that is running it."""
+    environment, marker = tmp_path / "tool", tmp_path / "ran.txt"
+    environment.mkdir()
+    program = environment / "sleeper.exe"
+    shutil.copy(Path(os.environ["SYSTEMROOT"]) / "System32/PING.EXE", program)
+    started: list[subprocess.Popen[bytes]] = []
+    launch = subprocess.Popen
+
+    def capture(*args: object, **options: object) -> subprocess.Popen[bytes]:
+        options["creationflags"] = subprocess.CREATE_NO_WINDOW
+        started.append(launch(*args, **options))  # type: ignore[call-overload]
+        return started[-1]
+
+    count = "30" if busy else "1"
+    other = launch([str(program), "-n", count, "127.0.0.1"], stdout=subprocess.DEVNULL)
+    command = [sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"]
+    try:
+        with (
+            patch.object(update_mod.sys, "prefix", str(environment)),
+            patch.object(update_mod, "default_log_dir", return_value=tmp_path / "logs"),
+            patch.object(update_mod.subprocess, "Popen", capture),
+        ):
+            update_mod._hand_over_on_windows(command, wait=False)
+        assert started[0].wait(timeout=90) == (1 if busy else 0)
+    finally:
+        other.kill()
+        other.wait()
+    assert marker.exists() is not busy
+    outcome = (tmp_path / "logs" / "update.log").read_text(encoding="utf-8")
+    assert ("Scribe was running" if busy else "updated") in outcome

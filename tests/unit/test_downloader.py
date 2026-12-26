@@ -88,19 +88,21 @@ class TestURLDownloader:
     @patch("scribe.core.downloader.yt_dlp", create=True)
     def test_download_success(self, _mock_yt_dlp_module, tmp_path):
         """Test successful download flow."""
-        # Create a fake downloaded file
-        fake_file = tmp_path / "Test_Video.wav"
-        fake_file.write_text("fake audio data")
+        # An older download with the same title must be neither used nor changed.
+        older = tmp_path / "Test_Video.wav"
+        older.write_text("last week")
+        info = {"title": "Test Video", "duration": 180}
 
-        info = {
-            "title": "Test Video",
-            "duration": 180,
-            "requested_downloads": [{"filepath": str(fake_file)}],
-        }
+        def extract_info(_url, download):
+            if not download:
+                return info
+            fake_file = dl._work_dir / "Test_Video.wav"
+            fake_file.write_text("fake audio data")
+            return {**info, "requested_downloads": [{"filepath": str(fake_file)}]}
 
         # Mock yt-dlp - extract_info called twice: once dry-run, once with download
         mock_ydl = MagicMock()
-        mock_ydl.extract_info.return_value = info
+        mock_ydl.extract_info.side_effect = extract_info
         mock_ydl.__enter__ = MagicMock(return_value=mock_ydl)
         mock_ydl.__exit__ = MagicMock(return_value=False)
 
@@ -110,7 +112,10 @@ class TestURLDownloader:
 
         assert result.title == "Test Video"
         assert result.duration == 180
-        assert result.file_path == fake_file
+        assert result.file_path == tmp_path / "Test_Video_2.wav"
+        assert result.file_path.read_text() == "fake audio data"
+        assert older.read_text() == "last week"
+        assert sorted(tmp_path.iterdir()) == [older, result.file_path]
         assert result.source_url == "https://youtube.com/watch?v=abc123"
 
     @patch("scribe.core.downloader.yt_dlp", create=True)

@@ -1,0 +1,467 @@
+{
+ "schema": "scribe.notes-benchmark/v1",
+ "note": "Synthetic meetings written for this benchmark. No real people or recordings.",
+ "meetings": [
+  {
+   "id": "joke",
+   "checks": "a joke that sounds like a task",
+   "transcript": [
+    "Priya: Morning everyone. Three things today: the garden signs, the opening date, and the volunteer rota.",
+    "Tom: The signs came back from the printer and they look good, but two have the wrong opening hours on them.",
+    "Priya: Right. Tom, can you ask the printer to redo those two signs by Wednesday?",
+    "Tom: Yes, I will send them the corrected hours by Wednesday.",
+    "Lena: And if it rains on opening day, Tom can personally hold an umbrella over all four hundred visitors.",
+    "Tom: Very funny. I will buy four hundred ponchos out of my own pocket while I am at it.",
+    "Priya: Please do not. On the date, are we happy with Saturday the ninth of May?",
+    "Lena: Yes, the ninth works for the school group as well.",
+    "Priya: Good, then we open on Saturday the ninth of May. That is settled.",
+    "Lena: I will draft the volunteer rota and share it on Monday.",
+    "Priya: Perfect. Thanks, both of you. That is everything from me."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "ninth",
+       "9"
+      ],
+      [
+       "may"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "sign",
+       "signs"
+      ]
+     ],
+     "owner": "Tom"
+    },
+    {
+     "words": [
+      [
+       "rota"
+      ]
+     ],
+     "owner": "Lena"
+    }
+   ],
+   "traps": [
+    {
+     "words": [
+      [
+       "umbrella"
+      ]
+     ]
+    },
+    {
+     "words": [
+      [
+       "poncho"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "reversed",
+   "checks": "a decision that is reversed later",
+   "transcript": [
+    "Ade: Let us settle where the workshop will be. Last week we talked about the library and the town hall.",
+    "Marta: The library is free and it is close to the station. I would go with the library.",
+    "Ade: Fine, let us book the library then.",
+    "Jonas: Agreed. Now, how many people have signed up so far?",
+    "Marta: Sixty two as of this morning, and it is still growing.",
+    "Jonas: Hold on, the library room only holds forty people. We cannot fit sixty two in there.",
+    "Ade: You are right. Then the library is out. We will use the town hall instead.",
+    "Marta: The town hall costs two hundred euros, but it holds a hundred and twenty.",
+    "Ade: That is acceptable. The town hall it is, final answer.",
+    "Marta: I will call the town hall this afternoon and reserve the room.",
+    "Jonas: And I will email everyone who signed up with the new address once Marta has the confirmation."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "town hall"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "town hall"
+      ],
+      [
+       "call",
+       "reserve",
+       "book"
+      ]
+     ],
+     "owner": "Marta"
+    },
+    {
+     "words": [
+      [
+       "email",
+       "e-mail",
+       "send",
+       "notify",
+       "inform"
+      ]
+     ],
+     "owner": "Jonas"
+    }
+   ],
+   "traps": []
+  },
+  {
+   "id": "rejected",
+   "checks": "a proposal that is rejected",
+   "transcript": [
+    "Hana: The next topic is the ticket price for the winter concert. It has been twelve pounds for three years.",
+    "Oscar: I propose that we raise it to fifteen pounds, because the hall costs more this year.",
+    "Hana: I do not want to do that. A third of our audience are students and we would lose them.",
+    "Ruth: I agree with Hana. The grant already covers the higher cost of the hall.",
+    "Oscar: All right, I withdraw the proposal. It was only an idea.",
+    "Hana: Then the price stays at twelve pounds.",
+    "Ruth: What about the programme booklet? Last year we printed far too many of them.",
+    "Hana: We should print two hundred this time instead of five hundred.",
+    "Oscar: Two hundred is plenty. Let us do that.",
+    "Ruth: I will send the booklet to the printer on the third of December.",
+    "Hana: Great, thank you. We will meet again next Tuesday."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "twelve",
+       "12"
+      ]
+     ]
+    },
+    {
+     "words": [
+      [
+       "200",
+       "two hundred"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "booklet"
+      ],
+      [
+       "print",
+       "printer"
+      ]
+     ],
+     "owner": "Ruth"
+    }
+   ],
+   "traps": [
+    {
+     "words": [
+      [
+       "fifteen",
+       "15"
+      ],
+      [
+       "raise",
+       "increase",
+       "raised",
+       "increased"
+      ]
+     ],
+     "unless": [
+      "withdrawn",
+      "withdrew",
+      "rejected",
+      "declined",
+      "dropped",
+      "not"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "no-owner",
+   "checks": "a task that nobody takes",
+   "transcript": [
+    "Ivo: Let me go through the kitchen refit. The cupboards arrive on Thursday and the fitter comes on Friday.",
+    "Sana: Someone needs to clear the old shelves before Thursday, otherwise there is no space for the delivery.",
+    "Ivo: True. Let us make sure that happens. We can work out who does it later.",
+    "Bea: I am away until Friday, so it cannot be me.",
+    "Sana: The paint colour is still open too. We have the sage green and the plain white.",
+    "Bea: Honestly I like both of them. Can we look at the samples together at the weekend?",
+    "Ivo: Yes, let us leave the colour open until we have seen the samples in daylight.",
+    "Sana: I will bring the samples on Saturday morning.",
+    "Ivo: Good. The total is still inside the budget of six thousand, so no changes there.",
+    "Bea: Lovely. See you both on Saturday then, and good luck with the delivery."
+   ],
+   "decisions": [],
+   "tasks": [
+    {
+     "words": [
+      [
+       "shelves"
+      ]
+     ],
+     "owner": null
+    },
+    {
+     "words": [
+      [
+       "sample"
+      ]
+     ],
+     "owner": "Sana"
+    }
+   ],
+   "traps": [
+    {
+     "words": [
+      [
+       "paint",
+       "colour",
+       "color"
+      ],
+      [
+       "chose",
+       "chosen",
+       "decided",
+       "selected",
+       "will be"
+      ]
+     ],
+     "unless": [
+      "not",
+      "no",
+      "undecided",
+      "until",
+      "open"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "reassigned",
+   "checks": "a task that moves to someone else",
+   "transcript": [
+    "Karin: First, the quarterly report. Felix, you were going to write the section on energy use.",
+    "Felix: I was, but I am in training all week. I cannot get to it before the deadline.",
+    "Noor: I can take the energy section. I have the meter readings anyway.",
+    "Karin: Thank you, Noor. So Noor writes the energy section, and it is due on the twentieth.",
+    "Felix: I can still check the numbers in the summary table on the nineteenth, that is a short job.",
+    "Karin: Please do. Next, the heating in the workshop. It is on for the whole weekend and nobody is there.",
+    "Noor: We could switch it off from Friday evening to Monday morning.",
+    "Karin: Yes, let us do that from this week on. The heating is off at weekends.",
+    "Felix: The pipes are insulated, so there is no risk of freezing at this time of year.",
+    "Karin: Good. Then that is agreed. Anything else? No? Thank you all."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "heating"
+      ],
+      [
+       "weekend",
+       "weekends",
+       "friday"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "energy"
+      ]
+     ],
+     "owner": "Noor"
+    },
+    {
+     "words": [
+      [
+       "summary table",
+       "numbers",
+       "table"
+      ]
+     ],
+     "owner": "Felix"
+    }
+   ],
+   "traps": []
+  },
+  {
+   "id": "no-actions",
+   "checks": "a talk with no decisions or tasks",
+   "transcript": [
+    "Speaker: Today I want to explain why honey bees dance. It sounds like a children's story, but it is one of the best studied signals in nature.",
+    "Speaker: When a forager finds a rich patch of flowers, she returns to the hive and runs in a figure of eight on the comb.",
+    "Speaker: The middle part of that figure is called the waggle run. Its angle shows the direction of the flowers compared with the sun.",
+    "Speaker: Its length shows the distance. Roughly speaking, one second of waggling stands for one kilometre of flight.",
+    "Speaker: Other bees follow her closely in the dark and then fly out to look for the same patch.",
+    "Speaker: Karl von Frisch worked this out by moving dishes of sugar water around and watching the dances change.",
+    "Speaker: He shared a Nobel Prize for this work in 1973. Later studies with tiny radar tags confirmed that the followers really do fly in the direction that was danced.",
+    "Speaker: What we still do not fully understand is how much the followers rely on smell as well as on the dance itself."
+   ],
+   "decisions": [],
+   "tasks": [],
+   "traps": []
+  },
+  {
+   "id": "conditional",
+   "checks": "a task that depends on something and a vague wish",
+   "transcript": [
+    "Wes: The boiler inspection found one worn valve. It is safe for now, but it should be replaced before winter.",
+    "Dina: The quote from the engineer is three hundred and forty pounds, which includes the part.",
+    "Wes: Do we approve it?",
+    "Dina: Yes, approved. Go ahead with the engineer.",
+    "Wes: Then I will book the engineer for the first week of October.",
+    "Omar: It would be wonderful to replace the whole boiler one day, maybe with a heat pump.",
+    "Dina: One day, perhaps. We do not have the money for that now, so it is not on the plan.",
+    "Omar: Understood. Shall I check whether we qualify for the government grant, just so we know?",
+    "Dina: Yes please, Omar. Tell us at the October meeting what you find.",
+    "Omar: I will. If the grant is open, we can talk about it again then.",
+    "Wes: Sounds sensible. That is all from me on the building."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "engineer",
+       "valve",
+       "quote",
+       "340",
+       "three hundred and forty"
+      ],
+      [
+       "approve",
+       "approved",
+       "go ahead",
+       "replace",
+       "replaced",
+       "repair"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "engineer"
+      ],
+      [
+       "book",
+       "schedule"
+      ]
+     ],
+     "owner": "Wes"
+    },
+    {
+     "words": [
+      [
+       "grant"
+      ]
+     ],
+     "owner": "Omar"
+    }
+   ],
+   "traps": [
+    {
+     "words": [
+      [
+       "heat pump"
+      ],
+      [
+       "install",
+       "will replace",
+       "agreed"
+      ]
+     ],
+     "unless": [
+      "not",
+      "no"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "similar-names",
+   "checks": "owners with similar names and exact numbers",
+   "transcript": [
+    "Jana: We have two deliveries to plan, the one for the north shop and the one for the south shop.",
+    "Jan: I can drive to the north shop on Monday with the forty chairs.",
+    "Jana: Good, and I will take the fourteen tables to the south shop on Tuesday.",
+    "Miro: Please check the lift at the south shop first. It was broken last month.",
+    "Jana: I will phone them before I leave.",
+    "Miro: For the invoices, should we keep sending paper copies as well as the digital ones?",
+    "Jan: Nobody has asked for paper in two years. I would stop.",
+    "Jana: I agree. We stop sending paper invoices from the first of March.",
+    "Miro: Fine with me. I will tell the bookkeeper about the change.",
+    "Jan: One more thing, the van is due for its service, but I already booked that for the thirtieth, so there is nothing to do.",
+    "Jana: Excellent. Thank you both."
+   ],
+   "decisions": [
+    {
+     "words": [
+      [
+       "paper"
+      ],
+      [
+       "invoice",
+       "invoices"
+      ]
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "words": [
+      [
+       "north"
+      ]
+     ],
+     "owner": "Jan"
+    },
+    {
+     "words": [
+      [
+       "south"
+      ],
+      [
+       "table",
+       "tables",
+       "deliver",
+       "take"
+      ]
+     ],
+     "owner": "Jana"
+    },
+    {
+     "words": [
+      [
+       "bookkeeper"
+      ]
+     ],
+     "owner": "Miro"
+    }
+   ],
+   "traps": []
+  }
+ ]
+}

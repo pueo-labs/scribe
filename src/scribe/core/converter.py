@@ -34,7 +34,7 @@ from scribe.utils.logging import (
     get_logger,
     is_terminal_output_error,
 )
-from scribe.utils.platform import ffmpeg_install_command, get_ffmpeg_path
+from scribe.utils.platform import MEDIA_INPUT_OPTIONS, ffmpeg_install_command, get_ffmpeg_path
 from scribe.utils.terminal_ui import get_terminal_ui_config
 
 logger = get_logger(__name__)
@@ -124,6 +124,7 @@ class Converter:
             "-hide_banner",
             "-loglevel",
             "info",
+            *MEDIA_INPUT_OPTIONS,
             "-i",
             str(input_file),
             "-vn",
@@ -243,6 +244,7 @@ class Converter:
             "-threads",
             "0",
             "-y",
+            *MEDIA_INPUT_OPTIONS,
             "-i",
             str(input_file),
             "-vn",
@@ -283,6 +285,7 @@ class Converter:
             "-threads",
             "0",
             "-y",
+            *MEDIA_INPUT_OPTIONS,
             "-i",
             str(input_file),
             "-vn",
@@ -658,6 +661,7 @@ class Converter:
             "error",
             "-nostdin",
             "-y",
+            *MEDIA_INPUT_OPTIONS,
             "-i",
             str(input_file),
             "-filter_complex",
@@ -740,6 +744,7 @@ class Converter:
             "-threads",
             "0",
             "-y",
+            *MEDIA_INPUT_OPTIONS,
             "-i",
             str(input_file),
             "-vn",

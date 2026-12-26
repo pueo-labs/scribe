@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
+from typing import Any
 from urllib.parse import urljoin, urlparse
+from urllib.request import getproxies
 
 import httpx
 
@@ -100,6 +104,49 @@ def validate_public_url(
         _reject_non_public_addresses(str(record[4][0]) for record in records)
 
     return value
+
+
+def local_urls_allowed() -> bool:
+    return os.getenv("SCRIBE_ALLOW_LOCAL_URLS", "").strip().lower() in ("1", "true", "yes")
+
+
+@contextmanager
+def only_public_addresses() -> Iterator[list[str]]:
+    """Refuse every connection this process opens to a local address, whatever led to it.
+
+    Checking a URL before it is opened misses redirects and names that resolve
+    differently the second time. A proxy the user configured stays reachable. Yields the
+    hosts that were refused.
+    """
+    refused: list[str] = []
+    if local_urls_allowed():
+        yield refused
+        return
+    proxies = set()
+    for scheme, value in getproxies().items():
+        if scheme == "no":  # NO_PROXY lists hosts to reach directly, not proxies.
+            continue
+        # A proxy is often given as host:port, without a scheme.
+        with suppress(ValueError):
+            proxies.add(urlparse(value if "://" in value else f"http://{value}").hostname)
+    resolve = socket.getaddrinfo
+
+    def checked(host: Any, *args: Any, **options: Any) -> Any:
+        records = resolve(host, *args, **options)
+        name = host.decode("ascii", "replace") if isinstance(host, bytes) else host
+        if name not in proxies:
+            try:
+                _reject_non_public_addresses(str(record[4][0]) for record in records)
+            except OutboundURLPolicyError as error:
+                refused.append(str(name))
+                raise OSError(f"Refused a local or internal address: {name}") from error
+        return records
+
+    socket.getaddrinfo = checked
+    try:
+        yield refused
+    finally:
+        socket.getaddrinfo = resolve
 
 
 def _looks_like_image(data: bytes) -> bool:

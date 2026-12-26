@@ -5,6 +5,9 @@ This module provides type-safe configuration management with runtime validation,
 environment variable loading, and self-healing for common configuration issues.
 """
 
+import contextlib
+import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +24,7 @@ from scribe.models.options import (
     TranscriptionMethod,
     VerificationPolicy,
 )
-from scribe.paths import default_log_dir
+from scribe.paths import config_dir, default_log_dir
 
 
 class _ScribeUserConfigSource(PydanticBaseSettingsSource):
@@ -44,36 +47,41 @@ class _ScribeUserConfigSource(PydanticBaseSettingsSource):
 
 def _find_env_file() -> str | None:
     """
-    Find .env file in multiple locations.
+    Find the .env file to load, or None.
 
-    Search order:
-    1. Current working directory
-    2. User's home directory
-    3. Package installation directory (where this file is)
-
-    Returns:
-        Path to .env file if found, None otherwise
+    ``SCRIBE_ENV_FILE`` names one explicitly, and an empty value means none. Otherwise
+    the Scribe config folder, the home folder, and the source checkout of an editable
+    install are searched. The current folder is not: a .env that arrived with someone
+    else's files could redirect transcripts and API keys to another server.
     """
-    # Try current working directory first
-    cwd_env = Path.cwd() / ".env"
-    if cwd_env.exists():
-        return str(cwd_env)
+    explicit = os.environ.get("SCRIBE_ENV_FILE")
+    if explicit is not None:
+        return explicit if explicit.strip() and Path(explicit).is_file() else None
 
-    # Try user's home directory
-    home_env = Path.home() / ".env"
-    if home_env.exists():
-        return str(home_env)
-
-    # Try package directory and one level up (project root in editable installs).
     # __file__ = src/scribe/models/config.py -> walk up looking for .env.
     here = Path(__file__).resolve()
-    for parent in (here.parent.parent.parent, here.parent.parent.parent.parent):
-        candidate = parent / ".env"
-        if candidate.exists():
+    folders = [here.parents[2], here.parents[3]]
+    # Without a home folder (a service, or a stripped environment) there is none to search.
+    with contextlib.suppress(RuntimeError):
+        folders = [config_dir(), Path.home(), *folders]
+    for folder in folders:
+        candidate = folder / ".env"
+        if candidate.is_file():
             return str(candidate)
-
-    # Return None to use default behavior (environment variables only)
     return None
+
+
+def ignored_env_file() -> Path | None:
+    """A .env in the current folder that names Scribe or provider settings and is not used."""
+    local = Path.cwd() / ".env"
+    used = _find_env_file()
+    try:
+        if not local.is_file() or (used and local.samefile(used)):
+            return None
+        text = local.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return local if re.search(r"^\s*(?:export\s+)?(?:SCRIBE_|\w+_API_KEY)", text, re.M) else None
 
 
 def _default_output_folder() -> Path:
@@ -164,6 +172,14 @@ class ScribeConfig(BaseSettings):
             "Local audio front end: conditioned (max: dynaudnorm; other profiles: two-pass "
             "loudnorm + acompressor + alimiter) or raw (16 kHz mono PCM decode/resample "
             "with no dynamic filters). Env: SCRIBE_AUDIO_FRONTEND."
+        ),
+    )
+
+    separate_audio_tracks: bool = Field(
+        default=True,
+        description=(
+            "In max, transcribe recording tracks apart and label each one when they hold "
+            "different voices. Off always mixes them. Env: SCRIBE_SEPARATE_AUDIO_TRACKS."
         ),
     )
 

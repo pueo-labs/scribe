@@ -83,6 +83,7 @@ def test_previous_owner_is_not_shown_as_current():
 
 def test_owner_projection_excludes_transcript_and_errors(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr("scribe.paths.Path.home", lambda: tmp_path)
     service = VoiceTrayService(TraySettings(), Console())
     service.last_transcript = "secret transcript"
     service.error_message = "secret error /home/pueo/key"
