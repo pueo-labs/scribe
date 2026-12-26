@@ -12,6 +12,12 @@ __version__ = "2.16.0"
 __author__ = "Nick Seal"
 __license__ = "Apache-2.0"
 
+# Set the 1DS opt-out once, before loading any third-party library. Preserve
+# a setting already supplied by the application hosting Scribe.
+from os import environ as _environ
+
+_environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
+
 import contextlib as _contextlib
 import warnings as _warnings
 
