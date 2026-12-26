@@ -22,6 +22,7 @@ from scribe.evaluation import (
     compare_evaluations,
     evaluate_samples,
 )
+from scribe.evaluation.quiet_gaps import quiet_gap_metrics
 from scribe.utils.safe_write import atomic_write_json
 
 EVALUATION_SCHEMA = "scribe.evaluation/v2"
@@ -60,8 +61,12 @@ def _sample_from_record(record: dict[str, Any], line_number: int) -> EvaluationS
 
 def load_manifest(path: Path) -> tuple[EvaluationSample, ...]:
     """Load and validate the documented JSONL evaluation schema."""
+    return _parse_manifest(path.read_bytes())
+
+
+def _parse_manifest(data: bytes) -> tuple[EvaluationSample, ...]:
     samples: list[EvaluationSample] = []
-    for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, raw_line in enumerate(data.decode("utf-8").splitlines(), start=1):
         if not raw_line.strip():
             continue
         try:
@@ -92,7 +97,7 @@ def build_report(
         strip_punctuation=not keep_punctuation,
     )
     evaluation = evaluate_samples(
-        load_manifest(manifest),
+        _parse_manifest(raw_manifest),
         policy,
         resamples=resamples,
         seed=seed,
@@ -133,8 +138,8 @@ def build_comparison_report(
         strip_punctuation=not keep_punctuation,
     )
     comparison = compare_evaluations(
-        load_manifest(baseline_manifest),
-        load_manifest(candidate_manifest),
+        _parse_manifest(raw_baseline),
+        _parse_manifest(raw_candidate),
         policy,
         resamples=resamples,
         seed=seed,
@@ -170,6 +175,11 @@ def _parser() -> argparse.ArgumentParser:
         help="Second JSONL manifest (candidate) for paired bootstrap comparison",
     )
     parser.add_argument("--output", type=Path, help="Write the JSON report atomically")
+    parser.add_argument(
+        "--quiet-gaps",
+        action="store_true",
+        help="Score only annotated non-speech intervals and emit aggregate counts",
+    )
     parser.add_argument("--revision", help="Source revision associated with the hypotheses")
     parser.add_argument("--case-sensitive", action="store_true")
     parser.add_argument("--keep-punctuation", action="store_true")
@@ -191,7 +201,29 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        if args.compare is not None:
+        inputs = [args.manifest] + ([args.compare] if args.compare is not None else [])
+        if args.output and any(args.output.resolve() == source.resolve() for source in inputs):
+            raise ValueError("output would overwrite an input manifest")
+        if args.quiet_gaps:
+            policy = NormalizationConfig(
+                case_sensitive=args.case_sensitive, strip_punctuation=not args.keep_punctuation
+            )
+            data = [source.read_bytes() for source in inputs]
+            report = {
+                "schema": "scribe.evaluation.quiet-gaps/v1",
+                "scribe_version": __version__,
+                "source_revision": args.revision or os.getenv("GITHUB_SHA") or "unknown",
+                "manifest_sha256": [hashlib.sha256(raw).hexdigest() for raw in data],
+                "normalization": policy.to_dict(),
+                **quiet_gap_metrics(
+                    _parse_manifest(data[0]),
+                    policy,
+                    candidate=_parse_manifest(data[1]) if args.compare is not None else None,
+                    seed=args.seed,
+                    resamples=args.resamples,
+                ),
+            }
+        elif args.compare is not None:
             report = build_comparison_report(
                 args.manifest,
                 args.compare,
@@ -210,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
                 resamples=args.resamples,
                 seed=args.seed,
             )
-    except (OSError, TypeError, ValueError) as error:
+    except (OSError, OverflowError, TypeError, ValueError) as error:
         print(f"Evaluation failed: {error}", file=sys.stderr)
         return 2
 
