@@ -106,14 +106,20 @@ def test_streams_are_not_handed_to_ffmpeg(monkeypatch):
         external.FFmpegFD.real_download(None, "x", {})
 
 
-def test_escape_sequences_in_text_do_not_reach_the_terminal():
+@pytest.mark.parametrize("no_color", [False, True])
+def test_escape_sequences_in_text_do_not_reach_the_terminal(no_color: bool):
     output = StringIO()
-    console = TerminalSafeConsole(file=output, force_terminal=True, color_system="truecolor")
+    console = TerminalSafeConsole(
+        file=output, force_terminal=True, color_system="truecolor", no_color=no_color
+    )
     console.print("a\x1b]52;c;QQ==\x07b\n[red]c\td[/red]\x9b2J")
     assert "\x1b]" not in output.getvalue()
     assert "\x07" not in output.getvalue()
     assert "\x9b" not in output.getvalue()
-    assert "\x1b[31m" in output.getvalue()
+    if no_color:
+        assert "\x1b[31m" not in output.getvalue()
+    else:
+        assert "\x1b[31m" in output.getvalue()
 
 
 @pytest.mark.parametrize(
