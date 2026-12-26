@@ -81,9 +81,6 @@ def _score(value: float) -> float:
 
 
 def scan_language(model: WhisperEngine, audio: PreparedAudio) -> list[LanguageWindow]:
-    import os
-
-    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
     from faster_whisper.vad import get_speech_timestamps
 
     windows = []
@@ -151,9 +148,6 @@ def bounded_pass(
     source: Path, settings: PassSettings, phase: PhaseCallback | None = None
 ) -> AcousticPass:
     """One model at a time; no preceding transcript is supplied as a prompt."""
-    import os
-
-    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
     from faster_whisper import BatchedInferencePipeline, WhisperModel
 
     if settings.strict_compute_type:

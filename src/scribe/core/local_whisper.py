@@ -160,9 +160,6 @@ def _quiet_unauthenticated_hub_notice() -> Iterator[None]:
 
 def announce_public_whisper_download(model_name: str) -> str | None:
     """Warn once, with an approximate size, when a public Whisper model is not cached."""
-    import os
-
-    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
     try:
         from faster_whisper.utils import download_model
     except ImportError:
@@ -460,7 +457,6 @@ class LocalWhisperTranscriber:
         try:
             import os
 
-            os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
             from faster_whisper import WhisperModel
 
             # Suppress download progress bars
