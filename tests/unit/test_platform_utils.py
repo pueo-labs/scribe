@@ -1,5 +1,4 @@
 import os
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -164,7 +163,7 @@ def test_obs_and_open_file_helpers_cover_all_platforms(tmp_path):
         assert open_file_with_default_app(obs_file) is False
 
 
-def test_platform_info_temp_directory_disk_space_and_normalize_path(tmp_path):
+def test_platform_info_temp_directory_and_normalize_path(tmp_path):
     assert get_home_directory() == Path.home()
     assert get_path_separator() == os.sep
 
@@ -183,35 +182,24 @@ def test_platform_info_temp_directory_disk_space_and_normalize_path(tmp_path):
     assert info["system"] == "Linux"
     assert info["python_version"] == "3.10"
 
-    fake_stat = SimpleNamespace(f_bavail=5 * 1024**3, f_frsize=1)
-    with (
-        patch("scribe.utils.platform.is_windows", return_value=False),
-        patch("os.statvfs", return_value=fake_stat, create=True),
-    ):
-        assert check_disk_space(tmp_path, required_gb=1.0) is True
-
-    def fake_get_disk_free_space(path, _a, _b, free_bytes):
-        free_bytes.value = 2 * 1024**3
-
-    fake_ctypes = SimpleNamespace(
-        c_ulonglong=lambda value=0: SimpleNamespace(value=value),
-        pointer=lambda obj: obj,
-        windll=SimpleNamespace(
-            kernel32=SimpleNamespace(GetDiskFreeSpaceExW=fake_get_disk_free_space)
-        ),
-    )
-    with (
-        patch("scribe.utils.platform.is_windows", return_value=True),
-        patch.dict(sys.modules, {"ctypes": fake_ctypes}),
-    ):
-        assert check_disk_space(tmp_path, required_gb=1.0) is True
-
-    with (
-        patch("scribe.utils.platform.is_windows", return_value=False),
-        patch("os.statvfs", side_effect=OSError("bad fs"), create=True),
-    ):
-        assert check_disk_space(tmp_path, required_gb=10.0) is True
-
     with patch.object(Path, "resolve", side_effect=RuntimeError("resolve failed")):
         normalized = normalize_path('"relative path.txt"')
     assert isinstance(normalized, Path)
+
+
+def test_disk_space_uses_existing_parent_and_exact_threshold(tmp_path):
+    target = tmp_path / "future" / "recording.wav"
+    with patch("scribe.utils.platform.shutil.disk_usage") as usage:
+        usage.return_value = SimpleNamespace(free=1024**3 - 1)
+        assert check_disk_space(target, required_gb=1.0) is False
+        usage.assert_called_once_with(tmp_path)
+        usage.return_value = SimpleNamespace(free=1024**3)
+        assert check_disk_space(target, required_gb=1.0) is True
+
+
+def test_disk_space_query_failure_is_not_a_low_space_result(tmp_path):
+    recording = tmp_path / "recording.wav"
+    recording.touch()
+    with patch("scribe.utils.platform.shutil.disk_usage", side_effect=OSError("bad fs")) as usage:
+        assert check_disk_space(recording, required_gb=10.0) is True
+        usage.assert_called_once_with(tmp_path)
