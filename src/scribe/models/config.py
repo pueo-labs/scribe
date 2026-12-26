@@ -77,11 +77,11 @@ def _find_env_file() -> str | None:
 
 
 def _default_output_folder() -> Path:
-    import sys
+    from scribe.paths import uses_xdg
 
     # Keep existing non-Linux settings defaults; the setup wizard already has
     # its own platform-specific destination. This change is Linux-only.
-    if sys.platform != "linux":
+    if not uses_xdg():
         return Path.home() / "Videos" / "Transcriptions"
     from scribe.utils.platform import get_default_output_directory
 

@@ -125,34 +125,37 @@ def run_overlay(
     def _posix_cbreak() -> Any:
         import sys
 
-        if sys.platform == "win32" or read_key is not None or not sys.stdin.isatty():
+        if sys.platform == "win32":
             return nullcontext()
-        try:
-            import termios
-            import tty
-        except ImportError:
-            return nullcontext()
+        else:
+            if read_key is not None or not sys.stdin.isatty():
+                return nullcontext()
+            try:
+                import termios
+                import tty
+            except ImportError:
+                return nullcontext()
 
-        class _CbreakGuard:
-            def __init__(self) -> None:
-                self._fd: int | None = None
-                self._saved: list[Any] | None = None
+            class _CbreakGuard:
+                def __init__(self) -> None:
+                    self._fd: int | None = None
+                    self._saved: list[Any] | None = None
 
-            def __enter__(self) -> None:
-                try:
-                    self._fd = sys.stdin.fileno()
-                    self._saved = termios.tcgetattr(self._fd)
-                    tty.setcbreak(self._fd)
-                except (OSError, ValueError, termios.error):
-                    self._fd = None
-                    self._saved = None
+                def __enter__(self) -> None:
+                    try:
+                        self._fd = sys.stdin.fileno()
+                        self._saved = termios.tcgetattr(self._fd)
+                        tty.setcbreak(self._fd)
+                    except (OSError, ValueError, termios.error):
+                        self._fd = None
+                        self._saved = None
 
-            def __exit__(self, *_exc: object) -> None:
-                if self._fd is not None and self._saved is not None:
-                    with suppress(OSError, termios.error):
-                        termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
+                def __exit__(self, *_exc: object) -> None:
+                    if self._fd is not None and self._saved is not None:
+                        with suppress(OSError, termios.error):
+                            termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)
 
-        return _CbreakGuard()
+            return _CbreakGuard()
 
     key_reader = read_key or _read_key
     last_command_error: str | None = None

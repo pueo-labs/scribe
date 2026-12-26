@@ -615,3 +615,13 @@ def test_recording_search_keeps_legacy_videos_after_localized_destination(tmp_pa
         tmp_path / "Videos",
         tmp_path / "Videos/OBS",
     )
+
+
+def test_runtime_ownership_needs_a_known_matching_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    info = Mock(st_uid=125)
+    monkeypatch.delattr(os, "getuid", raising=False)
+    assert not paths._owned_by_user(info)
+    monkeypatch.setattr(os, "getuid", lambda: 123, raising=False)
+    assert not paths._owned_by_user(info)
+    monkeypatch.setattr(os, "getuid", lambda: 125)
+    assert paths._owned_by_user(info)
