@@ -30,7 +30,7 @@ def verifier_populate_command(model: str) -> str:
     download_key = verifier_download_name(model)
     executable = _quote_interpreter(sys.executable)
     return (
-        f'{executable} -c "from faster_whisper.utils import download_model; '
+        f'{executable} -c "import scribe; from faster_whisper.utils import download_model; '
         f"download_model('{download_key}')\""
     )
 

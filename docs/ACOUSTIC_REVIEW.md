@@ -34,7 +34,7 @@ a different environment and does not have `faster-whisper`.
 The command has this shape:
 
 ```bash
-"<scribe-interpreter>" -c "from faster_whisper.utils import download_model; download_model('large-v3'); download_model('turbo')"
+"<scribe-interpreter>" -c "import scribe; from faster_whisper.utils import download_model; download_model('large-v3'); download_model('turbo')"
 ```
 
 This setup command downloads substantial weights. Inspection commands and
