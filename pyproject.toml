@@ -35,7 +35,7 @@ dependencies = [
     # faster-whisper 1.2.1 uses av.open(metadata_errors=...), removed in PyAV 19.
     # Lift this bound after its decoder supports PyAV 19 and the unlocked-install smoke passes.
     "av>=11,<19",
-    "openai>=3.71.0",
+    "openai>=3.76.1",
     "pydub>=0.25.1",
     "psutil>=7.2.2",
     "audioop-lts; python_version >= '3.13'",
@@ -43,10 +43,10 @@ dependencies = [
     "numpy>=1.24.0,<2.5; python_version < '3.12'",
     "numpy>=1.24.0; python_version >= '3.12'",
     "rich>=13.0.0",
-    "typer>=0.9.0",
+    "typer>=0.30.0",
     "pydantic>=2.0.0",
     "pydantic-settings>=2.14.2",
-    "python-dotenv>=1.0.0",
+    "python-dotenv>=1.2.5",
     "tqdm>=4.65.0",
     "python-docx>=1.0.0",
     # Pillow 13 fixes the image decoder advisories. The lock already had 13.0.0;
@@ -75,12 +75,12 @@ mlx = [
 # Apple, AMD, and Intel machines that are not served by faster-whisper's CUDA path.
 whispercpp = [
     # 1.5 preserves constructor beam settings and exposes public language detection.
-    "pywhispercpp>=1.5.0",
+    "pywhispercpp>=1.5.3",
 ]
 
 # Optional SDKs for non-OpenAI cloud intelligence providers.
 providers = [
-    "anthropic>=2.21.0",
+    "anthropic>=2.25.0",
     "google-genai>=3.9.0",
 ]
 
@@ -106,7 +106,7 @@ diarize-nemotron = [
 
 # The released mlx-audio wheel includes the Nemotron diarization module.
 diarize-mlx = [
-    "mlx-audio>=0.6.11 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mlx-audio>=0.6.13 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
 # Voice I/O: global-hotkey dictation (speech to type) and read-aloud (local TTS).
@@ -133,7 +133,7 @@ tray = [
 # optional upgrade over the pyttsx3 baseline; Scribe falls back to pyttsx3 when
 # this extra or its model files are absent. Model/voice files download on setup.
 kokoro = [
-    "kokoro-onnx>=0.4.0",
+    "kokoro-onnx>=0.7.0",
     "sounddevice>=0.4.6",  # playback of the synthesized audio
 ]
 
@@ -315,7 +315,7 @@ dev = [
     "pytest-cov>=5.0",
     "pytest-asyncio>=0.23",
     "pytest-mock>=3.14",
-    "hypothesis>=6.177.0",
+    "hypothesis>=6.179.0",
     "mypy>=1.13",
     "pre-commit>=4.0",
     "pip>=26.3.1",  # Fix PYSEC-2026-3721 in the developer audit environment
