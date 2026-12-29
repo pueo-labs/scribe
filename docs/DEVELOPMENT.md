@@ -95,7 +95,7 @@ On Windows, validate the Go tray source without publishing its unsigned output:
 pwsh -File scripts/check_native_tray.ps1
 ```
 
-For the Rust crate:
+For the Rust crate (toolchain pin in the repo-root `rust-toolchain.toml`):
 
 ```bash
 cd crates/scribe-audio-core
