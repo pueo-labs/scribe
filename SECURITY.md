@@ -40,7 +40,8 @@ audit does not make untrusted model checkpoints or executables safe.
 ## Dependency maintenance
 
 GitHub dependency alerts and daily Dependabot update checks are enabled across
-`uv`, `pre-commit`, GitHub Actions, Go, and Rust (`.github/dependabot.yml`).
+`uv`, `pre-commit`, GitHub Actions, Go, Rust crates, and the Rust toolchain
+(`.github/dependabot.yml`).
 Grouped minor and patch updates merge automatically only after every required
 CI gate passes; major updates open separately for maintainer review. Automatic
 security-update pull requests are not enabled. Maintainers handle an alert ahead

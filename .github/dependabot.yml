@@ -35,6 +35,15 @@ updates:
         update-types:
           - "minor"
           - "patch"
+  - package-ecosystem: "rust-toolchain"
+    directory: "/"
+    schedule:
+      interval: "cron"
+      cronjob: "59 4 * * *"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 2
   - package-ecosystem: "uv"
     directories:
       - "/"

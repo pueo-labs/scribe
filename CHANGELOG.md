@@ -10,6 +10,13 @@ milestones that predate this repository's Git history.
 
 ## [Unreleased]
 
+### Changed
+
+- CI and local Rust builds pin stable 1.101.0 via `rust-toolchain.toml`. Dependabot
+  tracks that file with the `rust-toolchain` ecosystem.
+- Removed the unused `hound` crate from `scribe-audio-core` so the new Cargo
+  `unused_dependencies` lint stays clean.
+
 ## [2.16.0] - 2026-12-21
 
 This release makes sure that every recorded audio track reaches the transcript,

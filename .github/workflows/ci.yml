@@ -483,8 +483,6 @@ jobs:
   # ---------------------------------------------------------------------------
   native-audio:
     name: Native Audio Source Contract (Rust stable)
-    env:
-      RUSTUP_TOOLCHAIN: "1.100.1"
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     defaults:
@@ -495,8 +493,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install stable Rust with quality components
-        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - name: Install Rust from rust-toolchain.toml
+        # rustup reads the repo-root rust-toolchain.toml (channel, components, profile).
+        run: rustup show
 
       - name: Rust format
         run: cargo fmt --check
