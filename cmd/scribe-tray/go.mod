@@ -3,7 +3,7 @@ module scribe-tray
 go 1.27.4
 
 require (
-	fyne.io/systray v1.12.2
+	fyne.io/systray v1.12.3
 	golang.design/x/hotkey v0.6.6
 )
 
